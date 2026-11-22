@@ -1,0 +1,10 @@
+*
+!Cargo.toml
+!Cargo.lock
+!clippy.toml
+!crates
+!crates/**
+!migrations
+!migrations/**
+!scripts
+!scripts/review_dependencies.py

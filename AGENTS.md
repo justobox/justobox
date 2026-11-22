@@ -1,0 +1,20 @@
+# Repository instructions
+
+Go challenging and re-asking on sub-optimal, contradictory behaviour.
+
+Follow Unix-style conventions for repository automation. Use Bash scripts, or Python 3 when it improves readability and testability. Prefer Python's standard library and add tests for Python automation. Do not introduce PowerShell scripts; migrate existing ones when changing them. Use LF line endings for shell scripts and mark directly invoked shell scripts executable.
+
+Keep code and tests within the checked-in complexity limits. Run Clippy with warnings denied for all Rust targets, including tests. Use helpers and reusable fixtures instead of long scenario functions. Write unit tests in acceptance language: name the user-visible condition and expected behavior; express arrange/act/assert intent through domain helpers, keeping setup, transport, and cleanup details in fixtures. Run the configured Python complexity checks for Python automation and tests. Do not suppress limits to accommodate long functions; split responsibilities or simplify them.
+
+For each follow TDD: generate whole minimal covering all test gaps test cases. First write the smallest test at the relevant public boundary. Run it and record the expected failure. Implement enough to pass, rerun it, then simplify with the tests green. Use isolated Compose projects and disposable test volumes for database and end-to-end tests.
+
+After each passing round, run the available security and simplicity review skills. If either skill is unavailable, record that and perform the corresponding review directly. The security pass checks changed trust boundaries, tenant authorization, credentials, resource limits, and failure recovery. The simplicity pass looks for unused abstractions, duplicated state, and services the demonstrated behavior can do without. Turn findings into failing regression tests where applicable and rerun the affected suite after fixes.
+
+## Licensing
+
+Approved scope exception (2026-11-22): independently distributed build tools and OS packages may use GPL-family terms. Julim's own code and Rust crate dependencies must remain free of GPL-family terms. Record those OS/tool components and their obligations as described in docs/licenses.md; this exception does not waive redistribution requirements.
+
+- Do not adopt GPL, LGPL, or AGPL terms, including all versions, later-version grants, and variants with exceptions.
+- Review direct and transitive dependencies, build and test dependencies, forks, copied code, web assets, and components distributed in installers or container images before adding or updating them.
+- Verify the exact revision's license files and notices against its declared SPDX expression. For OR alternatives, record the independent non-GPL-family option selected. For AND combinations, review every required license. Resolve missing or ambiguous terms before inclusion.
+- Record the component, version or revision, source, selected terms, and attribution or redistribution obligations. Preserve required notices in releases. For forks, retain upstream provenance and review license changes when syncing.

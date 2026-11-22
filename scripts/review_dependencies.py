@@ -1,0 +1,117 @@
+"""Check the locked crate license selections and preserve their notices."""
+
+import csv
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+ALLOWED = {
+    "MIT",
+    "MIT OR Apache-2.0",
+    "Apache-2.0 OR MIT",
+    "MIT/Apache-2.0",
+    "Unlicense OR MIT",
+    "Zlib OR Apache-2.0 OR MIT",
+    "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
+    "(MIT OR Apache-2.0) AND Unicode-3.0",
+    "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+    "Apache-2.0 OR BSL-1.0 OR MIT",
+    "BSD-2-Clause OR Apache-2.0 OR MIT",
+}
+WASITE_NOTICE = (
+    "https://raw.githubusercontent.com/ardaku/wasite/"
+    "0c72934ad329ab4670eb017581640c2d6eceb289/LICENSE_MIT.txt"
+)
+
+
+def selected_terms(declared):
+    if declared not in ALLOWED:
+        raise ValueError(f"Unreviewed license expression: {declared}")
+    return "MIT AND Unicode-3.0" if "AND Unicode-3.0" in declared else "MIT"
+
+
+def verify_notices(selected, text):
+    if "Permission is hereby granted, free of charge" not in text:
+        raise ValueError("MIT grant is missing")
+    if "Unicode-3.0" in selected and "UNICODE LICENSE V3" not in text:
+        raise ValueError("Unicode terms are missing")
+
+
+def preserve_notices(package, destination):
+    directory = Path(package["manifest_path"]).parent
+    notices = [
+        path
+        for path in directory.iterdir()
+        if path.is_file()
+        and re.search(r"LICENSE|COPYING|NOTICE|COPYRIGHT|AUTHORS", path.name, re.I)
+    ]
+    destination.mkdir(parents=True, exist_ok=True)
+    for notice in notices:
+        shutil.copyfile(notice, destination / notice.name)
+    if (package["name"], package["version"]) == ("wasite", "0.1.0"):
+        with urllib.request.urlopen(WASITE_NOTICE, timeout=30) as response:
+            (destination / "LICENSE_MIT.txt").write_bytes(response.read())
+        return WASITE_NOTICE
+    if not notices:
+        raise ValueError(f"No license evidence for {package['name']}")
+    return "crates.io archive (checksum in Cargo.lock)"
+
+
+def source_details(directory):
+    vcs = directory / ".cargo_vcs_info.json"
+    revision = json.loads(vcs.read_text())["git"]["sha1"] if vcs.exists() else ""
+    unsafe_files = sum(
+        bool(re.search(r"\bunsafe\b", path.read_text(encoding="utf-8")))
+        for path in directory.rglob("*.rs")
+    )
+    return revision, unsafe_files
+
+
+def review_package(package):
+    name, version = package["name"], package["version"]
+    selected = selected_terms(package["license"])
+    destination = ROOT / "target/third-party/crates" / f"{name}-{version}"
+    notice_source = preserve_notices(package, destination)
+    text = "\n".join(path.read_text(encoding="utf-8") for path in destination.iterdir())
+    verify_notices(selected, text)
+    revision, unsafe_files = source_details(Path(package["manifest_path"]).parent)
+    return {
+        "Component": name,
+        "Version": version,
+        "Source": f"https://crates.io/crates/{name}/{version}",
+        "Repository": package["repository"],
+        "Revision": revision,
+        "Declared": package["license"],
+        "Selected": selected,
+        "Obligations": "Retain copyright and permission notices; include Unicode notice where selected",
+        "NoticeSource": notice_source,
+        "RustFilesMentioningUnsafe": unsafe_files,
+    }
+
+
+def main():
+    result = subprocess.run(
+        ["cargo", "metadata", "--locked", "--format-version", "1"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    packages = sorted(
+        json.loads(result.stdout)["packages"], key=lambda p: (p["name"], p["version"])
+    )
+    rows = [review_package(package) for package in packages if package["source"]]
+    (ROOT / "target/third-party").mkdir(parents=True, exist_ok=True)
+    with (ROOT / "target/third-party/crates.csv").open("w", newline="", encoding="utf-8") as output:
+        writer = csv.DictWriter(output, fieldnames=rows[0].keys())
+        writer.writeheader()
+        writer.writerows(rows)
+    print(f"Reviewed {len(rows)} locked dependencies; selected MIT plus required Unicode terms.")
+
+
+if __name__ == "__main__":
+    main()

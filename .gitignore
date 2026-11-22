@@ -1,0 +1,7 @@
+/target/
+/third-party/
+/.secrets/
+/.test-secrets-*/
+/.env
+__pycache__/
+.ruff_cache/

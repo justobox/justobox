@@ -1,0 +1,70 @@
+"""Acceptance cases for the dependency license gate."""
+
+from pathlib import Path
+import json
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from review_dependencies import selected_terms, verify_notices
+import review_dependencies
+
+
+class NoticeBuild:
+    def __init__(self, root):
+        self.root = root
+        source = root / "downloaded-crate"
+        source.mkdir()
+        (source / "LICENSE").write_text("Permission is hereby granted, free of charge")
+        self.package = {
+            "name": "example",
+            "version": "1.0.0",
+            "license": "MIT",
+            "manifest_path": str(source / "Cargo.toml"),
+            "repository": "https://example.com/source",
+            "source": "registry+example",
+        }
+
+    def generate(self):
+        result = SimpleNamespace(stdout=json.dumps({"packages": [self.package]}))
+        with patch.object(review_dependencies, "ROOT", self.root):
+            with patch.object(review_dependencies.subprocess, "run", return_value=result):
+                review_dependencies.main()
+
+
+class LicenseReview(unittest.TestCase):
+    def test_when_notices_are_generated_they_are_build_artifacts_outside_source_inventory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            NoticeBuild(root).generate()
+            self.assertTrue((root / "target/third-party/crates/example-1.0.0/LICENSE").is_file())
+            self.assertTrue((root / "target/third-party/crates.csv").is_file())
+            self.assertFalse((root / "third-party").exists())
+
+    def test_when_copyleft_is_an_alternative_independent_mit_terms_are_selected(self):
+        self.assertEqual(selected_terms("MIT OR Apache-2.0 OR LGPL-2.1-or-later"), "MIT")
+
+    def test_when_unicode_is_required_it_is_retained_alongside_mit(self):
+        self.assertEqual(
+            selected_terms("(MIT OR Apache-2.0) AND Unicode-3.0"), "MIT AND Unicode-3.0"
+        )
+
+    def test_when_terms_are_missing_unknown_or_copyleft_only_inclusion_is_rejected(self):
+        for terms in (None, "", "GPL-3.0-only", "MIT AND GPL-2.0-only", "Custom"):
+            with self.subTest(terms=terms), self.assertRaises(ValueError):
+                selected_terms(terms)
+
+    def test_when_license_grant_is_missing_declaration_alone_does_not_pass(self):
+        with self.assertRaises(ValueError):
+            verify_notices("MIT", "a manifest says MIT")
+
+    def test_when_unicode_notice_is_missing_mit_grant_alone_does_not_pass(self):
+        with self.assertRaises(ValueError):
+            verify_notices("MIT AND Unicode-3.0", "Permission is hereby granted, free of charge")
+
+
+if __name__ == "__main__":
+    unittest.main()

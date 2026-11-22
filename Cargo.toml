@@ -1,0 +1,17 @@
+[workspace]
+members = ["crates/server"]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+too_many_lines = "deny"
+cognitive_complexity = "deny"
+
+[profile.release]
+strip = true

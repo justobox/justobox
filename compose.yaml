@@ -1,0 +1,73 @@
+services:
+  db:
+    image: postgres:18@sha256:78481659c47e862334611ccdaf7c369c986b3046da9857112f3b309114a65fb4
+    environment:
+      POSTGRES_USER: julim_bootstrap
+      POSTGRES_DB: julim
+      POSTGRES_PASSWORD_FILE: /run/secrets/bootstrap
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    secrets: [bootstrap, migrator, runtime]
+    volumes:
+      - database:/var/lib/postgresql
+      - ./deploy/001_roles.sh:/docker-entrypoint-initdb.d/001_roles.sh:ro
+    networks: [database]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U julim_bootstrap -d julim"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+    mem_limit: 512m
+    pids_limit: 128
+
+  migrate:
+    build: .
+    command: [migrate]
+    environment:
+      JULIM_DB_PASSWORD_FILE: /run/secrets/migrator
+    secrets: [migrator]
+    networks: [database]
+    depends_on:
+      db: {condition: service_healthy}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    pids_limit: 32
+
+  app:
+    build: .
+    environment:
+      JULIM_DB_PASSWORD_FILE: /run/secrets/runtime
+    secrets: [runtime]
+    ports: ["127.0.0.1:${JULIM_HTTP_PORT:-8080}:8080"]
+    networks: [database, http]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, /usr/local/bin/julim-server, check]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    pids_limit: 32
+
+networks:
+  database:
+    internal: true
+  http:
+
+volumes:
+  database:
+
+secrets:
+  bootstrap:
+    file: ${JULIM_SECRET_DIR:-./.secrets}/bootstrap
+  migrator:
+    file: ${JULIM_SECRET_DIR:-./.secrets}/migrator
+  runtime:
+    file: ${JULIM_SECRET_DIR:-./.secrets}/runtime
