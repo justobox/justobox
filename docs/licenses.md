@@ -11,7 +11,7 @@ dependency licenses. Select the project's license before external distribution.
 
 [Cargo.lock](../Cargo.lock) fixes crate versions and archive checksums for the
 complete resolved graph, including build, test, and non-Linux target dependencies.
-The generated `target/third-party/crates.csv` inventory records 91 crates, source/repository,
+The generated `target/third-party/crates.csv` inventory records 94 crates, source/repository,
 release revision where available, declared expression, selected terms, obligations,
 notice provenance, and the number of Rust files mentioning `unsafe`.
 
@@ -36,6 +36,18 @@ them into the app image at `/usr/share/julim/third-party/crates`.
 MIT requires preserving its copyright and
 permission notice; Unicode requires its notice too. There are no copied web assets,
 forks, installers, or additional Python packages in this implementation.
+
+The JMAP metadata increment adds the following exact crates; their archive
+license files and release provenance were checked against the declarations.
+MIT is selected independently in each case. Preserve the copyright and
+permission notices; the existing build gate copies all accompanying license
+files into the image. No existing crate versions changed.
+
+| Component | Source / release revision | Declared / selected terms |
+| --- | --- | --- |
+| serde_json 1.0.154 | [serde-rs/json](https://github.com/serde-rs/json/tree/20572a6d066958542d79cdd6cf1a7cd9f0c8e1f8) | MIT OR Apache-2.0 / MIT |
+| itoa 1.0.19 | [dtolnay/itoa](https://github.com/dtolnay/itoa/tree/9339ca99a43c550b5ee36e2afe524d1c90413461) | MIT OR Apache-2.0 / MIT |
+| zmij 1.0.23 | [dtolnay/zmij](https://github.com/dtolnay/zmij/tree/7b7cc48b58028e8af7be87e94c0c1c8936f1a57c) | MIT / MIT |
 
 Regenerate and review with `python3 scripts/review_dependencies.py` (requires Cargo).
 This gate recognizes only expressions already reviewed and verifies notice evidence.

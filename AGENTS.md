@@ -6,6 +6,10 @@ After final verification and reviews, show the task's final diff and ask for con
 
 Go challenging and re-asking on sub-optimal, contradictory behaviour.
 
+Start every new feature in a dedicated Git worktree and feature branch before editing. Inspect existing worktrees and choose the correct base; preserve unrelated work. Keep implementation, tests, reviews, and the final diff in that worktree. Do not commit or merge without the applicable authorization.
+
+Keep application behavior and acceptance tests, protocol clients, domain fixtures, and database fixtures in the implementation language (Rust for Julim). Keep Python tests for Python automation. A deployment script may start tools, but must not become a parallel application test framework. Preserve coverage when migrating existing tests.
+
 Keep instructions and documentation portable. Use relative links for repository files and skill names for installed skills; do not hard-code usernames, drive letters, or machine-specific absolute paths. Prefer Unix-style paths with forward slashes. Resolve local paths from the current environment when needed.
 
 Follow Unix-style conventions for repository automation. Use Bash scripts, or Python 3 when it improves readability and testability. Prefer Python's standard library and add tests for Python automation. Do not introduce PowerShell scripts; migrate existing ones when changing them. Use LF line endings for shell scripts and mark directly invoked shell scripts executable.

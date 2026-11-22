@@ -1,5 +1,8 @@
-# Only used with disposable Compose projects by tests/test_mailbox.py.
+# Only used with disposable Compose projects by the native Rust deployment fixture.
 services:
+  db:
+    volumes:
+      - ${JULIM_TEST_INIT_SCRIPT:?native fixture must supply an initialization script}:/docker-entrypoint-initdb.d/999_test_delay.sh:ro
   mailbox-tests:
     profiles: [test]
     build:

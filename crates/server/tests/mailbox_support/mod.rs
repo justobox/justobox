@@ -2,7 +2,7 @@ use julim_server::mailbox::{Mailbox, Store};
 use postgres::{Client, Config, NoTls};
 use std::env;
 
-pub const MESSAGE: &[u8] = b"From: sender@example.test\r\nTo: inbox@example.test\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=part\r\n\r\n--part\r\nContent-Type: text/plain\r\n\r\nHello\r\n--part\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=sample.bin\r\nContent-Transfer-Encoding: base64\r\n\r\nAP8NCg==\r\n--part--\r\n";
+pub const MESSAGE: &[u8] = include_bytes!("message.eml");
 
 pub struct MailboxFixture {
     pub store: Store,

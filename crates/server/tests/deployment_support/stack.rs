@@ -1,0 +1,245 @@
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+pub struct Stack {
+    pub root: PathBuf,
+    directory: PathBuf,
+    project: String,
+    delay: u64,
+}
+
+impl Stack {
+    pub fn start() -> Self {
+        Self::start_with_delay(0)
+    }
+
+    pub fn start_with_delay(delay: u64) -> Self {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let project = format!(
+            "julim-test-{}-{stamp}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let directory = root.join(format!(".test-secrets-{project}"));
+        std::fs::create_dir(&directory).unwrap();
+        let stack = Self {
+            root,
+            directory,
+            project,
+            delay,
+        };
+        stack.prepare();
+        std::fs::write(
+            stack.directory.join("init-delay.sh"),
+            format!("#!/bin/sh\nsleep {}\n", stack.delay),
+        )
+        .unwrap();
+        stack.compose(&[
+            "up",
+            "--build",
+            "--detach",
+            "--wait",
+            "--wait-timeout",
+            "90",
+        ]);
+        stack
+    }
+
+    fn prepare(&self) {
+        let python = python();
+        let status = Command::new(python)
+            .arg(self.root.join("scripts/start.py"))
+            .arg("--prepare-only")
+            .arg("--secret-directory")
+            .arg(&self.directory)
+            .stdout(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "credential preparation failed");
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new("docker");
+        command
+            .current_dir(&self.root)
+            .args([
+                "compose",
+                "--project-name",
+                &self.project,
+                "--file",
+                "compose.yaml",
+                "--file",
+                "compose.test.yaml",
+            ])
+            .args(args)
+            .env("JULIM_SECRET_DIR", &self.directory)
+            .env(
+                "JULIM_TEST_INIT_SCRIPT",
+                self.directory.join("init-delay.sh"),
+            )
+            .env("JULIM_HTTP_PORT", "0")
+            .env("JULIM_SMTP_PORT", "0");
+        command
+    }
+
+    pub fn compose(&self, args: &[&str]) -> String {
+        let output = self.command(args).output().unwrap();
+        if !output.status.success() {
+            eprintln!("{}", String::from_utf8_lossy(&output.stderr));
+        }
+        checked(output)
+    }
+
+    pub fn input(&self, args: &[&str], input: &[u8]) -> String {
+        let mut child = self
+            .command(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(input).unwrap();
+        checked(child.wait_with_output().unwrap())
+    }
+
+    pub fn sql(&self, query: &str) -> String {
+        self.input(
+            &[
+                "exec",
+                "-T",
+                "db",
+                "psql",
+                "-U",
+                "julim_bootstrap",
+                "-d",
+                "julim",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-At",
+            ],
+            query.as_bytes(),
+        )
+    }
+
+    pub fn port(&self, service: &str, port: &str) -> u16 {
+        self.compose(&["port", service, port])
+            .trim()
+            .rsplit_once(':')
+            .unwrap()
+            .1
+            .parse()
+            .unwrap()
+    }
+
+    pub fn wait_ready(&self, status: u16) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while super::http::readiness(self) != status {
+            assert!(Instant::now() < deadline, "readiness did not recover");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    pub fn restart(&self, service: &str) {
+        self.compose(&["up", "--detach", "--wait", "--no-deps", service]);
+    }
+
+    pub fn replace(&self, service: &str) {
+        self.compose(&["up", "--detach", "--force-recreate", "--no-deps", service]);
+        self.wait_ready(200);
+    }
+
+    pub fn backup(&self) -> String {
+        self.compose(&[
+            "exec",
+            "-T",
+            "db",
+            "pg_dump",
+            "-U",
+            "julim_bootstrap",
+            "-d",
+            "julim",
+            "--data-only",
+            "--table=julim.accounts",
+            "--table=julim.messages",
+            "--table=julim.messages_id_seq",
+        ])
+    }
+
+    pub fn restore(&self, archive: &str) {
+        self.input(
+            &[
+                "exec",
+                "-T",
+                "db",
+                "psql",
+                "-U",
+                "julim_bootstrap",
+                "-d",
+                "julim",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "--single-transaction",
+            ],
+            archive.as_bytes(),
+        );
+    }
+}
+
+fn checked(output: Output) -> String {
+    // SQL can contain credentials. Never print subprocess input or output on failure.
+    assert!(
+        output.status.success(),
+        "isolated Compose operation failed: {}",
+        output.status
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn python() -> String {
+    if let Ok(value) = std::env::var("JULIM_TEST_PYTHON") {
+        return value;
+    }
+    ["python3", "python", "py"]
+        .iter()
+        .find(|name| {
+            Command::new(name)
+                .arg("--version")
+                .output()
+                .is_ok_and(|output| output.status.success())
+        })
+        .expect("Python 3 is required for credential automation")
+        .to_string()
+}
+
+impl Drop for Stack {
+    fn drop(&mut self) {
+        let result = self
+            .command(&["down", "--volumes", "--remove-orphans"])
+            .output();
+        if result.is_ok_and(|output| output.status.success()) {
+            // The directory was created exclusively by this fixture under its workspace.
+            for role in ["bootstrap", "migrator", "runtime", "init-delay.sh"] {
+                let _ = std::fs::remove_file(self.directory.join(role));
+            }
+            let _ = std::fs::remove_dir(&self.directory);
+        } else {
+            eprintln!(
+                "test cleanup failed for {}; credentials retained for operator recovery",
+                self.project
+            );
+        }
+    }
+}

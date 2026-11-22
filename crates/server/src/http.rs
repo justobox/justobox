@@ -7,6 +7,8 @@ struct Request {
     method: String,
     path: String,
     authorization: Option<String>,
+    length: usize,
+    content_type: Option<String>,
 }
 
 struct Response {
@@ -16,6 +18,13 @@ struct Response {
 }
 
 impl Response {
+    fn json(body: serde_json::Value) -> Self {
+        Self {
+            status: "200 OK",
+            body: body.to_string(),
+            content_type: "application/json",
+        }
+    }
     fn text(status: &'static str, body: &str) -> Self {
         Self {
             status,
@@ -96,7 +105,21 @@ fn parse(headers: &str) -> Result<Request, Error> {
         method: parts[0].into(),
         path: parts[1].into(),
         authorization: None,
+        length: 0,
+        content_type: None,
     };
+    parse_fields(&mut request, lines)?;
+    if request.length > 0 && !(request.method == "POST" && request.path == "/jmap") {
+        return Err("unexpected body".into());
+    }
+    Ok(request)
+}
+
+fn parse_fields<'a>(
+    request: &mut Request,
+    lines: impl Iterator<Item = &'a str>,
+) -> Result<(), Error> {
+    let mut length_seen = false;
     for line in lines.take_while(|line| !line.is_empty()) {
         let (name, value) = header(line)?;
         if name.eq_ignore_ascii_case("authorization") {
@@ -105,13 +128,24 @@ fn parse(headers: &str) -> Result<Request, Error> {
             }
             request.authorization = Some(value.into());
         }
-        if name.eq_ignore_ascii_case("transfer-encoding")
-            || (name.eq_ignore_ascii_case("content-length") && value != "0")
-        {
-            return Err("request bodies are unsupported".into());
+        if name.eq_ignore_ascii_case("transfer-encoding") {
+            return Err("transfer encoding unsupported".into());
+        }
+        if name.eq_ignore_ascii_case("content-length") {
+            if length_seen || value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+                return Err("ambiguous length".into());
+            }
+            request.length = value.parse()?;
+            length_seen = true;
+        }
+        if name.eq_ignore_ascii_case("content-type") {
+            if request.content_type.is_some() {
+                return Err("duplicate content type".into());
+            }
+            request.content_type = Some(value.into());
         }
     }
-    Ok(request)
+    Ok(())
 }
 
 fn account(request: &Request) -> Response {
@@ -145,9 +179,58 @@ fn route(request: &Request) -> Response {
     }
 }
 
+fn jmap(stream: &mut TcpStream, request: &Request) -> Response {
+    let Some(token) = auth::bearer(request.authorization.as_deref()) else {
+        return Response::text("401 Unauthorized", "unauthorized\n");
+    };
+    let identity = match auth::authenticate(token) {
+        Ok(Some(identity)) => identity,
+        Ok(None) => return Response::text("401 Unauthorized", "unauthorized\n"),
+        Err(_) => return Response::text("503 Service Unavailable", "unavailable\n"),
+    };
+    if request.length > 16384 {
+        return Response::text("413 Content Too Large", "request too large\n");
+    }
+    if request.content_type.as_deref() != Some("application/json") {
+        return Response::text("415 Unsupported Media Type", "expected application/json\n");
+    }
+    match read_body(stream, request.length).and_then(|body| crate::jmap::execute(identity, &body)) {
+        Ok(body) => Response::json(body),
+        Err(crate::jmap::Failure::Invalid) => Response::text("400 Bad Request", "bad request\n"),
+        Err(crate::jmap::Failure::Unavailable) => {
+            Response::text("503 Service Unavailable", "unavailable\n")
+        }
+    }
+}
+
+fn read_body(stream: &mut TcpStream, length: usize) -> Result<Vec<u8>, crate::jmap::Failure> {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut body = vec![0; length];
+    let mut received = 0;
+    while received < length {
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .ok_or(crate::jmap::Failure::Invalid)?;
+        stream
+            .set_read_timeout(Some(remaining))
+            .map_err(|_| crate::jmap::Failure::Invalid)?;
+        let count = stream
+            .read(&mut body[received..])
+            .map_err(|_| crate::jmap::Failure::Invalid)?;
+        if count == 0 {
+            return Err(crate::jmap::Failure::Invalid);
+        }
+        received += count;
+    }
+    Ok(body)
+}
+
 pub fn handle(mut stream: TcpStream) {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     let response = match read_headers(&mut stream).and_then(|headers| parse(&headers)) {
+        Ok(request) if request.method == "POST" && request.path == "/jmap" => {
+            jmap(&mut stream, &request)
+        }
         Ok(request) => route(&request),
         Err(_) => Response::text("400 Bad Request", "bad request\n"),
     };

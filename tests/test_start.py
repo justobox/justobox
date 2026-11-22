@@ -3,7 +3,7 @@
 import os
 import stat
 import unittest
-from fixtures import Deployment
+from automation_fixtures import Deployment
 
 
 class Credentials(unittest.TestCase):

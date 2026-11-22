@@ -1,9 +1,15 @@
 # Mailbox storage implementation evidence
 
+The increment evidence below records its original verification. Application
+acceptance tests and their fixtures now live in Rust; see the current
+[test commands and migration coverage](testing.md). Python tests cover only
+Python automation.
+
 This is the storage step of stage 2 in [the plan](plan.md). The subsequent
 [local SMTP receiver](smtp.md) uses this boundary. The subsequent
-[authentication boundary](authentication.md) verifies account identity. No account
-provisioning API, JMAP API, MIME extraction, or inbox UI is provided yet.
+[authentication boundary](authentication.md) verifies account identity for
+[JMAP metadata reads](jmap.md). No account provisioning API, MIME extraction,
+or inbox UI is provided yet.
 Raw messages include MIME attachments byte for byte; storing
 them does not yet implement an attachment download endpoint.
 
@@ -55,7 +61,7 @@ Direct review found that readiness still accepted a foundation-only schema. The
 regression failed with `200 != 503` after removing mailbox marker 2. Readiness now
 requires that marker, and migrations restore it atomically.
 
-Run `python3 -m unittest discover -s tests -v` for the full database-backed checks.
+Run `cargo test --locked --test deployment -- --ignored --test-threads=2` for the full database-backed checks.
 The fixture supplies accounts, runs the ignored Rust database tests explicitly,
 and owns its isolated Compose project, disposable volume, and credentials.
 Backup checks use a consistent `pg_dump` data snapshot and restore it transactionally
