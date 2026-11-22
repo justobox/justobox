@@ -1,0 +1,153 @@
+# Tests and fixtures
+
+Application behavior, acceptance cases, wire clients, and domain/database/
+deployment fixtures live in Rust. Python tests exercise Python automation only.
+This applies to new features as well as extensions to existing coverage. Start
+new features in a dedicated worktree and branch before editing, as required by
+[repository instructions](../AGENTS.md) and `$challenge-tdd-review`.
+
+## Commands
+
+```bash
+# Local application HTTP tests; no Docker required.
+cargo test --locked
+# Native acceptance runner; owns every Compose project and disposable volume.
+cargo test --locked --test deployment -- --ignored --test-threads=2
+# Python startup and license/image-review unit tests; no Docker required.
+python3 -m unittest discover -s tests -v
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+ruff check scripts tests
+ruff format --check scripts tests
+python3 scripts/review_dependencies.py
+```
+
+The deployment runner requires local Rust, Docker Compose with Linux containers,
+and Python 3.11+ for the existing credential-preparation script. If Python's
+executable has a different name, set `JULIM_TEST_PYTHON` to its path. All Compose
+arguments and provisioning SQL are passed directly to child processes without a
+shell; credentials/SQL stay out of command arguments and failure diagnostics.
+The fixture calls Python only for `scripts/start.py --prepare-only`; application
+setup, assertions, socket clients, lifecycle control, and teardown are Rust.
+
+Each case reserves a unique project name and private credential directory,
+publishes HTTP/SMTP on ephemeral loopback ports, and creates its own database
+volume. The runtime never receives the bootstrap credential. Tests provision
+through `psql` inside their own database container; no host database port is
+published. Rust `Drop` removes the owned project and volume on normal return or
+panic, including failed setup. If Docker teardown fails, it reports the project
+name and retains credentials for recovery. Abrupt termination of the test runner
+cannot run destructors; clean up that reported/identified test project explicitly.
+A secondary restore stack owns a separate empty volume.
+
+The original 10 Rust storage tests still run inside the isolated builder service
+from `compose.test.yaml`, supplied by the Rust recovery fixture. They remain
+ignored in local `cargo test` because their database is intentionally private.
+The 54 host deployment cases are also explicitly ignored in ordinary builds;
+the command above runs them. Docker builds compile and lint all targets, then
+run the 11 local HTTP tests and three local readiness-fixture boundary tests. No fixture requires a live deployment.
+
+## Migration coverage
+
+Before migration, application acceptance grew through the Docker foundation,
+mailbox storage, local SMTP and bearer-authentication increments. This task's
+first JMAP checks also initially used that Python harness. That split was
+unnecessary for a Rust application. The migration preserves all 56 Python
+application scenarios in 53 Rust cases, with three pairs combined. The remaining
+14 Python cases concern credential automation and license/image review only.
+
+| Former Python coverage | Rust location | Coverage retained |
+| --- | --- | --- |
+| Authentication: 8 cases | [auth.rs](../crates/server/tests/deployment_cases/auth.rs) | 7 cases; suspension and post-use revocation share one test. Identity, missing/expired/revoked tokens, forged scope headers, restart, privileges, and outage recovery remain. |
+| JMAP: 13 cases added in this task | [jmap.rs](../crates/server/tests/deployment_cases/jmap.rs) | 11 cases; another-account denial shares the foreign-ID test, and unknown mutation shares invalid/unsupported arguments. Metadata, pagination, tenant isolation, auth failures, selection, bounds, and framing remain. |
+| SMTP: 24 cases | [smtp.rs](../crates/server/tests/deployment_cases/smtp.rs), [recovery.rs](../crates/server/tests/deployment_cases/recovery.rs) | 18 protocol cases plus 6 lifecycle cases. Exact MIME/dot-stuffing, envelope sequencing/reset, recipient and size budgets, malformed paths/lines/bytes, timeouts/disconnects, account suspension, outage during DATA, pre/post-commit crashes, lost acknowledgement/retry, and restore remain. |
+| Foundation: 6 cases | [recovery.rs](../crates/server/tests/deployment_cases/recovery.rs) | Repeatable migrations, absent schema marker, restricted roles/DDL, readiness outage/recovery, and container persistence. |
+| Mailbox deployment: 5 cases | [recovery.rs](../crates/server/tests/deployment_cases/recovery.rs) | Container persistence, independent restore and complete byte/count comparison, absent context, row-policy isolation without filters, and denied edits/provisioning. |
+| Existing Rust mailbox: 10 cases | [mailbox.rs](../crates/server/tests/mailbox.rs) | Unchanged acceptance assertions and exact raw MIME fixture; the native deployment fixture supplies its disposable Compose environment. |
+
+Fixture implementations are in
+[deployment_support](../crates/server/tests/deployment_support/mod.rs), including
+the Rust lost-acknowledgement proxy. Raw `.eml` fixtures are binary Git artifacts
+to preserve CRLF bytes on every checkout. Python's
+[automation fixture](../tests/automation_fixtures.py) prepares credentials for
+Python unit tests and contains no application or Compose scenario framework.
+
+## Evidence and review
+
+The first eight JMAP public-boundary checks failed against the pre-feature
+server with HTTP 400 (request bodies unsupported), then all 13 passed before
+migration. Migration changes test language and fixture ownership; it does not
+add an application behavior for which an artificial new red test is appropriate.
+Coverage mapping and native execution validate the transfer.
+
+The container build reproduced a pre-existing parallel startup race in the
+local HTTP fixture twice. A startup mutex now covers releasing the reserved
+port through waiting for the child to bind; scenario execution remains parallel.
+The native fixture also avoids Windows extended-length path syntax when passing
+credential paths to Docker Compose.
+
+The first complete native run passed 51 of 53 cases; the two failures were
+migration startup failures before their scenarios began. A new public deployment
+regression delayed database initialization by eight seconds and reproduced the
+same failure: socket-based `pg_isready` reported the temporary initialization
+server healthy while TCP migrations could not connect. The pinned PostgreSQL
+entrypoint explicitly starts that temporary server with `listen_addresses=''`.
+The production health check now uses `pg_isready -h 127.0.0.1`, waiting for the
+final server. The extra regression brings the deployment suite to 54 cases.
+
+Security/simplicity skills were unavailable, so direct reviews checked isolated
+project ownership, private credentials, bounded protocol clients, fixture cleanup,
+and retained authorization assertions. Final native execution passed all 54
+cases, including the slow-initialization regression, with zero failures. Local
+Rust HTTP checks passed 11 cases; the retained 10 storage cases ran successfully
+inside the deployment recovery fixtures. The 14 Python automation cases passed
+with one Unix-mode check skipped on Windows. Formatting, all-target Clippy with
+warnings denied, Ruff complexity checks, and the 94-crate license gate passed.
+
+Independent code and security reviewers completed separate reviews. Code review
+identified transient readiness connection failures and incomplete headers causing
+fixture panics instead of polling. Two local HTTP-boundary regressions reproduced
+those failures while a healthy 503/200 control passed. A fallible readiness probe
+with one-second socket timeouts now passes all three cases; application requests
+retain strict assertions. Both reviewers independently reran the three cases and
+closed the finding, with no remaining actionable code/security findings.
+
+The complete 54-case deployment run preceded this fixture-only correction.
+After the correction, all seven authentication cases, all 11 JMAP cases, and
+the container-replacement case passed again (19 affected deployment checks).
+Local Rust verification passes all 11 HTTP cases and three readiness cases.
+The final changes have no unresolved actionable review findings and remain
+uncommitted pending explicit confirmation for the feature branch.
+
+## MIME increment
+
+The eight new deployment cases in
+[mime.rs](../crates/server/tests/deployment_cases/mime.rs) extend the native
+runner to 62 isolated deployment cases. They deliver MIME through SMTP before
+reading text and binary attachments through the public HTTP API; additionally
+cover foreign account/tenant identifiers, revoked/suspended credentials, database
+outages, malicious HTML, malformed/oversized MIME, invalid parts, and legacy
+charset attachment bytes. Seven local
+[MIME boundary cases](../crates/server/tests/mime.rs) cover part/nesting/header
+budgets, escaping, quoted-printable byte preservation, and rejection of hidden
+structure in encoded attached messages before expansion.
+The seventh reproduces a malformed-boundary bypass found by independent security
+review; the corrected preflight inspects every bounded raw colon value.
+
+Python gains two automation regressions for nested dependency notices/attribution
+and required BSD terms, bringing that suite to 16 cases. Those regressions failed
+before extending the notice gate and passed afterward. The locked dependency
+inventory now contains 103 crates; see [license review](licenses.md).
+
+The MIME HTTP contract, extraction limits, initial red test, and final verification
+status are recorded in [MIME evidence](mime.md). These content routes supplement
+the JMAP metadata subset; they do not add general JMAP client compatibility.
+
+Final MIME verification passed all 26 affected deployment cases (authentication,
+JMAP and MIME), all 21 active local Rust checks, and the storage replacement case
+including its 10 database tests. Python's 16-case automation suite passed with one
+platform skip; formatting, all-target Clippy, Ruff, and the 103-crate license gate
+passed. Independent code/security reviews closed after the malformed-boundary
+regression and fix. See [MIME evidence](mime.md#verification) for commands, limits,
+and the distinction between interrupted infrastructure runs and the final passing
+run. The full 62-case deployment suite was not rerun for this increment.

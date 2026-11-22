@@ -36,6 +36,26 @@ class NoticeBuild:
 
 
 class LicenseReview(unittest.TestCase):
+    def test_when_a_crate_uses_nested_licenses_its_grant_and_attribution_are_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = NoticeBuild(Path(directory))
+            source = Path(build.package["manifest_path"]).parent
+            (source / "LICENSE").unlink()
+            (source / "LICENSES").mkdir()
+            (source / "LICENSES/MIT.txt").write_text("Permission is hereby granted, free of charge")
+            (source / "README.md").write_text("Copyright Example Authors")
+            build.generate()
+            notices = Path(directory) / "target/third-party/crates/example-1.0.0"
+            self.assertTrue((notices / "LICENSES/MIT.txt").is_file())
+            self.assertIn("Copyright Example Authors", (notices / "README.md").read_text())
+
+    def test_when_bsd_is_required_it_is_selected_and_its_notice_is_required(self):
+        self.assertEqual(
+            selected_terms("(Apache-2.0 OR MIT) AND BSD-3-Clause"), "MIT AND BSD-3-Clause"
+        )
+        with self.assertRaises(ValueError):
+            verify_notices("MIT AND BSD-3-Clause", "Permission is hereby granted, free of charge")
+
     def test_when_notices_are_generated_they_are_build_artifacts_outside_source_inventory(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

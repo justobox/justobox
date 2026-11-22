@@ -21,6 +21,7 @@ ALLOWED = {
     "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
     "Apache-2.0 OR BSL-1.0 OR MIT",
     "BSD-2-Clause OR Apache-2.0 OR MIT",
+    "(Apache-2.0 OR MIT) AND BSD-3-Clause",
 }
 WASITE_NOTICE = (
     "https://raw.githubusercontent.com/ardaku/wasite/"
@@ -31,7 +32,9 @@ WASITE_NOTICE = (
 def selected_terms(declared):
     if declared not in ALLOWED:
         raise ValueError(f"Unreviewed license expression: {declared}")
-    return "MIT AND Unicode-3.0" if "AND Unicode-3.0" in declared else "MIT"
+    if "AND Unicode-3.0" in declared:
+        return "MIT AND Unicode-3.0"
+    return "MIT AND BSD-3-Clause" if "AND BSD-3-Clause" in declared else "MIT"
 
 
 def verify_notices(selected, text):
@@ -39,19 +42,27 @@ def verify_notices(selected, text):
         raise ValueError("MIT grant is missing")
     if "Unicode-3.0" in selected and "UNICODE LICENSE V3" not in text:
         raise ValueError("Unicode terms are missing")
+    if "BSD-3-Clause" in selected and "Neither the name of the copyright holder" not in text:
+        raise ValueError("BSD terms are missing")
 
 
 def preserve_notices(package, destination):
     directory = Path(package["manifest_path"]).parent
     notices = [
         path
-        for path in directory.iterdir()
+        for path in directory.rglob("*")
         if path.is_file()
-        and re.search(r"LICENSE|COPYING|NOTICE|COPYRIGHT|AUTHORS", path.name, re.I)
+        and re.search(
+            r"LICENSE|COPYING|NOTICE|COPYRIGHT|AUTHORS|README",
+            str(path.relative_to(directory)),
+            re.I,
+        )
     ]
     destination.mkdir(parents=True, exist_ok=True)
     for notice in notices:
-        shutil.copyfile(notice, destination / notice.name)
+        target = destination / notice.relative_to(directory)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(notice, target)
     if (package["name"], package["version"]) == ("wasite", "0.1.0"):
         with urllib.request.urlopen(WASITE_NOTICE, timeout=30) as response:
             (destination / "LICENSE_MIT.txt").write_bytes(response.read())
@@ -76,7 +87,9 @@ def review_package(package):
     selected = selected_terms(package["license"])
     destination = ROOT / "target/third-party/crates" / f"{name}-{version}"
     notice_source = preserve_notices(package, destination)
-    text = "\n".join(path.read_text(encoding="utf-8") for path in destination.iterdir())
+    text = "\n".join(
+        path.read_text(encoding="utf-8") for path in destination.rglob("*") if path.is_file()
+    )
     verify_notices(selected, text)
     revision, unsafe_files = source_details(Path(package["manifest_path"]).parent)
     return {
@@ -87,7 +100,7 @@ def review_package(package):
         "Revision": revision,
         "Declared": package["license"],
         "Selected": selected,
-        "Obligations": "Retain copyright and permission notices; include Unicode notice where selected",
+        "Obligations": "Retain copyright and permission notices; include required Unicode/BSD notices; no endorsement under BSD",
         "NoticeSource": notice_source,
         "RustFilesMentioningUnsafe": unsafe_files,
     }
@@ -110,7 +123,9 @@ def main():
         writer = csv.DictWriter(output, fieldnames=rows[0].keys())
         writer.writeheader()
         writer.writerows(rows)
-    print(f"Reviewed {len(rows)} locked dependencies; selected MIT plus required Unicode terms.")
+    print(
+        f"Reviewed {len(rows)} locked dependencies; selected MIT plus required Unicode/BSD terms."
+    )
 
 
 if __name__ == "__main__":

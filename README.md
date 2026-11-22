@@ -2,8 +2,9 @@
 
 Self-hosted Rust mail, calendar, and drive suite. The current implementation
 provides the Docker/PostgreSQL foundation, mailbox storage, a bounded local
-SMTP receiver, and bearer account authentication described in [the plan](docs/plan.md).
-JMAP Mail, the web inbox, calendar, and drive remain subsequent work.
+SMTP receiver, bearer account authentication, and read-only JMAP metadata API
+described in [the plan](docs/plan.md), plus bounded MIME bodies and attachment
+downloads. The web inbox, calendar, and drive remain subsequent work.
 
 All product code is intended to be open source except the separate email
 antifraud service, which may use standard free or SaaS integrations. See
@@ -31,7 +32,11 @@ operational endpoints, bound to host loopback.
 
 `GET /account` verifies an operator-issued bearer credential and returns its tenant
 and account identity. See [authentication](docs/authentication.md) to provision,
-use, expire, and revoke credentials. No content HTTP endpoints exist yet.
+use, expire, and revoke credentials. `POST /jmap` lists the authenticated Inbox,
+queries message IDs, and reads message metadata. See the [supported subset](docs/jmap.md)
+for request examples and limits; general JMAP client compatibility remains work.
+Authenticated message bodies and attachment downloads use the separate local
+[content endpoints](docs/mime.md), with conservative HTML handling and parsing limits.
 
 The local SMTP receiver listens at `127.0.0.1:2525`. Only active, provisioned
 recipient addresses are accepted. See [local SMTP](docs/smtp.md) for setup,
@@ -69,26 +74,30 @@ the startup command never deletes database data to recover.
 Database connections use SCRAM authentication over the private Docker network,
 without transport encryption. Do not expose PostgreSQL or these HTTP endpoints
 to an untrusted network. The foundation is for local development; internet
-deployment, TLS, backups, upgrades, and content authorization follow the plan.
+deployment, TLS, backups, upgrades, and body/attachment access follow the plan.
 
-Run the acceptance suite (each run owns an isolated Compose project and removes
-its disposable database volume, even on failure):
+Run the application acceptance suite with local Rust, Docker Compose, and Python
+3.11+ (used only by credential preparation):
+
+```bash
+cargo test --locked --test deployment -- --ignored --test-threads=2
+```
+
+The Rust harness owns each isolated Compose project, credentials, protocol and
+database fixtures, and disposable-volume cleanup, including on test failure.
+It covers HTTP authentication/JMAP, SMTP, migrations, privileges, crash durability,
+and backup restoration. It also runs the Rust storage cases in Docker through
+`compose.test.yaml`. No production data or existing deployment is used.
+If Python is not named `python3`, `python`, or `py`, set `JULIM_TEST_PYTHON` to
+its executable path. See [testing and migration coverage](docs/testing.md).
+
+Ordinary `cargo test --locked` runs local HTTP-boundary tests; deployment and
+storage cases are explicitly ignored until their isolated fixtures are supplied.
+Docker builds run these local tests and all-target Clippy with warnings denied.
+Python tests cover only the Python startup and license/image-review automation:
 
 ```bash
 python3 -m unittest discover -s tests -v
-```
-
-The suite tests container replacement, database outage/recovery, repeatable
-migrations, role privileges, credential handling, and license-review gates.
-SMTP checks cover recipient validation, malformed input, resource bounds,
-database outages, abrupt process/database termination, and lost acknowledgements.
-The suite also runs Rust mailbox tests against PostgreSQL using `compose.test.yaml`,
-then restores mailbox data into a separate empty instance. Local `cargo test`
-skips the database cases; the Python suite runs them explicitly in Docker.
-Docker builds run Rust HTTP-boundary tests and Clippy with warnings denied.
-With local Rust and Ruff installed, additional developer checks are:
-
-```bash
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
@@ -104,5 +113,7 @@ See [license review](docs/licenses.md) and [implementation evidence](docs/founda
 for dependency selections, the approved tools/OS exception, and review results.
 See [mailbox storage evidence](docs/mailbox.md), [SMTP evidence](docs/smtp.md),
 and [authentication evidence](docs/authentication.md) for the current boundaries.
-Stage 2 still requires JMAP Mail, attachment access, and the minimal web inbox.
+See [JMAP metadata reads](docs/jmap.md) for the current API boundary.
+See [MIME bodies and attachment access](docs/mime.md) for content limits and HTML policy.
+Stage 2 still requires browser login, the minimal web inbox, and combined acceptance checks.
 

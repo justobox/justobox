@@ -1,5 +1,10 @@
 # Local SMTP receiver
 
+The increment evidence below records its original verification. Application
+acceptance tests and their fixtures now live in Rust; see the current
+[test commands and migration coverage](testing.md). Python tests cover only
+Python automation.
+
 Stage 2 now has a local SMTP ingress process using the existing Rust binary and
 transactional mailbox storage. Compose starts it with the application and binds
 `127.0.0.1:${JULIM_SMTP_PORT:-2525}`. The database stays on its private network.
@@ -107,10 +112,10 @@ Crash tests use the production binary with no production failure hooks:
   the runtime role can read the acknowledged message's exact bytes in its own
   scope, and another tenant with the same account identifier cannot read it.
 
-Run `python3 -m unittest discover -s tests -v`. Every deployment uses a unique
+Run `cargo test --locked --test deployment -- --ignored --test-threads=2`. Every deployment uses a unique
 Compose project, disposable volume, and temporary credentials. The failure-delay
-trigger is installed only in the test database and removed through fixture
-cleanup. Acknowledgement loss is injected by a test-only Python transport proxy.
+trigger is installed only in the disposable test database and removed with its
+volume during fixture cleanup. Acknowledgement loss is injected by a test-only Rust transport proxy.
 
 Security and simplicity review skills were unavailable; direct reviews were
 performed after passing rounds. The changed trust boundary is unauthenticated

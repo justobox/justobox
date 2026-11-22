@@ -129,11 +129,25 @@ impl Store {
     }
 
     pub fn read(&mut self, mailbox: Mailbox, id: i64) -> Result<Option<Vec<u8>>, Error> {
+        self.read_bounded(mailbox, id, MAX_MESSAGE_BYTES)
+    }
+
+    /// Read at most `limit + 1` bytes, allowing callers to reject oversize messages
+    /// before allocating their complete raw content. The result may be truncated.
+    pub fn read_bounded(
+        &mut self,
+        mailbox: Mailbox,
+        id: i64,
+        limit: usize,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        let length = i32::try_from(limit)?
+            .checked_add(1)
+            .ok_or("invalid read limit")?;
         let mut transaction = self.client.transaction()?;
         scoped(&mut transaction, mailbox)?;
         let row = transaction.query_opt(
-            "SELECT raw_message FROM julim.messages WHERE tenant_id = $1 AND account_id = $2 AND id = $3",
-            &[&mailbox.tenant, &mailbox.account, &id],
+            "SELECT substring(raw_message FROM 1 FOR $4) FROM julim.messages WHERE tenant_id = $1 AND account_id = $2 AND id = $3",
+            &[&mailbox.tenant, &mailbox.account, &id, &length],
         )?;
         transaction.commit()?;
         Ok(row.map(|row| row.get(0)))

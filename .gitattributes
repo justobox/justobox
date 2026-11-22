@@ -2,3 +2,6 @@
 * text=auto
 *.sh text eol=lf
 *.py text eol=lf
+
+# Raw MIME fixtures must preserve wire CRLF bytes on every platform.
+*.eml binary

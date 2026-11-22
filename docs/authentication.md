@@ -1,7 +1,12 @@
 # Local account authentication
 
+The increment evidence below records its original verification. Application
+acceptance tests and their fixtures now live in Rust; see the current
+[test commands and migration coverage](testing.md). Python tests cover only
+Python automation.
+
 Stage 2 now has operator-issued bearer credentials and `GET /account`. This is
-the authentication boundary for subsequent mailbox APIs. JMAP, message and
+the authentication boundary used by [JMAP metadata reads](jmap.md). MIME body and
 attachment HTTP reads, browser login, and the web inbox remain unimplemented.
 Keep the existing loopback HTTP binding. Bearer credentials require TLS before
 use over an untrusted network; the current development server has no TLS.

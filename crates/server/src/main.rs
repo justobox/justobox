@@ -3,7 +3,9 @@
 use julim_server::{database, smtp, workers};
 use std::env;
 use std::net::TcpListener;
+mod content;
 mod http;
+mod jmap;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 

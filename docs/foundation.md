@@ -1,5 +1,10 @@
 # Foundation implementation evidence
 
+The increment evidence below records its original verification. Application
+acceptance tests and their fixtures now live in Rust; see the current
+[test commands and migration coverage](testing.md). Python tests cover only
+Python automation.
+
 The first implementation round stops at stage 1 of [the plan](plan.md).
 Mailbox, calendar, drive, synchronization, encryption/key recovery, and Julim's
 own license remain decisions for the stages that need them. No user content is

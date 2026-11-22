@@ -18,6 +18,9 @@ Setup worktree as `worktree-<root_folder_name>-YYYYMM-DD-<feature>/`.
 
 ## Implement with TDD
 
+- Start every new feature in a dedicated Git worktree and feature branch before editing. Inspect existing worktrees and choose the correct base; preserve unrelated work. Keep implementation, tests, reviews, and the final diff in that worktree. Do not commit or merge without the applicable authorization.
+- Keep application behavior and acceptance tests, protocol clients, domain fixtures, and database fixtures in the implementation language (Rust for Julim). Keep Python tests for Python automation. A deployment script may start tools, but must not become a parallel application test framework. Preserve coverage when migrating existing tests.
+
 - Identify a minimal set of acceptance cases covering the changed behavior and material gaps, including relevant errors and boundary conditions. Follow existing public interfaces and test conventions.
 - For each behavior, write the smallest failing test at the relevant public boundary. Run it before implementation and record the command and expected behavioral failure. A broken test harness or missing dependency is not the required red result; repair the harness or report the verification blocker honestly.
 - Implement enough to pass, rerun the affected tests, then simplify while green. Name tests by the user-visible condition and expected result; keep transport, setup, and cleanup in reusable fixtures. Do not add assertions that merely duplicate implementation details.

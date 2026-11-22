@@ -1,7 +1,12 @@
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+// Keep another test from reserving the same port between releasing our listener
+// and the child binding it. Tests run concurrently once startup is complete.
+static STARTUP: Mutex<()> = Mutex::new(());
 
 pub struct Service {
     child: Child,
@@ -11,6 +16,7 @@ pub struct Service {
 
 impl Service {
     pub fn given_database_is_unavailable() -> Self {
+        let _startup = STARTUP.lock().unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         drop(listener);

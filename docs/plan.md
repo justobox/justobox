@@ -98,26 +98,29 @@ that the suites were rerun for this plan edit.
   or outbound delivery.
 - [x] **Account authentication (part of stage 2).** Operator-issued hashed,
   expiring bearer credentials; `GET /account` verifies identity, revocation, and
-  suspension. [Evidence](authentication.md); no browser login or content HTTP routes.
+  suspension. [Evidence](authentication.md); no browser login. Its credentials now authorize the metadata API below.
 
 ## Next steps: finish stage 2
 
 Work from top to bottom. Checked means complete with evidence; unchecked means
 remaining work. The first unchecked item below is the immediate next step.
 
-- [ ] **Next: authenticated JMAP Mail reads.** Define the first supported JMAP subset and
-   implement mailbox listing and message reads using the existing authentication
-   and storage boundaries. Derive tenant/account scope from verified credentials.
-   Complete when public API checks show authorized reads, bounded pagination,
-   denied access to another account's identifiers within or across tenants, and
-   failure without access when authentication or the database is unavailable.
-- [ ] **MIME bodies and attachment access.** Add bounded MIME extraction and
-   authorized attachment downloads from the stored raw message. Define safe HTML
-   handling before rendering it: sanitize HTML and disable remote content by
-   default. Complete when a delivered message's body and attachment are readable
-   through the API, malformed/oversized parsing is bounded, and another account
-   cannot fetch either by identifier.
-- [ ] **Browser login and minimal web inbox.** Decide the browser authentication
+- [x] **Authenticated JMAP metadata reads.** The first partial subset supports
+   `Mailbox/get`, `Email/query`, and metadata-only `Email/get`. Public checks cover
+   authorized reads, bounded pagination, same/across-tenant identifier isolation,
+   and failure without access during authentication/database outages.
+   [Supported subset and evidence](jmap.md); MIME bodies and general JMAP client
+   compatibility remain work. Application tests and fixtures now live in Rust
+   ([coverage map](testing.md)). Independent code/security reviews and final
+   affected regression checks passed.
+- [x] **MIME bodies and attachment access.** Bounded local content endpoints read
+   bodies and download decoded attachments from stored raw mail, enforcing current
+   credential scope. HTML is converted to text and escaped; remote content stays
+   disabled. Checks cover SMTP-to-body/download reads, malformed/oversized input,
+   and same/across-tenant identifier isolation. [Contract, limits, and evidence](mime.md)
+   describe the initial subset, including the 1 MiB extraction limit and rejected
+   attached-message/digest types. Independent code/security reviews are closed.
+- [ ] **Next: browser login and minimal web inbox.** Decide the browser authentication
    flow before implementing it; the operator-issued bearer credential is not yet
    a browser login design. Build the smallest Alpine.js inbox on the Rust backend
    to list/read messages and download attachments, with authenticated WebSocket
@@ -220,8 +223,9 @@ minimal inbox milestone bounded; deliver these as follow-on increments.
 
 | Decision or work | When it matters | Current position |
 | --- | --- | --- |
-| Initial JMAP subset and browser login flow | Stage 2, before the corresponding API/UI increment. | Undecided; existing bearer verification is only the starting boundary. |
+| JMAP subset and browser login flow | Stage 2, before the corresponding API/UI increment. | [Read-only metadata subset](jmap.md) implemented; MIME/body extensions, full client compatibility, and browser login remain to define. |
 | Event history, deletion/purge, company/person backup and restore | Before implementing those capabilities; hosted operation requires tenant recovery. | Proposed design below. Existing snapshot tests are not a production recovery service. Schedule these increments explicitly before claiming support. |
+| SMTP ingestion queue and peak-load handling | Investigate before stage 3 Internet deployment. | Bounded channel versus durable spool/queue; preserve durable acknowledgement, scoped idempotent processing, and explicit backpressure. See proposal below. |
 | Internet deployment and mail operations | Stage 3. | TLS/renewal, DNS, SPF/DKIM/DMARC, outbound provider support and reverse DNS, queue/retries, abuse limits, and failure handling remain work. |
 | Drive content access, client-side encryption, search/sharing, and key recovery | Before stage 5 design. | Inbound mail is server-readable. Drive encryption is undecided; initially plan versioned storage, with desktop sync/mounts a separate scope decision. |
 | Product license and release obligations | Before external distribution; review additions at every stage. | Julim's license is unselected. The OS/build-tool exception is approved; Rust dependencies and Julim code remain outside it. See [license review](licenses.md). |
@@ -232,6 +236,67 @@ deployment or privilege isolation when needed; first-party Rust forbids unsafe
 code. No LSM engine, broker, or separate blob store is selected. Review the full
 dependency graph and deployment artifacts under the licensing policy for each
 addition or update.
+
+## Proposed SMTP ingestion queue for peak loads
+
+- [ ] Before Internet deployment in stage 3, measure burst delivery, PostgreSQL
+  latency, queue depth, and recovery time; evaluate decoupling SMTP ingress from
+  mailbox materialization through a bounded Rust channel and durable queue.
+  Keep the current direct transactional delivery until the replacement proves
+  its durability, isolation, and operational benefit. No broker is selected.
+
+Current HTTP/SMTP ingress already uses four workers and a bounded queue of
+16 sockets per listener. That bounds pending connections; it is not a durable
+queue of accepted messages, and SMTP still waits for mailbox writes. Measure
+whether a separate message-processing channel improves the bottleneck before
+adding another buffering layer.
+
+An in-memory communication channel can limit worker concurrency and smooth
+short bursts, but cannot preserve acknowledged mail across a crash. Compare
+waiting for the existing PostgreSQL commit after channel dispatch with a durable
+local spool (or reviewed durable queue) that workers drain into PostgreSQL.
+The former still depends on database availability; the latter introduces a new
+storage, backup, and recovery boundary. A PostgreSQL-backed queue can defer
+expensive processing but still needs PostgreSQL for enqueueing. Do not promise
+that a queue increases sustained database throughput or accepts mail indefinitely.
+
+Keep the acknowledgement choice explicit. Current SMTP returns `250` only after
+all recipient copies commit in PostgreSQL. A future spool-based design could
+acknowledge after durable persistence of the complete raw message, validated
+recipient envelope, and stable ingestion identifier, before mailbox rows exist.
+That changes the acceptance contract: define pending visibility and acceptable
+lag, and update the storage/ordering design below before implementation. Do not
+acknowledge on channel enqueue, an unflushed write, or a non-durable queue reply.
+Recipient validation currently also needs PostgreSQL; queueing alone does not
+remove that dependency. Define safe directory availability/revalidation behavior
+without accepting unknown recipients or discarding already acknowledged mail.
+
+Workers must make retries idempotent using the ingestion identifier and intended
+recipient copies, committing mailbox content, metadata, and applicable events
+atomically before completing/removing the queued item. Bound memory, disk usage,
+message size, concurrency, retries, and per-tenant backlog; apply fair scheduling
+and SMTP temporary failures when capacity is unavailable. Preserve recoverable
+failed items, tenant/account scope, current access revocations, and protected
+spool permissions. Backup, restore, and purge must account for both queued and
+materialized content; draining a queue must not resurrect purged data.
+
+This investigation concerns ingestion and suitable background work. Do not route
+all PostgreSQL inserts/changes through an eventual-write channel by default:
+interactive mutations still need authorization, version/conflict checks, atomic
+state/event updates, and defined undo/acknowledgement semantics.
+
+Complete the investigation with Rust public-boundary tests and measured loads:
+
+- [ ] Burst overload and a slow/unavailable database remain bounded and recover;
+  report latency, acceptance rate, backlog growth, fairness, and drain time.
+- [ ] Crash around enqueue, SMTP acknowledgement, worker commit, and queue removal
+  loses no acknowledged bytes; distinguish idempotent internal retries from a
+  sender retry after a lost SMTP reply, which can still create duplicate mail.
+- [ ] Retry, poison-item handling, disk exhaustion, restart, independent restore,
+  recipient suspension/revocation, tenant isolation, and purge preserve the
+  acceptance contract without silently dropping acknowledged messages.
+- [ ] Compare complexity and operating costs with the direct path; review licenses
+  and notices for any new dependency/service before selecting it.
 
 ## Open-source scope and tentative pricing
 

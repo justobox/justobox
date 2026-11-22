@@ -1,0 +1,17 @@
+From: sender@example.test
+To: smtp@example.test
+Message-ID: <native-test@example.test>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary=part
+
+--part
+Content-Type: text/plain
+
+.dot line
+--part
+Content-Type: application/octet-stream
+Content-Disposition: attachment; filename=sample.bin
+Content-Transfer-Encoding: base64
+
+AP8NCg==
+--part--
