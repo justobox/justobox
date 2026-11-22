@@ -2,6 +2,196 @@
 
 Build a self-hosted Rust mail, calendar, and drive suite in one repository. Use the same product artifacts for our hosted service. Implement the application servers ourselves. Use PostgreSQL for transactional storage and reviewed libraries for cryptography, TLS, database access, and parsing.
 
+## Target customers and product priorities
+
+Target retail customers (individuals) and small and medium-sized businesses
+with fewer than 50 people. Support both hosted SaaS and self-hosting for these
+customers. This is our initial market focus, not a technical account limit.
+
+Our goal is the best self-hosting experience: make installation and ongoing
+operation simple for a small organization without dedicated mail expertise.
+In particular, stage 3 should provide:
+
+- [ ] Guided DKIM setup with clear DNS records, verification, and key rotation.
+- [ ] Simple TLS certificate setup and automatic renewal, with clear status and
+  actionable failure messages.
+
+Validate these flows with a fresh self-host deployment and renewal/rotation
+failure recovery before calling Internet setup complete. These are planned
+capabilities; the current local stack has no DKIM or TLS support.
+
+For paid offerings, price by GB of combined email and drive data, rather than
+by seat or user. Adding people should not itself increase the subscription
+price. Exact rates, billing period, storage measurement, and included usage
+remain to be defined; this does not introduce a per-GB fee for running the
+open-source software on a self-hoster's own infrastructure.
+
+## Web architecture and interaction rules
+
+Use Alpine.js for the web interface and Rust for the backend. Add an
+authenticated WebSocket connection for live notifications of new email and
+product events, including calendar changes as that stage arrives. Treat push
+notifications as prompts to fetch current authorized state through the API;
+reconnect and resynchronize after missed or duplicate notifications. Bound
+connections and queued notifications, enforce tenant/account scope, and stop
+delivery when access is revoked. Review the exact Alpine.js version, its
+dependencies, and notices before adding web assets. These are planned choices;
+no web UI or socket notification endpoint exists yet.
+
+**Confirmation modal dialogs are forbidden in the product UX.** Make actions
+reversible and provide immediate feedback with an accessible Undo control.
+Support application undo with **Cmd+Z / Ctrl+Z** across state-changing actions,
+including email/draft creation, folder moves or drops, renaming, deletions, and
+account removal. Preserve native text-editing undo while focus is in an editor
+or input; provide the visible Undo control for application actions as well.
+
+- [ ] Define undo scope, ordering, retention windows, and behavior across reloads,
+  reconnects, multiple tabs, and concurrent edits before adding mutations.
+- [ ] Implement server-backed reversal for committed changes, checking current
+  authorization and object versions. Report conflicts inline without overwriting
+  intervening changes or restoring another account's private data.
+- [ ] Make folder/message deletion and account removal recoverable for a clearly
+  stated period before permanent purge. Removing an account immediately disables
+  access; undo must not silently reactivate old credentials or revoked sessions.
+- [ ] Keep external effects cancellable before dispatch: for example, provide a
+  visible send-delay window for undoing queued mail or invitations. Once delivered
+  externally, do not claim that undo can recall them. Permanent purge is likewise
+  irreversible; communicate deadlines and unavailable undo inline, without a
+  confirmation modal. Never reconstruct bytes already permanently erased.
+
+Validate undo for creation, rename, move/drop, deletion, and account removal,
+including keyboard and visible controls, expiry, retries, authorization changes,
+and concurrent edits. Check live updates after reconnect and revocation, and
+ensure that email HTML is never evaluated as Alpine.js templates or directives.
+Deliver these capabilities with the corresponding mail, calendar, drive, and
+account-management increments; they are not already implemented by the proposed
+event log.
+
+## Where we are
+
+**Stage 1 is complete. Stage 2 (local mailbox) is in progress.** The next
+milestone is an authenticated local web inbox that can list and read delivered
+mail and download attachments. Julim is currently a local development stack;
+it is not ready for Internet mail or hosted customers.
+
+The delivery order is **foundation → local mailbox → Internet mail → calendar
+→ drive → hosted operation**. Finish the local mailbox acceptance checks before
+moving on to Internet delivery. The detailed storage/recovery proposal below is
+future design, not a list of features already implemented.
+
+## What is done
+
+These are implemented increments, not completion of the whole local-mailbox stage.
+Evidence links describe checks recorded for each increment; they are not a claim
+that the suites were rerun for this plan edit.
+
+- [x] **Docker/PostgreSQL foundation (stage 1).** Documented startup, separate
+  database roles, migrations, readiness, outage recovery, and persistent data.
+  [Evidence](foundation.md); local development only.
+- [x] **Mailbox storage (part of stage 2).** Atomic recipient delivery, exact raw
+  MIME bytes, tenant/account-scoped internal reads, and bounded pagination.
+  [Evidence](mailbox.md); restore checks, but no public content API or production
+  backup service.
+- [x] **Local SMTP receiver (part of stage 2).** Active-recipient validation,
+  bounded input, and durable commit before acceptance.
+  [Evidence](smtp.md); crash and lost-reply checks. No TLS, sender authentication,
+  or outbound delivery.
+- [x] **Account authentication (part of stage 2).** Operator-issued hashed,
+  expiring bearer credentials; `GET /account` verifies identity, revocation, and
+  suspension. [Evidence](authentication.md); no browser login or content HTTP routes.
+
+## Next steps: finish stage 2
+
+Work from top to bottom. Checked means complete with evidence; unchecked means
+remaining work. The first unchecked item below is the immediate next step.
+
+- [ ] **Next: authenticated JMAP Mail reads.** Define the first supported JMAP subset and
+   implement mailbox listing and message reads using the existing authentication
+   and storage boundaries. Derive tenant/account scope from verified credentials.
+   Complete when public API checks show authorized reads, bounded pagination,
+   denied access to another account's identifiers within or across tenants, and
+   failure without access when authentication or the database is unavailable.
+- [ ] **MIME bodies and attachment access.** Add bounded MIME extraction and
+   authorized attachment downloads from the stored raw message. Define safe HTML
+   handling before rendering it: sanitize HTML and disable remote content by
+   default. Complete when a delivered message's body and attachment are readable
+   through the API, malformed/oversized parsing is bounded, and another account
+   cannot fetch either by identifier.
+- [ ] **Browser login and minimal web inbox.** Decide the browser authentication
+   flow before implementing it; the operator-issued bearer credential is not yet
+   a browser login design. Build the smallest Alpine.js inbox on the Rust backend
+   to list/read messages and download attachments, with authenticated WebSocket
+   updates for new mail. Complete when an authenticated user can use that flow
+   locally, with suspension/revocation enforced, safe reconnect/resynchronization,
+   and unsafe email HTML contained. Apply the interaction rules above to each
+   state-changing UI action as it is introduced.
+- [ ] **Close the stage 2 acceptance checks.** Exercise delivery with an attachment,
+   crash durability, authenticated message/attachment reads, account isolation,
+   and backup restoration onto an empty isolated instance together. Reuse existing
+   SMTP/storage evidence and extend it at the new public boundaries. Mark stage 2
+   done only when its full acceptance evidence in the roadmap passes.
+
+For each implementation increment, follow the repository's
+[$challenge-tdd-review](../.agents/skills/challenge-tdd-review/SKILL.md) workflow:
+failing public-boundary checks first, implementation, affected verification,
+and separate code/security reviews with findings resolved. Update this plan's
+status and evidence links when an increment is complete.
+
+## Delivery sequence
+
+- [x] **1. Dockerized foundation — Done.**
+
+  Add a Compose environment from the first implementation commit, build the Rust service in Docker, and run PostgreSQL on a private network with a persistent volume. Separate bootstrap, migration, and runtime privileges. Supply credentials at deployment.
+
+  **Complete when:** From a clean checkout, one documented command starts the stack. The Rust service uses its runtime role to read migrated state, reports unavailable while the database is down, and recovers when it returns. Data survives container replacement.
+
+- [ ] **2. Local mailbox — In progress.**
+
+  Implement bounded inbound SMTP, recipient validation, durable message acceptance, tenant-scoped mailbox reads, and a minimal authenticated web inbox backed by a JMAP Mail API. Initially keep message bytes and mailbox metadata in one PostgreSQL transaction.
+
+  **Complete when:** Deliver a message with an attachment, crash around the commit boundary, and prove every acknowledged message remains readable. Verify another account cannot fetch the message or attachment by identifier. Restore a backup onto an empty instance and repeat the reads.
+
+- [ ] **3. Internet mail — Not started.**
+
+  Implement authenticated submission, an outbound queue, per-recipient retries and failure handling, and abuse limits. Configure TLS certificate renewal, DNS, SPF, DKIM and DMARC on a controlled domain. Verify provider support for outbound SMTP and reverse DNS.
+
+  **Complete when:** Exchange mail with independent providers, check authentication results, reject unauthorized relay, and show that queued deliveries survive a restart. Exercise a lost SMTP acknowledgement and document possible duplicate delivery.
+
+- [ ] **4. Calendar — Not started.**
+
+  Add event storage, time zones, recurrence exceptions, invitations, and web editing. Use the existing mail queue for invitations.
+
+  **Complete when:** Move one occurrence across a daylight-saving transition, accept it from a second account, and verify duplicate invitation delivery has one effect.
+
+- [ ] **5. Drive — Not started.**
+
+  Add authenticated uploads, version history, quotas, sharing, revocation, and a web file browser. Measure PostgreSQL backup and restore with representative file sizes before choosing a separate blob store.
+
+  **Complete when:** Interrupt an upload, retry it, revoke a share, and restore a previous version. Verify quota consistency and access checks across tenants.
+
+- [ ] **6. Hosted operation — Not started.**
+
+  Package the tested self-host deployment and operate the same release for invited tenants. Add tenant provisioning, audit events, sender suspension, backup drills, and migration recovery.
+
+  **Complete when:** Restore one tenant without disturbing another, contain a compromised sender, and recover from a failed upgrade with accepted mail intact. Set recovery targets and measure them before public signup.
+
+## Decisions and deferred work
+
+| Decision or work | When it matters | Current position |
+| --- | --- | --- |
+| Initial JMAP subset and browser login flow | Stage 2, before the corresponding API/UI increment. | Undecided; existing bearer verification is only the starting boundary. |
+| Event history, deletion/purge, company/person backup and restore | Before implementing those capabilities; hosted operation requires tenant recovery. | Proposed design below. Existing snapshot tests are not a production recovery service. Schedule these increments explicitly before claiming support. |
+| Internet deployment and mail operations | Stage 3. | TLS/renewal, DNS, SPF/DKIM/DMARC, outbound provider support and reverse DNS, queue/retries, abuse limits, and failure handling remain work. |
+| Drive content access, client-side encryption, search/sharing, and key recovery | Before stage 5 design. | Inbound mail is server-readable. Drive encryption is undecided; initially plan versioned storage, with desktop sync/mounts a separate scope decision. |
+| Product license and release obligations | Before external distribution; review additions at every stage. | Julim's license is unselected. The OS/build-tool exception is approved; Rust dependencies and Julim code remain outside it. See [license review](licenses.md). |
+| Antifraud provider and commercial terms | Before provider integration or published offers. | Unselected provider. Paid offerings use combined email + drive GB rather than seats/users; rates, metering, and terms remain undecided. See scope below. |
+
+Keep PostgreSQL and the existing Cargo workspace. Add separate processes for
+deployment or privilege isolation when needed; first-party Rust forbids unsafe
+code. No LSM engine, broker, or separate blob store is selected. Review the full
+dependency graph and deployment artifacts under the licensing policy for each
+addition or update.
+
 ## Open-source scope and tentative pricing
 
 All Julim product code is intended to be open source, including mail, calendar,
@@ -13,12 +203,20 @@ Any bundled component still requires the [license review](licenses.md).
 The open-source direction does not itself grant a license; Julim's non-GPL-family
 license still needs to be selected before external distribution.
 
-Initial price guesses, not committed offers:
+Pricing direction: charge for combined email and drive storage in GB, with no
+per-seat or per-user subscription charge. Define whether metering uses allocated
+capacity or actual usage, how mail copies, retained file versions, trash, and
+backups count, and how limits and overages work before publishing prices.
+The billing basis for any separately sold antifraud service still needs to be
+reconciled with this storage-based direction and provider costs.
+
+Earlier price guesses below are retained for context, not committed offers or
+selected per-GB rates:
 
 | Offering | Tentative price | Still to confirm |
 | --- | --- | --- |
-| Email antifraud service for self-hosted Julim | EUR 12/year | Whether this price applies to antifraud, billing unit, usage limits, and provider costs. |
-| Full hosted SaaS suite | EUR 25 | Billing period, billing unit, included storage and usage, and antifraud inclusion. |
+| Email antifraud service for self-hosted Julim | EUR 12/year | Whether to retain this earlier guess under storage-based pricing, included usage, and provider costs. |
+| Full hosted SaaS suite | EUR 25 | How this earlier guess relates to a GB-based rate or storage allowance, billing period, and antifraud inclusion. |
 
 Tax treatment and final commercial terms remain undecided. These figures are
 planning assumptions, not verified provider quotes or published subscription plans.
@@ -180,41 +378,3 @@ review retained tenant/account authorization, explicit shared ownership, scoped
 backup/restore and purge boundaries, bounded content handling, and one database
 without a broker or separate blob service. This
 section specifies future behavior; it adds no runtime capability or test evidence.
-
-## Decisions before the first dependency
-
-- Define who may read each product's content. Ordinary inbound mail arrives readable at the receiving server. Decide whether drive requires client-side encryption before designing search, sharing, and key recovery.
-- Treat drive initially as versioned file storage. Decide separately whether desktop synchronization or filesystem mounts belong in the first release.
-- Apply AGENTS.md to the full dependency graph and deployment artifacts. Record exact versions, source, selected terms, and notices. Review the PostgreSQL container's packages separately from PostgreSQL itself. Resolve whether independently obtained host tools and runtime images meet the intended licensing boundary before choosing a base image. Select Julim's own license separately.
-- Use a Cargo workspace with independently testable protocol, storage, and authorization modules. Introduce a separate process when deployment or privilege isolation requires it. Forbid unsafe code in first-party Rust and review dependency use of unsafe code.
-
-## Delivery sequence
-
-| Stage | Work | Acceptance evidence |
-| --- | --- | --- |
-| 1. Dockerized foundation | Add a Compose environment from the first implementation commit, build the Rust service in Docker, and run PostgreSQL on a private network with a persistent volume. Separate bootstrap, migration, and runtime privileges. Supply credentials at deployment. | From a clean checkout, one documented command starts the stack. The Rust service uses its runtime role to read migrated state, reports unavailable while the database is down, and recovers when it returns. Data survives container replacement. |
-| 2. Local mailbox | Implement bounded inbound SMTP, recipient validation, durable message acceptance, tenant-scoped mailbox reads, and a minimal authenticated web inbox backed by a JMAP Mail API. Initially keep message bytes and mailbox metadata in one PostgreSQL transaction. | Deliver a message with an attachment, crash around the commit boundary, and prove every acknowledged message remains readable. Verify another account cannot fetch the message or attachment by identifier. Restore a backup onto an empty instance and repeat the reads. |
-| 3. Internet mail | Implement authenticated submission, an outbound queue, per-recipient retries and failure handling, and abuse limits. Configure TLS certificate renewal, DNS, SPF, DKIM and DMARC on a controlled domain. Verify provider support for outbound SMTP and reverse DNS. | Exchange mail with independent providers, check authentication results, reject unauthorized relay, and show that queued deliveries survive a restart. Exercise a lost SMTP acknowledgement and document possible duplicate delivery. |
-| 4. Calendar | Add event storage, time zones, recurrence exceptions, invitations, and web editing. Use the existing mail queue for invitations. | Move one occurrence across a daylight-saving transition, accept it from a second account, and verify duplicate invitation delivery has one effect. |
-| 5. Drive | Add authenticated uploads, version history, quotas, sharing, revocation, and a web file browser. Measure PostgreSQL backup and restore with representative file sizes before choosing a separate blob store. | Interrupt an upload, retry it, revoke a share, and restore a previous version. Verify quota consistency and access checks across tenants. |
-| 6. Hosted operation | Package the tested self-host deployment and operate the same release for invited tenants. Add tenant provisioning, audit events, sender suspension, backup drills, and migration recovery. | Restore one tenant without disturbing another, contain a compromised sender, and recover from a failed upgrade with accepted mail intact. Set recovery targets and measure them before public signup. |
-
-## Implementation and review cadence
-
-The first implementation round ends with the Docker and PostgreSQL acceptance checks in stage 1.
-
-## Current progress
-
-Stage 1 is implemented; see [foundation evidence](foundation.md).
-
-Stage 2 has the internal [mailbox storage boundary](mailbox.md): atomic
-recipient delivery, exact raw message bytes, tenant/account-scoped reads, bounded
-pagination, and restore checks. A [bounded local SMTP receiver](smtp.md) now
-validates active recipients and commits messages before acknowledging acceptance.
-Acceptance checks exercise crashes before commit, crashes after acknowledgement,
-lost replies, and restoration of SMTP-delivered attachments.
-[Account authentication](authentication.md) now verifies operator-issued, hashed,
-expiring bearer credentials through `GET /account`, with revocation and suspension
-checks. No HTTP content routes exist yet. Next implement JMAP Mail, attachment
-extraction, and the minimal web inbox; browser login still needs its own design.
-Stage 2 is complete only when its full acceptance evidence above passes.
