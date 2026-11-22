@@ -42,3 +42,9 @@ If independent agent tools are unavailable or prohibited, disclose the missing r
 - After fixes, request focused re-review from the relevant reviewer, following the environment's rules for fresh review tasks. Include the updated snapshot and related changes. If a fix affects the other reviewer's area, request both reviews again. Keep the two review roles independent.
 - Stop iterating when the final changes have no unresolved actionable findings and applicable checks pass. If a genuine blocker, unavailable capability, or unresolved user decision prevents that, report the outstanding work and do not label the task complete. Do not expand scope or retry indefinitely to manufacture a green result.
 - Before finishing, confirm the original acceptance conditions, required verification, both independent reviews, and disposition of all findings against the final changes. Report the result, test evidence, review outcome, and material limitations concisely. Do not publish, deploy, merge, or send external messages unless the task authorizes those actions.
+
+## Present the final diff and confirm the commit
+
+- After verification and reviews pass, show the final diff for this task, including new files, and name the branch that would receive the commit. Keep unrelated working-tree changes out of the proposed commit.
+- End with: "Do you confirm committing these changes to branch `<branch>`?" Wait for explicit confirmation before committing. If the user already explicitly authorized committing these same changes to that branch, proceed without asking again. A previous task's commit approval does not authorize this task's commit.
+- If no branch is checked out, ask which branch to use before committing. If confirmation is declined or pending, leave the changes uncommitted and report that state. If the proposed changes or destination branch change materially, present the updated diff and obtain confirmation for the new scope.

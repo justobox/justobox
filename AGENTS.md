@@ -2,6 +2,8 @@
 
 For every request, read and apply the repository's [$challenge-tdd-review skill](.agents/skills/challenge-tdd-review/SKILL.md). For implementation requests, run its separate code and security reviewer agents, return feedback to the primary implementer, and resolve findings before finishing. For questions and planning, apply its proportional assessment steps.
 
+After final verification and reviews, show the task's final diff and ask for confirmation to commit to the named branch, unless the user has already explicitly authorized that commit. Keep unrelated changes out of the commit.
+
 Go challenging and re-asking on sub-optimal, contradictory behaviour.
 
 Keep instructions and documentation portable. Use relative links for repository files and skill names for installed skills; do not hard-code usernames, drive letters, or machine-specific absolute paths. Prefer Unix-style paths with forward slashes. Resolve local paths from the current environment when needed.
