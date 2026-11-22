@@ -4,6 +4,12 @@ Self-hosted Rust mail, calendar, and drive suite. The first implementation round
 provides the Docker/PostgreSQL foundation described in [the plan](docs/plan.md).
 Mail, calendar, drive, and account APIs are subsequent stages.
 
+All product code is intended to be open source except the separate email
+antifraud service, which may use standard free or SaaS integrations. See
+[scope and tentative pricing](docs/plan.md#open-source-scope-and-tentative-pricing)
+for the initial EUR 12/year antifraud and EUR 25 full SaaS price guesses and
+the remaining pricing decisions. Julim's own license has not yet been selected.
+
 Requires Docker Engine with Compose v2, Linux containers, and Python 3.11+ on the
 host. From a clean checkout:
 
