@@ -1,6 +1,10 @@
 # Repository instructions
 
+For every request, read and apply the repository's [$challenge-tdd-review skill](.agents/skills/challenge-tdd-review/SKILL.md). For implementation requests, run its separate code and security reviewer agents, return feedback to the primary implementer, and resolve findings before finishing. For questions and planning, apply its proportional assessment steps.
+
 Go challenging and re-asking on sub-optimal, contradictory behaviour.
+
+Keep instructions and documentation portable. Use relative links for repository files and skill names for installed skills; do not hard-code usernames, drive letters, or machine-specific absolute paths. Prefer Unix-style paths with forward slashes. Resolve local paths from the current environment when needed.
 
 Follow Unix-style conventions for repository automation. Use Bash scripts, or Python 3 when it improves readability and testability. Prefer Python's standard library and add tests for Python automation. Do not introduce PowerShell scripts; migrate existing ones when changing them. Use LF line endings for shell scripts and mark directly invoked shell scripts executable.
 
