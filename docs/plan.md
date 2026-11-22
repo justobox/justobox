@@ -175,6 +175,47 @@ status and evidence links when an increment is complete.
 
   **Complete when:** Restore one tenant without disturbing another, contain a compromised sender, and recover from a failed upgrade with accepted mail intact. Set recovery targets and measure them before public signup.
 
+## Planned SSO and email processing rules
+
+These are planned capabilities, not implemented behavior. Keep the stage 2
+minimal inbox milestone bounded; deliver these as follow-on increments.
+
+- [ ] **SSO support.** Include SSO in the stage 2 browser-login design and
+  implement it as a follow-on identity increment before general hosted signup.
+  Select supported protocols and identity-provider configuration during design.
+  Bind each external identity to an explicitly authorized tenant/account; do not
+  link accounts solely because email addresses match. Define provisioning,
+  deprovisioning, session expiry/revocation, and operator recovery when the
+  identity provider is unavailable.
+  **Complete when:** An account can sign in through its configured provider,
+  invalid or replayed responses are rejected, another tenant's provider cannot
+  grant access, and suspension/deprovisioning prevents access within a documented
+  bound. Exercise provider outage and operator recovery without bypassing tenant
+  authorization.
+- [ ] **Email processing rules.** After stage 3 provides the outbound queue,
+  add account-scoped rules to forward email, mark it as read, and move it to a
+  folder. Let users combine conditions with AND (all match) and OR (any match),
+  including explicit groups such as `(sender matches OR subject matches) AND
+  recipient matches`; show grouping without implicit operator precedence.
+  Define supported conditions, matching semantics, rule order, multiple matching
+  rules, action order, and stop-processing behavior before implementation.
+  Start with incoming mail; applying rules to existing mail is a separate
+  explicitly invoked operation. Bound rule counts and evaluation work.
+  Authorize rule edits and destination folders within the owning account.
+  Use the existing outbound queue for forwarding, enforce sender abuse limits
+  and loop protection, and prevent retries or internal replay from enqueueing
+  the same forwarding action twice. Preserve durable inbound acceptance when
+  rule evaluation or an action fails, and expose failures for recovery.
+  Apply the existing Undo requirements to rule edits and message mutations;
+  forwarded mail uses the cancellable dispatch window and cannot be recalled
+  after external delivery.
+  **Complete when:** Public-boundary Rust acceptance checks cover AND/OR groups
+  with matching and nonmatching mail, all three actions, multiple matching rules
+  and their ordering, invalid or removed folders, denied cross-account access,
+  bounded evaluation, forwarding loops, retries/restarts, and action failure
+  without lost accepted mail or duplicate forwarding jobs. Verify Undo before
+  dispatch and clear feedback when external delivery makes recall unavailable.
+
 ## Decisions and deferred work
 
 | Decision or work | When it matters | Current position |

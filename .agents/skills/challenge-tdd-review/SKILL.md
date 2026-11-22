@@ -7,6 +7,8 @@ description: Challenge proposed work against existing code and documentation, im
 
 The primary agent owns the task from initial assessment through fixes and final verification. Reviewers return feedback to that same implementer. Finish only when the requested outcome and applicable verification and review gates are satisfied.
 
+Setup worktree as `worktree-<root_folder_name>-YYYYMM-DD-<feature>/`.
+
 ## Challenge before changing
 
 - Establish the user's intended outcome and observable acceptance conditions. Inspect applicable repository instructions, relevant implementation, tests, and documentation before choosing an approach.
