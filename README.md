@@ -3,8 +3,8 @@
 Self-hosted Rust mail, calendar, and drive suite. The current implementation
 provides the Docker/PostgreSQL foundation, mailbox storage, a bounded local
 SMTP receiver, bearer account authentication, and read-only JMAP metadata API
-described in [the plan](docs/plan.md). MIME bodies, attachments, the web inbox,
-calendar, and drive remain subsequent work.
+described in [the plan](docs/plan.md), plus bounded MIME bodies and attachment
+downloads. The web inbox, calendar, and drive remain subsequent work.
 
 All product code is intended to be open source except the separate email
 antifraud service, which may use standard free or SaaS integrations. See
@@ -35,6 +35,8 @@ and account identity. See [authentication](docs/authentication.md) to provision,
 use, expire, and revoke credentials. `POST /jmap` lists the authenticated Inbox,
 queries message IDs, and reads message metadata. See the [supported subset](docs/jmap.md)
 for request examples and limits; general JMAP client compatibility remains work.
+Authenticated message bodies and attachment downloads use the separate local
+[content endpoints](docs/mime.md), with conservative HTML handling and parsing limits.
 
 The local SMTP receiver listens at `127.0.0.1:2525`. Only active, provisioned
 recipient addresses are accepted. See [local SMTP](docs/smtp.md) for setup,
@@ -112,5 +114,6 @@ for dependency selections, the approved tools/OS exception, and review results.
 See [mailbox storage evidence](docs/mailbox.md), [SMTP evidence](docs/smtp.md),
 and [authentication evidence](docs/authentication.md) for the current boundaries.
 See [JMAP metadata reads](docs/jmap.md) for the current API boundary.
-Stage 2 still requires MIME bodies, attachment access, and the minimal web inbox.
+See [MIME bodies and attachment access](docs/mime.md) for content limits and HTML policy.
+Stage 2 still requires browser login, the minimal web inbox, and combined acceptance checks.
 

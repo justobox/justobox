@@ -31,6 +31,20 @@ impl Accounts {
         http::request(&self.stack, "/account", token, None)
     }
 
+    pub fn content(&self, path: &str, token: Option<&str>) -> HttpResponse {
+        http::request(&self.stack, path, token, None)
+    }
+
+    pub fn download(&self, path: &str, token: Option<&str>) -> (u16, String, Vec<u8>) {
+        http::download(&self.stack, path, token)
+    }
+
+    pub fn store_message(&self, bytes: &[u8]) -> String {
+        let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        self.stack.sql(&format!("INSERT INTO julim.messages (tenant_id,account_id,raw_message) VALUES (1,1,decode('{hex}','hex')) RETURNING id"))
+            .lines().next().unwrap().to_string()
+    }
+
     pub fn exchange(&self, token: Option<&str>, calls: Value) -> HttpResponse {
         let request = json!({"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"], "methodCalls":calls});
         http::request(&self.stack, "/jmap", token, Some(&request.to_string()))

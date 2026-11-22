@@ -11,11 +11,13 @@ dependency licenses. Select the project's license before external distribution.
 
 [Cargo.lock](../Cargo.lock) fixes crate versions and archive checksums for the
 complete resolved graph, including build, test, and non-Linux target dependencies.
-The generated `target/third-party/crates.csv` inventory records 94 crates, source/repository,
+The generated `target/third-party/crates.csv` inventory records 103 crates, source/repository,
 release revision where available, declared expression, selected terms, obligations,
 notice provenance, and the number of Rust files mentioning `unsafe`.
 
-Each retained expression permits an independent MIT selection. The three
+Each retained expression permits an MIT selection. `encoding_rs` additionally
+requires BSD-3-Clause for WHATWG-derived tables; select **MIT AND BSD-3-Clause**.
+The three
 `(MIT OR Apache-2.0) AND Unicode-3.0` expressions require **MIT AND Unicode-3.0**;
 both notices are retained. Legacy `MIT/Apache-2.0` declarations were checked
 against their separate license files and interpreted as alternatives. The two
@@ -33,8 +35,9 @@ the prior license review still applies.
 Notices are generated under `target/third-party/crates` and are not committed.
 The Docker build generates them from the locked dependency sources and copies
 them into the app image at `/usr/share/julim/third-party/crates`.
-MIT requires preserving its copyright and
-permission notice; Unicode requires its notice too. There are no copied web assets,
+MIT requires preserving its copyright and permission notice; Unicode and BSD
+require their notices too, including the BSD conditions/disclaimer and prohibition
+on endorsement. There are no copied web assets,
 forks, installers, or additional Python packages in this implementation.
 
 The JMAP metadata increment adds the following exact crates; their archive
@@ -48,6 +51,31 @@ files into the image. No existing crate versions changed.
 | serde_json 1.0.154 | [serde-rs/json](https://github.com/serde-rs/json/tree/20572a6d066958542d79cdd6cf1a7cd9f0c8e1f8) | MIT OR Apache-2.0 / MIT |
 | itoa 1.0.19 | [dtolnay/itoa](https://github.com/dtolnay/itoa/tree/9339ca99a43c550b5ee36e2afe524d1c90413461) | MIT OR Apache-2.0 / MIT |
 | zmij 1.0.23 | [dtolnay/zmij](https://github.com/dtolnay/zmij/tree/7b7cc48b58028e8af7be87e94c0c1c8936f1a57c) | MIT / MIT |
+
+The MIME increment adds the exact crates below without updating existing locked
+versions. Archive license files, release revisions, nested notices, and attribution
+were checked against declarations. MIT is selected independently except for
+`encoding_rs`'s required BSD combination. The notice generator now preserves
+nested `LICENSES/` and README attribution, including the Stalwart Labs copyright
+that accompanies the parser and hashing library's MIT grants. These notices are
+copied into the image by the existing Docker build gate.
+
+| Component | Release revision | Declared / selected terms |
+| --- | --- | --- |
+| [mail-parser 0.11.9](https://crates.io/crates/mail-parser/0.11.9) | `918cc0c891f5e2a0009ccab4e935e91f68c673be` | Apache-2.0 OR MIT / MIT |
+| [encoding_rs 0.8.44](https://crates.io/crates/encoding_rs/0.8.44) | `8e8556af3cf976392b993a9dbe07456a5ef58469` | (Apache-2.0 OR MIT) AND BSD-3-Clause / MIT AND BSD-3-Clause |
+| [hashify 0.2.9](https://crates.io/crates/hashify/0.2.9) | `74bd8a251dff8a514039e035a6437eabf1b9fd57` | Apache-2.0 OR MIT / MIT |
+| [indexmap 2.14.2](https://crates.io/crates/indexmap/2.14.2) | `41a870887c4c77adf665886e63df08f406bfe37a` | Apache-2.0 OR MIT / MIT |
+| [hashbrown 0.17.2](https://crates.io/crates/hashbrown/0.17.2) | `838464314d0fac9e797c9dc1da99e5a4c07c54ae` | MIT OR Apache-2.0 / MIT |
+| [equivalent 1.0.3](https://crates.io/crates/equivalent/1.0.3) | `4ee88130bd4ab3229e785533da2af641be22deac` | Apache-2.0 OR MIT / MIT |
+| [core_detect 1.0.0](https://crates.io/crates/core_detect/1.0.0) | `a0f957776563806e7d20978471676e0db72892ba` | MIT/Apache-2.0 / MIT |
+| [multiversion_no_op 1.0.0](https://crates.io/crates/multiversion_no_op/1.0.0) | `5463f2d9272305f21eed5111eaf221a195abf2f4` | Apache-2.0 OR MIT / MIT |
+| [simdutf8 0.1.5](https://crates.io/crates/simdutf8/0.1.5) | `87ee8d9d20b849eae1974a82b248ee6fe7491bcc` | MIT OR Apache-2.0 / MIT |
+
+The parser's 1.x series requires a newer Rust toolchain than this repository's
+pinned builder. Version 0.11.9 retains the 0.11-series corruption/panic fixes;
+input, structure, and output bounds wrap its best-effort parser. No optional
+serialization or web asset dependencies are enabled.
 
 Regenerate and review with `python3 scripts/review_dependencies.py` (requires Cargo).
 This gate recognizes only expressions already reviewed and verifies notice evidence.

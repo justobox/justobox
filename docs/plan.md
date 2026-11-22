@@ -113,13 +113,14 @@ remaining work. The first unchecked item below is the immediate next step.
    compatibility remain work. Application tests and fixtures now live in Rust
    ([coverage map](testing.md)). Independent code/security reviews and final
    affected regression checks passed.
-- [ ] **Next: MIME bodies and attachment access.** Add bounded MIME extraction and
-   authorized attachment downloads from the stored raw message. Define safe HTML
-   handling before rendering it: sanitize HTML and disable remote content by
-   default. Complete when a delivered message's body and attachment are readable
-   through the API, malformed/oversized parsing is bounded, and another account
-   cannot fetch either by identifier.
-- [ ] **Browser login and minimal web inbox.** Decide the browser authentication
+- [x] **MIME bodies and attachment access.** Bounded local content endpoints read
+   bodies and download decoded attachments from stored raw mail, enforcing current
+   credential scope. HTML is converted to text and escaped; remote content stays
+   disabled. Checks cover SMTP-to-body/download reads, malformed/oversized input,
+   and same/across-tenant identifier isolation. [Contract, limits, and evidence](mime.md)
+   describe the initial subset, including the 1 MiB extraction limit and rejected
+   attached-message/digest types. Independent code/security reviews are closed.
+- [ ] **Next: browser login and minimal web inbox.** Decide the browser authentication
    flow before implementing it; the operator-issued bearer credential is not yet
    a browser login design. Build the smallest Alpine.js inbox on the Rust backend
    to list/read messages and download attachments, with authenticated WebSocket

@@ -118,3 +118,36 @@ the container-replacement case passed again (19 affected deployment checks).
 Local Rust verification passes all 11 HTTP cases and three readiness cases.
 The final changes have no unresolved actionable review findings and remain
 uncommitted pending explicit confirmation for the feature branch.
+
+## MIME increment
+
+The eight new deployment cases in
+[mime.rs](../crates/server/tests/deployment_cases/mime.rs) extend the native
+runner to 62 isolated deployment cases. They deliver MIME through SMTP before
+reading text and binary attachments through the public HTTP API; additionally
+cover foreign account/tenant identifiers, revoked/suspended credentials, database
+outages, malicious HTML, malformed/oversized MIME, invalid parts, and legacy
+charset attachment bytes. Seven local
+[MIME boundary cases](../crates/server/tests/mime.rs) cover part/nesting/header
+budgets, escaping, quoted-printable byte preservation, and rejection of hidden
+structure in encoded attached messages before expansion.
+The seventh reproduces a malformed-boundary bypass found by independent security
+review; the corrected preflight inspects every bounded raw colon value.
+
+Python gains two automation regressions for nested dependency notices/attribution
+and required BSD terms, bringing that suite to 16 cases. Those regressions failed
+before extending the notice gate and passed afterward. The locked dependency
+inventory now contains 103 crates; see [license review](licenses.md).
+
+The MIME HTTP contract, extraction limits, initial red test, and final verification
+status are recorded in [MIME evidence](mime.md). These content routes supplement
+the JMAP metadata subset; they do not add general JMAP client compatibility.
+
+Final MIME verification passed all 26 affected deployment cases (authentication,
+JMAP and MIME), all 21 active local Rust checks, and the storage replacement case
+including its 10 database tests. Python's 16-case automation suite passed with one
+platform skip; formatting, all-target Clippy, Ruff, and the 103-crate license gate
+passed. Independent code/security reviews closed after the malformed-boundary
+regression and fix. See [MIME evidence](mime.md#verification) for commands, limits,
+and the distinction between interrupted infrastructure runs and the final passing
+run. The full 62-case deployment suite was not rerun for this increment.

@@ -13,7 +13,9 @@ in [JMAP Core](https://www.rfc-editor.org/rfc/rfc8620.html) and
 development. It is not yet suitable for general JMAP clients. There is no Session
 discovery resource or advertised capability document. MIME bodies, attachments,
 headers, threads, changes, result references, filters, sorting, and mutations
-remain unsupported. Unsupported methods return `unknownMethod`; unsupported
+remain unsupported within JMAP. The separate local [content endpoints](mime.md)
+provide bounded MIME bodies and attachment downloads for these message IDs.
+Unsupported methods return `unknownMethod`; unsupported
 arguments and properties return `invalidArguments`, rather than silently ignoring
 them. Request-level protocol errors currently use HTTP 400 with a plain-text
 body, rather than JMAP problem documents.

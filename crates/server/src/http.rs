@@ -11,25 +11,37 @@ struct Request {
     content_type: Option<String>,
 }
 
-struct Response {
+pub(crate) struct Response {
     status: &'static str,
-    body: String,
+    body: Vec<u8>,
     content_type: &'static str,
+    attachment: bool,
 }
 
 impl Response {
-    fn json(body: serde_json::Value) -> Self {
+    pub(crate) fn json(body: serde_json::Value) -> Self {
         Self {
             status: "200 OK",
-            body: body.to_string(),
+            body: body.to_string().into_bytes(),
             content_type: "application/json",
+            attachment: false,
         }
     }
-    fn text(status: &'static str, body: &str) -> Self {
+    pub(crate) fn text(status: &'static str, body: &str) -> Self {
         Self {
             status,
-            body: body.into(),
+            body: body.as_bytes().into(),
             content_type: "text/plain",
+            attachment: false,
+        }
+    }
+
+    pub(crate) fn download(body: Vec<u8>) -> Self {
+        Self {
+            status: "200 OK",
+            body,
+            content_type: "application/octet-stream",
+            attachment: true,
         }
     }
 
@@ -39,11 +51,18 @@ impl Response {
         } else {
             ""
         };
+        let disposition = if self.attachment {
+            "Content-Disposition: attachment; filename=\"attachment.bin\"\r\n"
+        } else {
+            ""
+        };
         let response = format!(
-            "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n{challenge}\r\n{}",
-            self.status, self.content_type, self.body.len(), self.body
+            "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; sandbox\r\n{challenge}{disposition}\r\n",
+            self.status, self.content_type, self.body.len()
         );
-        let _ = stream.write_all(response.as_bytes());
+        if stream.write_all(response.as_bytes()).is_ok() {
+            let _ = stream.write_all(&self.body);
+        }
     }
 }
 
@@ -153,14 +172,9 @@ fn account(request: &Request) -> Response {
         return Response::text("401 Unauthorized", "unauthorized\n");
     };
     match auth::authenticate(token) {
-        Ok(Some(identity)) => Response {
-            status: "200 OK",
-            body: format!(
-                "{{\"tenantId\":\"{}\",\"accountId\":\"{}\"}}\n",
-                identity.tenant, identity.account
-            ),
-            content_type: "application/json",
-        },
+        Ok(Some(identity)) => Response::json(serde_json::json!({
+            "tenantId":identity.tenant.to_string(), "accountId":identity.account.to_string()
+        })),
         Ok(None) => Response::text("401 Unauthorized", "unauthorized\n"),
         Err(_) => Response::text("503 Service Unavailable", "unavailable\n"),
     }
@@ -175,6 +189,9 @@ fn route(request: &Request) -> Response {
         "/ready" if crate::ready() => Response::text("200 OK", "schema_version=3\n"),
         "/ready" => Response::text("503 Service Unavailable", "unavailable\n"),
         "/account" => account(request),
+        path if path.starts_with("/messages/") => {
+            crate::content::read(path, request.authorization.as_deref())
+        }
         _ => Response::text("404 Not Found", "not found\n"),
     }
 }
