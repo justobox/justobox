@@ -1,0 +1,15 @@
+# Only used with disposable Compose projects by tests/test_mailbox.py.
+services:
+  mailbox-tests:
+    profiles: [test]
+    build:
+      context: .
+      target: build
+    entrypoint: [cargo]
+    command: [test, --locked, --test, mailbox, --, --ignored, --test-threads=1]
+    environment:
+      JULIM_DB_PASSWORD_FILE: /run/secrets/runtime
+    secrets: [runtime]
+    networks: [database]
+    mem_limit: 1g
+    pids_limit: 128

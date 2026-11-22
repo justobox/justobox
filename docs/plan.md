@@ -202,3 +202,17 @@ section specifies future behavior; it adds no runtime capability or test evidenc
 ## Implementation and review cadence
 
 The first implementation round ends with the Docker and PostgreSQL acceptance checks in stage 1.
+
+## Current progress
+
+Stage 1 is implemented; see [foundation evidence](foundation.md).
+
+Stage 2 has the internal [mailbox storage boundary](mailbox.md): atomic
+recipient delivery, exact raw message bytes, tenant/account-scoped reads, bounded
+pagination, and restore checks. A [bounded local SMTP receiver](smtp.md) now
+validates active recipients and commits messages before acknowledging acceptance.
+Acceptance checks exercise crashes before commit, crashes after acknowledgement,
+lost replies, and restoration of SMTP-delivered attachments. No HTTP content
+routes exist yet. Next implement authentication, JMAP Mail, attachment extraction,
+and the minimal web inbox.
+Stage 2 is complete only when its full acceptance evidence above passes.

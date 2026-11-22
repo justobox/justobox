@@ -1,0 +1,141 @@
+//! Internal storage boundary. Mailbox identities must come from trusted authentication.
+//! Raw messages include attachments; MIME parsing belongs to the later API layer.
+
+use postgres::{Client, Transaction};
+
+pub type Error = Box<dyn std::error::Error + Send + Sync>;
+pub const MAX_MESSAGE_BYTES: usize = 10 * 1024 * 1024;
+pub const MAX_RECIPIENTS: usize = 100;
+pub const MAX_DELIVERY_BYTES: usize = 20 * 1024 * 1024;
+
+#[derive(Clone, Copy)]
+pub struct Mailbox {
+    tenant: i64,
+    account: i64,
+}
+
+impl Mailbox {
+    /// Both identifiers must be supplied by the trusted account/authentication layer.
+    pub fn new(tenant: i64, account: i64) -> Self {
+        Self { tenant, account }
+    }
+}
+
+pub struct MessageSummary {
+    pub id: i64,
+    pub size: i32,
+}
+
+pub struct Store {
+    client: Client,
+}
+
+fn scoped(transaction: &mut Transaction<'_>, mailbox: Mailbox) -> Result<(), Error> {
+    transaction.query_one(
+        "SELECT set_config('julim.tenant_id', $1, true), \
+         set_config('julim.account_id', $2, true)",
+        &[&mailbox.tenant.to_string(), &mailbox.account.to_string()],
+    )?;
+    Ok(())
+}
+
+fn recipient(transaction: &mut Transaction<'_>, address: &str) -> Result<Mailbox, Error> {
+    let row = transaction
+        .query_opt(
+            "SELECT tenant_id, account_id FROM julim.accounts WHERE address = $1 AND active",
+            &[&address],
+        )?
+        .ok_or("unknown recipient")?;
+    Ok(Mailbox::new(row.get(0), row.get(1)))
+}
+
+fn validate<'a>(recipients: &'a [String], bytes: &[u8]) -> Result<Vec<&'a String>, Error> {
+    if bytes.is_empty() || bytes.len() > MAX_MESSAGE_BYTES {
+        return Err("invalid message size".into());
+    }
+    if recipients.is_empty() || recipients.len() > MAX_RECIPIENTS {
+        return Err("invalid recipient count".into());
+    }
+    let unique: Vec<_> = recipients
+        .iter()
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if bytes.len() * unique.len() > MAX_DELIVERY_BYTES {
+        return Err("delivery too large".into());
+    }
+    if unique.iter().any(|address| address.len() > 254) {
+        return Err("recipient too long".into());
+    }
+    Ok(unique)
+}
+
+impl Store {
+    pub fn new(client: Client) -> Self {
+        Self { client }
+    }
+
+    pub fn recipient_exists(&mut self, address: &str) -> Result<bool, Error> {
+        Ok(self
+            .client
+            .query_opt(
+                "SELECT 1 FROM julim.accounts WHERE address = $1 AND active",
+                &[&address],
+            )?
+            .is_some())
+    }
+
+    /// Returns only after all recipients' copies commit. Retrying can create duplicates.
+    pub fn accept(&mut self, recipients: &[String], bytes: &[u8]) -> Result<Vec<i64>, Error> {
+        let recipients = validate(recipients, bytes)?;
+        let mut transaction = self.client.transaction()?;
+        transaction.batch_execute("SET LOCAL synchronous_commit = on")?;
+        let mut ids = Vec::new();
+        for address in recipients {
+            let mailbox = recipient(&mut transaction, address)?;
+            scoped(&mut transaction, mailbox)?;
+            let row = transaction.query_one(
+                "INSERT INTO julim.messages (tenant_id, account_id, raw_message) \
+                 VALUES ($1, $2, $3) RETURNING id",
+                &[&mailbox.tenant, &mailbox.account, &bytes],
+            )?;
+            ids.push(row.get(0));
+        }
+        transaction.commit()?;
+        Ok(ids)
+    }
+
+    pub fn list(
+        &mut self,
+        mailbox: Mailbox,
+        before: Option<i64>,
+    ) -> Result<Vec<MessageSummary>, Error> {
+        let mut transaction = self.client.transaction()?;
+        scoped(&mut transaction, mailbox)?;
+        let rows = transaction.query(
+            "SELECT id, octet_length(raw_message) FROM julim.messages \
+             WHERE tenant_id = $1 AND account_id = $2 AND ($3::bigint IS NULL OR id < $3) \
+             ORDER BY id DESC LIMIT 100",
+            &[&mailbox.tenant, &mailbox.account, &before],
+        )?;
+        transaction.commit()?;
+        Ok(rows
+            .into_iter()
+            .map(|row| MessageSummary {
+                id: row.get(0),
+                size: row.get(1),
+            })
+            .collect())
+    }
+
+    pub fn read(&mut self, mailbox: Mailbox, id: i64) -> Result<Option<Vec<u8>>, Error> {
+        let mut transaction = self.client.transaction()?;
+        scoped(&mut transaction, mailbox)?;
+        let row = transaction.query_opt(
+            "SELECT raw_message FROM julim.messages WHERE tenant_id = $1 AND account_id = $2 AND id = $3",
+            &[&mailbox.tenant, &mailbox.account, &id],
+        )?;
+        transaction.commit()?;
+        Ok(row.map(|row| row.get(0)))
+    }
+}

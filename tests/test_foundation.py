@@ -13,7 +13,14 @@ class Foundation(unittest.TestCase):
 
     def test_when_migrations_are_repeated_runtime_can_still_read_schema_version(self):
         self.stack.compose("run", "--rm", "--no-deps", "migrate")
-        self.assertIn("schema_version=1", self.stack.wait_until_readiness_is(200))
+        self.assertIn("schema_version=2", self.stack.wait_until_readiness_is(200))
+
+    def test_when_mailbox_migration_is_missing_readiness_is_unavailable(self):
+        self.stack.sql("DELETE FROM julim.schema_version WHERE version = 2")
+        try:
+            self.assertEqual(self.stack.readiness()[0], 503)
+        finally:
+            self.stack.compose("run", "--rm", "--no-deps", "migrate")
 
     def test_when_using_application_roles_administrator_privileges_are_unavailable(self):
         roles = self.stack.sql(

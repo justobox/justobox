@@ -1,8 +1,9 @@
 # Julim
 
-Self-hosted Rust mail, calendar, and drive suite. The first implementation round
-provides the Docker/PostgreSQL foundation described in [the plan](docs/plan.md).
-Mail, calendar, drive, and account APIs are subsequent stages.
+Self-hosted Rust mail, calendar, and drive suite. The current implementation
+provides the Docker/PostgreSQL foundation, mailbox storage, and a bounded local
+SMTP receiver described in [the plan](docs/plan.md). Authenticated inbox/account
+APIs, calendar, and drive remain subsequent work.
 
 All product code is intended to be open source except the separate email
 antifraud service, which may use standard free or SaaS integrations. See
@@ -23,12 +24,18 @@ and waits for the application to become healthy. Existing credentials are reused
 On Windows, invoke the available Python executable if it is named differently.
 No local Rust installation or Python packages are required to start the stack.
 
-Readiness is at <http://127.0.0.1:8080/ready>; it returns `schema_version=1` with
+Readiness is at <http://127.0.0.1:8080/ready>; it returns `schema_version=2` with
 HTTP 200 after reading PostgreSQL as `julim_runtime`, or HTTP 503 on failure.
 `/live` reports process liveness independently of PostgreSQL. Both are small
 operational endpoints, bound to host loopback. This is not yet a general web API.
 
-Set `JULIM_HTTP_PORT` to change the port. Use `--secret-directory /private/path`
+The local SMTP receiver listens at `127.0.0.1:2525`. Only active, provisioned
+recipient addresses are accepted. See [local SMTP](docs/smtp.md) for setup,
+supported commands, resource limits, and crash/acknowledgement behavior. It is a
+development receiver without authentication or TLS; keep the host binding private.
+
+Set `JULIM_HTTP_PORT` or `JULIM_SMTP_PORT` to change the corresponding port.
+Use `--secret-directory /private/path`
 or `JULIM_SECRET_DIR` to supply an existing credential directory. The files
 `bootstrap`, `migrator`, and `runtime` must each contain 32–1024 bytes without
 newlines or NULs. Keep these files private and backed up alongside the database.
@@ -38,14 +45,16 @@ The startup helper restricts directory access to the current user (Unix mode
 ```bash
 docker compose down                  # retain database volume
 python3 scripts/start.py             # reuse credentials and persisted data
-docker compose logs app migrate db
+docker compose logs app smtp migrate db
 ```
 
 Compose creates a project-scoped persistent volume and a private database
 network; PostgreSQL has no published port. The bootstrap superuser creates
 roles and the schema only when the volume is empty. The one-shot migration
 container has the migration credential. The application receives only its
-runtime credential and can read the schema marker but cannot change it.
+runtime credential and can read the schema marker but cannot change it. The
+runtime can also look up active recipients and insert/read mailbox messages;
+it cannot provision accounts, edit messages, or change the schema.
 Changing secret files does not rotate existing PostgreSQL passwords: perform
 an explicit database password rotation and replace the corresponding secret.
 Never regenerate lost secrets for an existing volume. Failed initialization
@@ -66,6 +75,11 @@ python3 -m unittest discover -s tests -v
 
 The suite tests container replacement, database outage/recovery, repeatable
 migrations, role privileges, credential handling, and license-review gates.
+SMTP checks cover recipient validation, malformed input, resource bounds,
+database outages, abrupt process/database termination, and lost acknowledgements.
+The suite also runs Rust mailbox tests against PostgreSQL using `compose.test.yaml`,
+then restores mailbox data into a separate empty instance. Local `cargo test`
+skips the database cases; the Python suite runs them explicitly in Docker.
 Docker builds run Rust HTTP-boundary tests and Clippy with warnings denied.
 With local Rust and Ruff installed, additional developer checks are:
 
@@ -83,4 +97,7 @@ to 25 per function. Tests use acceptance-language cases and reusable fixtures.
 
 See [license review](docs/licenses.md) and [implementation evidence](docs/foundation.md)
 for dependency selections, the approved tools/OS exception, and review results.
+See [mailbox storage evidence](docs/mailbox.md) for the current storage boundary
+and [SMTP evidence](docs/smtp.md) for the current receiver. Stage 2 still requires
+authentication, JMAP Mail, attachment access, and the minimal web inbox.
 

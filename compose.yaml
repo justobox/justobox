@@ -56,6 +56,28 @@ services:
     mem_limit: 128m
     pids_limit: 32
 
+  smtp:
+    build: .
+    command: [smtp]
+    environment:
+      JULIM_DB_PASSWORD_FILE: /run/secrets/runtime
+    secrets: [runtime]
+    ports: ["127.0.0.1:${JULIM_SMTP_PORT:-2525}:2525"]
+    networks: [database, http]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, /usr/local/bin/julim-server, smtp-check]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 192m
+    pids_limit: 32
+
 networks:
   database:
     internal: true

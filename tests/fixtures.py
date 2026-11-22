@@ -36,28 +36,33 @@ class Deployment:
 
 
 class ComposeStack:
-    def __init__(self):
+    def __init__(self, overrides=()):
         self.deployment = Deployment()
         self.project = "julim-test-" + secrets.token_hex(6)
+        self.files = [ROOT / "compose.yaml", *(ROOT / name for name in overrides)]
         self.environment = dict(
-            os.environ, JULIM_SECRET_DIR=str(self.deployment.directory), JULIM_HTTP_PORT="0"
+            os.environ,
+            JULIM_SECRET_DIR=str(self.deployment.directory),
+            JULIM_HTTP_PORT="0",
+            JULIM_SMTP_PORT="0",
+            COMPOSE_FILE=os.pathsep.join(map(str, self.files)),
         )
 
-    def compose(self, *args, capture=False):
+    def compose(self, *args, capture=False, input=None):
         return subprocess.run(
             [
                 "docker",
                 "compose",
                 "--project-name",
                 self.project,
-                "--file",
-                str(ROOT / "compose.yaml"),
+                *(part for file in self.files for part in ("--file", str(file))),
                 *args,
             ],
             cwd=ROOT,
             env=self.environment,
             check=True,
             text=True,
+            input=input,
             stdout=subprocess.PIPE if capture else None,
         ).stdout
 
