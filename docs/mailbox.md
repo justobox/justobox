@@ -1,8 +1,9 @@
 # Mailbox storage implementation evidence
 
 This is the storage step of stage 2 in [the plan](plan.md). The subsequent
-[local SMTP receiver](smtp.md) uses this boundary. No account provisioning API,
-authentication, JMAP API, MIME extraction, or inbox UI is provided yet.
+[local SMTP receiver](smtp.md) uses this boundary. The subsequent
+[authentication boundary](authentication.md) verifies account identity. No account
+provisioning API, JMAP API, MIME extraction, or inbox UI is provided yet.
 Raw messages include MIME attachments byte for byte; storing
 them does not yet implement an attachment download endpoint.
 

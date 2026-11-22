@@ -13,10 +13,10 @@ class Foundation(unittest.TestCase):
 
     def test_when_migrations_are_repeated_runtime_can_still_read_schema_version(self):
         self.stack.compose("run", "--rm", "--no-deps", "migrate")
-        self.assertIn("schema_version=2", self.stack.wait_until_readiness_is(200))
+        self.assertIn("schema_version=3", self.stack.wait_until_readiness_is(200))
 
-    def test_when_mailbox_migration_is_missing_readiness_is_unavailable(self):
-        self.stack.sql("DELETE FROM julim.schema_version WHERE version = 2")
+    def test_when_authentication_migration_is_missing_readiness_is_unavailable(self):
+        self.stack.sql("DELETE FROM julim.schema_version WHERE version = 3")
         try:
             self.assertEqual(self.stack.readiness()[0], 503)
         finally:

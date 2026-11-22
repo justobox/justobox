@@ -1,0 +1,30 @@
+//! Operator-issued random bearer credentials. No user-supplied account scope is trusted.
+
+use crate::{database, mailbox::Error};
+
+pub struct Identity {
+    pub tenant: i64,
+    pub account: i64,
+}
+
+pub fn bearer(header: Option<&str>) -> Option<&str> {
+    let (scheme, token) = header?.split_once(' ')?;
+    (scheme.eq_ignore_ascii_case("Bearer")
+        && token.len() == 64
+        && token
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)))
+    .then_some(token)
+}
+
+pub fn authenticate(token: &str) -> Result<Option<Identity>, Error> {
+    let mut client = database::connect("julim_runtime", "julim-auth")?;
+    let row = client.query_opt(
+        "SELECT tenant_id, account_id FROM julim.authenticate($1)",
+        &[&token],
+    )?;
+    Ok(row.map(|row| Identity {
+        tenant: row.get(0),
+        account: row.get(1),
+    }))
+}

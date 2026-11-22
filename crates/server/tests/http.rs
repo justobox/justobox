@@ -62,3 +62,63 @@ fn when_client_stops_sending_the_request_times_out() {
     assert!(service.raw_request(b"G").starts_with("HTTP/1.1 400"));
     assert!(service.request("GET", "/live").starts_with("HTTP/1.1 200"));
 }
+
+#[test]
+fn when_account_credentials_are_missing_or_malformed_access_is_denied_without_database() {
+    let service = Service::given_database_is_unavailable();
+    for header in [
+        "",
+        "Authorization: Basic abc\r\n",
+        "Authorization: Bearer short\r\n",
+        "Authorization: Bearer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\r\n",
+        "Authorization: Bearer aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa extra\r\n",
+    ] {
+        let request = format!("GET /account HTTP/1.1\r\n{header}\r\n");
+        let response = service.raw_request(request.as_bytes());
+        assert!(response.starts_with("HTTP/1.1 401"), "{response}");
+        assert!(response.contains("WWW-Authenticate: Bearer\r\n"));
+        assert!(response.contains("Cache-Control: no-store\r\n"));
+    }
+}
+
+#[test]
+fn when_validly_shaped_credentials_cannot_be_verified_access_fails_closed() {
+    let service = Service::given_database_is_unavailable();
+    let request = format!(
+        "GET /account HTTP/1.1\r\nAuthorization: Bearer {}\r\n\r\n",
+        "a".repeat(64)
+    );
+    let response = service.raw_request(request.as_bytes());
+    assert!(response.starts_with("HTTP/1.1 503"), "{response}");
+    assert!(response.ends_with("unavailable\n"));
+}
+
+#[test]
+fn when_header_and_bearer_scheme_use_mixed_case_the_credential_is_still_verified() {
+    let service = Service::given_database_is_unavailable();
+    let request = format!(
+        "GET /account HTTP/1.1\r\naUtHoRiZaTiOn: bEaReR {}\r\n\r\n",
+        "a".repeat(64)
+    );
+    assert!(service
+        .raw_request(request.as_bytes())
+        .starts_with("HTTP/1.1 503"));
+}
+
+#[test]
+fn when_authorization_or_request_framing_is_ambiguous_the_request_is_rejected() {
+    let service = Service::given_database_is_unavailable();
+    for headers in [
+        "Authorization: Bearer a\r\nauthorization: Bearer b\r\n",
+        " Authorization: Bearer a\r\n",
+        "Authorization : Bearer a\r\n",
+        "Authorization: Bearer a\0\r\n",
+        "Transfer-Encoding: chunked\r\n",
+        "Content-Length: 1\r\n",
+    ] {
+        let request = format!("GET /account HTTP/1.1\r\n{headers}\r\n");
+        assert!(service
+            .raw_request(request.as_bytes())
+            .starts_with("HTTP/1.1 400"));
+    }
+}

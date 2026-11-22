@@ -212,7 +212,9 @@ recipient delivery, exact raw message bytes, tenant/account-scoped reads, bounde
 pagination, and restore checks. A [bounded local SMTP receiver](smtp.md) now
 validates active recipients and commits messages before acknowledging acceptance.
 Acceptance checks exercise crashes before commit, crashes after acknowledgement,
-lost replies, and restoration of SMTP-delivered attachments. No HTTP content
-routes exist yet. Next implement authentication, JMAP Mail, attachment extraction,
-and the minimal web inbox.
+lost replies, and restoration of SMTP-delivered attachments.
+[Account authentication](authentication.md) now verifies operator-issued, hashed,
+expiring bearer credentials through `GET /account`, with revocation and suspension
+checks. No HTTP content routes exist yet. Next implement JMAP Mail, attachment
+extraction, and the minimal web inbox; browser login still needs its own design.
 Stage 2 is complete only when its full acceptance evidence above passes.

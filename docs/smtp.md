@@ -137,6 +137,7 @@ inventory. Final direct security and simplicity reviews found no additional
 changes needed within this local receiver scope. Test containers, networks,
 disposable database volumes, and temporary credentials were removed.
 
-Stage 2 still needs authentication, JMAP Mail, attachment extraction/access,
-and a minimal web inbox. The local administrator provisioning example is not an
-account API, and database row security alone is not user authentication.
+The subsequent [account authentication boundary](authentication.md) now verifies
+operator-issued bearer credentials. Stage 2 still needs JMAP Mail, attachment
+extraction/access, browser login, and a minimal web inbox. The local administrator
+provisioning example remains an administrator operation rather than an account API.

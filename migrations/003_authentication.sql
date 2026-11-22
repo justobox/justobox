@@ -1,0 +1,25 @@
+CREATE TABLE IF NOT EXISTS julim.access_tokens (
+    token_hash bytea PRIMARY KEY CHECK (octet_length(token_hash) = 32),
+    tenant_id bigint NOT NULL,
+    account_id bigint NOT NULL,
+    expires_at timestamptz NOT NULL,
+    revoked boolean NOT NULL DEFAULT false,
+    FOREIGN KEY (tenant_id, account_id) REFERENCES julim.accounts (tenant_id, account_id)
+);
+
+-- Keep credential hashes inaccessible to the runtime, including the SMTP process.
+CREATE OR REPLACE FUNCTION julim.authenticate(token text)
+RETURNS TABLE (tenant_id bigint, account_id bigint)
+LANGUAGE sql SECURITY DEFINER
+SET search_path = pg_catalog
+AS $function$
+    SELECT a.tenant_id, a.account_id
+    FROM julim.access_tokens AS t
+    JOIN julim.accounts AS a USING (tenant_id, account_id)
+    WHERE t.token_hash = sha256(convert_to(token, 'UTF8'))
+      AND t.expires_at > statement_timestamp() AND NOT t.revoked AND a.active
+      AND octet_length(token) = 64 AND token ~ '^[0-9a-f]{64}$'
+$function$;
+REVOKE ALL ON FUNCTION julim.authenticate(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION julim.authenticate(text) TO julim_runtime;
+INSERT INTO julim.schema_version (version) VALUES (3) ON CONFLICT DO NOTHING;

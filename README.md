@@ -1,9 +1,9 @@
 # Julim
 
 Self-hosted Rust mail, calendar, and drive suite. The current implementation
-provides the Docker/PostgreSQL foundation, mailbox storage, and a bounded local
-SMTP receiver described in [the plan](docs/plan.md). Authenticated inbox/account
-APIs, calendar, and drive remain subsequent work.
+provides the Docker/PostgreSQL foundation, mailbox storage, a bounded local
+SMTP receiver, and bearer account authentication described in [the plan](docs/plan.md).
+JMAP Mail, the web inbox, calendar, and drive remain subsequent work.
 
 All product code is intended to be open source except the separate email
 antifraud service, which may use standard free or SaaS integrations. See
@@ -24,10 +24,14 @@ and waits for the application to become healthy. Existing credentials are reused
 On Windows, invoke the available Python executable if it is named differently.
 No local Rust installation or Python packages are required to start the stack.
 
-Readiness is at <http://127.0.0.1:8080/ready>; it returns `schema_version=2` with
+Readiness is at <http://127.0.0.1:8080/ready>; it returns `schema_version=3` with
 HTTP 200 after reading PostgreSQL as `julim_runtime`, or HTTP 503 on failure.
 `/live` reports process liveness independently of PostgreSQL. Both are small
-operational endpoints, bound to host loopback. This is not yet a general web API.
+operational endpoints, bound to host loopback.
+
+`GET /account` verifies an operator-issued bearer credential and returns its tenant
+and account identity. See [authentication](docs/authentication.md) to provision,
+use, expire, and revoke credentials. No content HTTP endpoints exist yet.
 
 The local SMTP receiver listens at `127.0.0.1:2525`. Only active, provisioned
 recipient addresses are accepted. See [local SMTP](docs/smtp.md) for setup,
@@ -54,7 +58,8 @@ roles and the schema only when the volume is empty. The one-shot migration
 container has the migration credential. The application receives only its
 runtime credential and can read the schema marker but cannot change it. The
 runtime can also look up active recipients and insert/read mailbox messages;
-it cannot provision accounts, edit messages, or change the schema.
+it cannot provision accounts, edit messages, read/manage credential hashes, or
+change the schema. A restricted database function verifies account credentials.
 Changing secret files does not rotate existing PostgreSQL passwords: perform
 an explicit database password rotation and replace the corresponding secret.
 Never regenerate lost secrets for an existing volume. Failed initialization
@@ -97,7 +102,7 @@ to 25 per function. Tests use acceptance-language cases and reusable fixtures.
 
 See [license review](docs/licenses.md) and [implementation evidence](docs/foundation.md)
 for dependency selections, the approved tools/OS exception, and review results.
-See [mailbox storage evidence](docs/mailbox.md) for the current storage boundary
-and [SMTP evidence](docs/smtp.md) for the current receiver. Stage 2 still requires
-authentication, JMAP Mail, attachment access, and the minimal web inbox.
+See [mailbox storage evidence](docs/mailbox.md), [SMTP evidence](docs/smtp.md),
+and [authentication evidence](docs/authentication.md) for the current boundaries.
+Stage 2 still requires JMAP Mail, attachment access, and the minimal web inbox.
 
