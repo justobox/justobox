@@ -3,12 +3,15 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
-struct Request {
-    method: String,
-    path: String,
+pub(crate) struct Request {
+    pub(crate) version: String,
+    pub(crate) method: String,
+    pub(crate) path: String,
     authorization: Option<String>,
-    length: usize,
-    content_type: Option<String>,
+    pub(crate) length: usize,
+    pub(crate) content_type: Option<String>,
+    pub(crate) fields: std::collections::BTreeMap<String, String>,
+    pub(crate) session: Option<String>,
 }
 
 pub(crate) struct Response {
@@ -16,6 +19,8 @@ pub(crate) struct Response {
     body: Vec<u8>,
     content_type: &'static str,
     attachment: bool,
+    cookie: Option<String>,
+    application: bool,
 }
 
 impl Response {
@@ -25,6 +30,8 @@ impl Response {
             body: body.to_string().into_bytes(),
             content_type: "application/json",
             attachment: false,
+            cookie: None,
+            application: false,
         }
     }
     pub(crate) fn text(status: &'static str, body: &str) -> Self {
@@ -33,6 +40,8 @@ impl Response {
             body: body.as_bytes().into(),
             content_type: "text/plain",
             attachment: false,
+            cookie: None,
+            application: false,
         }
     }
 
@@ -42,10 +51,28 @@ impl Response {
             body,
             content_type: "application/octet-stream",
             attachment: true,
+            cookie: None,
+            application: false,
         }
     }
 
-    fn write(self, stream: &mut TcpStream) {
+    pub(crate) fn asset(body: &str, content_type: &'static str) -> Self {
+        Self {
+            status: "200 OK",
+            body: body.as_bytes().into(),
+            content_type,
+            attachment: false,
+            cookie: None,
+            application: true,
+        }
+    }
+
+    pub(crate) fn cookie(mut self, cookie: String) -> Self {
+        self.cookie = Some(cookie);
+        self
+    }
+
+    pub(crate) fn write(self, stream: &mut TcpStream) {
         let challenge = if self.status == "401 Unauthorized" {
             "WWW-Authenticate: Bearer\r\n"
         } else {
@@ -56,8 +83,17 @@ impl Response {
         } else {
             ""
         };
+        let policy = if self.application {
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        } else {
+            "default-src 'none'; sandbox"
+        };
+        let cookie = self
+            .cookie
+            .map(|value| format!("Set-Cookie: {value}\r\n"))
+            .unwrap_or_default();
         let response = format!(
-            "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; sandbox\r\n{challenge}{disposition}\r\n",
+            "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: {policy}\r\n{challenge}{disposition}{cookie}\r\n",
             self.status, self.content_type, self.body.len()
         );
         if stream.write_all(response.as_bytes()).is_ok() {
@@ -121,15 +157,27 @@ fn parse(headers: &str) -> Result<Request, Error> {
         return Err("invalid request".into());
     }
     let mut request = Request {
+        version: parts[2].into(),
         method: parts[0].into(),
         path: parts[1].into(),
         authorization: None,
         length: 0,
         content_type: None,
+        fields: Default::default(),
+        session: None,
     };
     parse_fields(&mut request, lines)?;
-    if request.length > 0 && !(request.method == "POST" && request.path == "/jmap") {
+    if request.length > 0
+        && !(request.method == "POST"
+            && ["/jmap", "/session", "/session/logout", "/sessions/revoke"]
+                .contains(&request.path.as_str()))
+    {
         return Err("unexpected body".into());
+    }
+    request.session =
+        crate::browser::session_cookie(request.fields.get("cookie").map(String::as_str))?;
+    if request.session.is_some() && request.authorization.is_some() {
+        return Err("ambiguous credentials".into());
     }
     Ok(request)
 }
@@ -141,6 +189,13 @@ fn parse_fields<'a>(
     let mut length_seen = false;
     for line in lines.take_while(|line| !line.is_empty()) {
         let (name, value) = header(line)?;
+        if request
+            .fields
+            .insert(name.to_ascii_lowercase(), value.into())
+            .is_some()
+        {
+            return Err("duplicate header".into());
+        }
         if name.eq_ignore_ascii_case("authorization") {
             if request.authorization.is_some() {
                 return Err("duplicate authorization".into());
@@ -167,16 +222,29 @@ fn parse_fields<'a>(
     Ok(())
 }
 
+impl Request {
+    pub(crate) fn identity(&self) -> Result<auth::Identity, Response> {
+        let result = if let Some(token) = &self.session {
+            julim_server::browser_auth::authenticate(token)
+        } else if let Some(token) = auth::bearer(self.authorization.as_deref()) {
+            auth::authenticate(token)
+        } else {
+            return Err(Response::text("401 Unauthorized", "unauthorized\n"));
+        };
+        match result {
+            Ok(Some(identity)) => Ok(identity),
+            Ok(None) => Err(Response::text("401 Unauthorized", "unauthorized\n")),
+            Err(_) => Err(Response::text("503 Service Unavailable", "unavailable\n")),
+        }
+    }
+}
+
 fn account(request: &Request) -> Response {
-    let Some(token) = auth::bearer(request.authorization.as_deref()) else {
-        return Response::text("401 Unauthorized", "unauthorized\n");
-    };
-    match auth::authenticate(token) {
-        Ok(Some(identity)) => Response::json(serde_json::json!({
+    match request.identity() {
+        Ok(identity) => Response::json(serde_json::json!({
             "tenantId":identity.tenant.to_string(), "accountId":identity.account.to_string()
         })),
-        Ok(None) => Response::text("401 Unauthorized", "unauthorized\n"),
-        Err(_) => Response::text("503 Service Unavailable", "unavailable\n"),
+        Err(response) => response,
     }
 }
 
@@ -184,26 +252,27 @@ fn route(request: &Request) -> Response {
     if request.method != "GET" {
         return Response::text("405 Method Not Allowed", "method not allowed\n");
     }
+    if let Some(asset) = crate::browser::asset(&request.path) {
+        return asset;
+    }
     match request.path.as_str() {
         "/live" => Response::text("200 OK", "alive\n"),
-        "/ready" if crate::ready() => Response::text("200 OK", "schema_version=3\n"),
+        "/ready" if crate::ready() => Response::text("200 OK", "schema_version=4\n"),
         "/ready" => Response::text("503 Service Unavailable", "unavailable\n"),
         "/account" => account(request),
-        path if path.starts_with("/messages/") => {
-            crate::content::read(path, request.authorization.as_deref())
-        }
+        path if path.starts_with("/messages/") => match request.identity() {
+            Ok(identity) => crate::content::read(path, &identity),
+            Err(response) => response,
+        },
+        "/sessions" | "/auth/events" => crate::browser::security_state(request),
         _ => Response::text("404 Not Found", "not found\n"),
     }
 }
 
 fn jmap(stream: &mut TcpStream, request: &Request) -> Response {
-    let Some(token) = auth::bearer(request.authorization.as_deref()) else {
-        return Response::text("401 Unauthorized", "unauthorized\n");
-    };
-    let identity = match auth::authenticate(token) {
-        Ok(Some(identity)) => identity,
-        Ok(None) => return Response::text("401 Unauthorized", "unauthorized\n"),
-        Err(_) => return Response::text("503 Service Unavailable", "unavailable\n"),
+    let identity = match request.identity() {
+        Ok(identity) => identity,
+        Err(response) => return response,
     };
     if request.length > 16384 {
         return Response::text("413 Content Too Large", "request too large\n");
@@ -220,7 +289,10 @@ fn jmap(stream: &mut TcpStream, request: &Request) -> Response {
     }
 }
 
-fn read_body(stream: &mut TcpStream, length: usize) -> Result<Vec<u8>, crate::jmap::Failure> {
+pub(crate) fn read_body(
+    stream: &mut TcpStream,
+    length: usize,
+) -> Result<Vec<u8>, crate::jmap::Failure> {
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut body = vec![0; length];
     let mut received = 0;
@@ -246,7 +318,22 @@ pub fn handle(mut stream: TcpStream) {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     let response = match read_headers(&mut stream).and_then(|headers| parse(&headers)) {
         Ok(request) if request.method == "POST" && request.path == "/jmap" => {
-            jmap(&mut stream, &request)
+            if request.session.is_some() && !crate::browser::same_origin(&request) {
+                crate::browser::forbidden()
+            } else {
+                jmap(&mut stream, &request)
+            }
+        }
+        Ok(request) if request.path == "/events" => {
+            crate::events::upgrade(stream, &request);
+            return;
+        }
+        Ok(request)
+            if request.method == "POST"
+                && ["/session", "/session/logout", "/sessions/revoke"]
+                    .contains(&request.path.as_str()) =>
+        {
+            crate::browser::post(&mut stream, &request)
         }
         Ok(request) => route(&request),
         Err(_) => Response::text("400 Bad Request", "bad request\n"),

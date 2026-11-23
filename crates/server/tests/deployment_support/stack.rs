@@ -10,6 +10,8 @@ pub struct Stack {
     directory: PathBuf,
     project: String,
     delay: u64,
+    http_port: String,
+    browser_origin: String,
 }
 
 impl Stack {
@@ -40,6 +42,8 @@ impl Stack {
             directory,
             project,
             delay,
+            http_port: "0".into(),
+            browser_origin: "http://127.0.0.1:8080".into(),
         };
         stack.prepare();
         std::fs::write(
@@ -90,7 +94,8 @@ impl Stack {
                 "JULIM_TEST_INIT_SCRIPT",
                 self.directory.join("init-delay.sh"),
             )
-            .env("JULIM_HTTP_PORT", "0")
+            .env("JULIM_HTTP_PORT", &self.http_port)
+            .env("JULIM_BROWSER_ORIGIN", &self.browser_origin)
             .env("JULIM_SMTP_PORT", "0");
         command
     }
@@ -144,10 +149,27 @@ impl Stack {
             .unwrap()
     }
 
+    pub fn browser_origin(&self) -> &str {
+        &self.browser_origin
+    }
+
+    pub fn enable_browser(&mut self) {
+        self.http_port = self.port("app", "8080").to_string();
+        self.browser_origin = format!("http://127.0.0.1:{}", self.http_port);
+        self.replace("app");
+    }
+
     pub fn wait_ready(&self, status: u16) {
         let deadline = Instant::now() + Duration::from_secs(60);
-        while super::http::readiness(self) != status {
-            assert!(Instant::now() < deadline, "readiness did not recover");
+        loop {
+            let observed = super::http::readiness(self);
+            if observed == status {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "readiness did not recover: expected {status}, last status {observed}"
+            );
             std::thread::sleep(Duration::from_millis(100));
         }
     }

@@ -1,0 +1,6 @@
+{
+  "name": "julim-browser-acceptance",
+  "private": true,
+  "type": "module",
+  "devDependencies": { "playwright": "1.58.2" }
+}

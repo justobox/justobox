@@ -35,8 +35,9 @@ notifications as prompts to fetch current authorized state through the API;
 reconnect and resynchronize after missed or duplicate notifications. Bound
 connections and queued notifications, enforce tenant/account scope, and stop
 delivery when access is revoked. Review the exact Alpine.js version, its
-dependencies, and notices before adding web assets. These are planned choices;
-no web UI or socket notification endpoint exists yet.
+dependencies, and notices before adding web assets. The local
+[browser inbox](browser-inbox.md) implements these choices for read-only mail;
+calendar and other product events remain future increments.
 
 **Confirmation modal dialogs are forbidden in the product UX.** Make actions
 reversible and provide immediate feedback with an accessible Undo control.
@@ -69,10 +70,11 @@ event log.
 
 ## Where we are
 
-**Stage 1 is complete. Stage 2 (local mailbox) is in progress.** The next
-milestone is an authenticated local web inbox that can list and read delivered
-mail and download attachments. Julim is currently a local development stack;
-it is not ready for Internet mail or hosted customers.
+**Stages 1 and 2 (local mailbox) are complete for local development.** Password
+sign-in, the read-only browser inbox, attachment downloads and live hints have
+[acceptance evidence](browser-inbox.md#verification-and-review-closure). The next
+milestone is stage 3: controlled Internet delivery with TLS, submission and an
+outbound queue. Julim is not yet ready for Internet mail or hosted customers.
 
 The delivery order is **foundation → local mailbox → Internet mail → calendar
 → drive → hosted operation**. Finish the local mailbox acceptance checks before
@@ -81,7 +83,7 @@ future design, not a list of features already implemented.
 
 ## What is done
 
-These are implemented increments, not completion of the whole local-mailbox stage.
+These are implemented increments; stage 2 completion evidence is recorded below.
 Evidence links describe checks recorded for each increment; they are not a claim
 that the suites were rerun for this plan edit.
 
@@ -98,12 +100,14 @@ that the suites were rerun for this plan edit.
   or outbound delivery.
 - [x] **Account authentication (part of stage 2).** Operator-issued hashed,
   expiring bearer credentials; `GET /account` verifies identity, revocation, and
-  suspension. [Evidence](authentication.md); no browser login. Its credentials now authorize the metadata API below.
+  suspension. [Evidence](authentication.md); browser password sessions are a separate
+  later boundary below. Bearer credentials still authorize the metadata/content API.
 
-## Next steps: finish stage 2
+## Stage 2 completion and next milestone
 
-Work from top to bottom. Checked means complete with evidence; unchecked means
-remaining work. The first unchecked item below is the immediate next step.
+Checked items below are complete with evidence. The next implementation stage
+is Internet mail in the delivery sequence; SSO and 2FA remain separate planned
+identity increments.
 
 - [x] **Authenticated JMAP metadata reads.** The first partial subset supports
    `Mailbox/get`, `Email/query`, and metadata-only `Email/get`. Public checks cover
@@ -120,19 +124,21 @@ remaining work. The first unchecked item below is the immediate next step.
    and same/across-tenant identifier isolation. [Contract, limits, and evidence](mime.md)
    describe the initial subset, including the 1 MiB extraction limit and rejected
    attached-message/digest types. Independent code/security reviews are closed.
-- [ ] **Next: browser login and minimal web inbox.** Decide the browser authentication
-   flow before implementing it; the operator-issued bearer credential is not yet
-   a browser login design. Build the smallest Alpine.js inbox on the Rust backend
-   to list/read messages and download attachments, with authenticated WebSocket
-   updates for new mail. Complete when an authenticated user can use that flow
-   locally, with suspension/revocation enforced, safe reconnect/resynchronization,
-   and unsafe email HTML contained. Apply the interaction rules above to each
-   state-changing UI action as it is introduced.
-- [ ] **Close the stage 2 acceptance checks.** Exercise delivery with an attachment,
-   crash durability, authenticated message/attachment reads, account isolation,
-   and backup restoration onto an empty isolated instance together. Reuse existing
-   SMTP/storage evidence and extend it at the new public boundaries. Mark stage 2
-   done only when its full acceptance evidence in the roadmap passes.
+- [x] **Browser login and minimal web inbox.** The selected
+   [username/password and session architecture](browser-inbox.md) separates identity,
+   verification, and session issuance for future SSO and 2FA. Persistent sessions
+   include device/browser, peer-IP, last-activity and authentication-event history,
+   with revocation controls. Alpine.js on Rust lists/reads messages and downloads
+   attachments, with authenticated WebSocket hints. Checks cover suspension and
+   revocation, safe reconnect/account switching, request cancellation, and inert
+   email rendering. [Final verification and review closure](browser-inbox.md#verification-and-review-closure)
+   distinguishes the full backend run from the final affected Playwright rerun.
+- [x] **Stage 2 acceptance checks.** Combined native checks deliver an attachment,
+   crash the committed stack, verify scoped authenticated body/download reads,
+   restore onto an empty isolated instance, provision new authentication and repeat
+   reads while denying other accounts/tenants. Existing pre-commit crash and
+   lost-reply/retry cases also pass; the ten storage checks remain covered.
+   [Evidence and limits](browser-inbox.md#verification-and-review-closure).
 
 For each implementation increment, follow the repository's
 [$challenge-tdd-review](../.agents/skills/challenge-tdd-review/SKILL.md) workflow:
@@ -148,7 +154,7 @@ status and evidence links when an increment is complete.
 
   **Complete when:** From a clean checkout, one documented command starts the stack. The Rust service uses its runtime role to read migrated state, reports unavailable while the database is down, and recovers when it returns. Data survives container replacement.
 
-- [ ] **2. Local mailbox — In progress.**
+- [x] **2. Local mailbox — Done for local development.**
 
   Implement bounded inbound SMTP, recipient validation, durable message acceptance, tenant-scoped mailbox reads, and a minimal authenticated web inbox backed by a JMAP Mail API. Initially keep message bytes and mailbox metadata in one PostgreSQL transaction.
 
@@ -195,6 +201,18 @@ minimal inbox milestone bounded; deliver these as follow-on increments.
   grant access, and suspension/deprovisioning prevents access within a documented
   bound. Exercise provider outage and operator recovery without bypassing tenant
   authorization.
+
+- [ ] **Two-factor authentication.** Build on the browser identity/session boundary.
+  Select supported factors during design. Password or provider verification must
+  not issue a full session when another factor is required; use a bounded,
+  short-lived, single-use pending challenge with no mailbox or session-management
+  access. Define enrollment, removal, recovery, recent-authentication requirements,
+  retry/replay limits, and policy-version invalidation or step-up of long sessions.
+  Keep factor secrets and recovery codes out of logs and scoped backups.
+  **Complete when:** Required factors cannot be skipped, invalid/replayed proofs
+  fail, pending challenges cannot read mail, tenant/account scope is preserved,
+  and recovery/factor changes enforce current authorization and session policy.
+  [Architecture boundary](browser-inbox.md#authentication-architecture-passwords-now-sso-and-2fa-later).
 - [ ] **Email processing rules.** After stage 3 provides the outbound queue,
   add account-scoped rules to forward email, mark it as read, and move it to a
   folder. Let users combine conditions with AND (all match) and OR (any match),
@@ -223,7 +241,7 @@ minimal inbox milestone bounded; deliver these as follow-on increments.
 
 | Decision or work | When it matters | Current position |
 | --- | --- | --- |
-| JMAP subset and browser login flow | Stage 2, before the corresponding API/UI increment. | [Read-only metadata subset](jmap.md) implemented; MIME/body extensions, full client compatibility, and browser login remain to define. |
+| JMAP subset and browser login flow | Stage 2 and later identity increments. | [Read-only metadata](jmap.md), [bounded MIME content](mime.md), and [password browser sessions](browser-inbox.md) implemented. Full JMAP compatibility, SSO and 2FA remain follow-ons. |
 | Event history, deletion/purge, company/person backup and restore | Before implementing those capabilities; hosted operation requires tenant recovery. | Proposed design below. Existing snapshot tests are not a production recovery service. Schedule these increments explicitly before claiming support. |
 | SMTP ingestion queue and peak-load handling | Investigate before stage 3 Internet deployment. | Bounded channel versus durable spool/queue; preserve durable acknowledgement, scoped idempotent processing, and explicit backpressure. See proposal below. |
 | Internet deployment and mail operations | Stage 3. | TLS/renewal, DNS, SPF/DKIM/DMARC, outbound provider support and reverse DNS, queue/retries, abuse limits, and failure handling remain work. |

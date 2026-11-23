@@ -1,0 +1,163 @@
+//! Password verification produces a verified identity before session issuance.
+//! Future SSO and MFA checks must complete at that boundary, never as inbox sessions.
+use crate::{auth::Identity, database, mailbox::Error};
+use argon2::{
+    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
+    Argon2,
+};
+use std::sync::OnceLock;
+
+pub enum LoginFailure {
+    Invalid,
+    Throttled,
+    Unavailable,
+}
+
+pub fn random_token() -> Result<String, Error> {
+    let mut bytes = [0; 32];
+    getrandom::fill(&mut bytes).map_err(|_| "randomness unavailable")?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+pub fn hash_password(password: &[u8]) -> Result<String, Error> {
+    if !(12..=1024).contains(&password.len()) {
+        return Err("invalid password length".into());
+    }
+    let mut salt = [0; 16];
+    getrandom::fill(&mut salt).map_err(|_| "randomness unavailable")?;
+    let salt = SaltString::encode_b64(&salt).map_err(|_| "invalid salt")?;
+    Argon2::default()
+        .hash_password(password, &salt)
+        .map(|hash| hash.to_string())
+        .map_err(|_| "password hashing failed".into())
+}
+
+fn verify(hash: &str, password: &str) -> bool {
+    let Ok(parsed) = PasswordHash::new(hash) else {
+        return false;
+    };
+    // Only the provisioning profile is supported; database values cannot raise resource costs.
+    if parsed.algorithm.as_str() != "argon2id"
+        || parsed.version != Some(19)
+        || parsed.params.get_decimal("m") != Some(19456)
+        || parsed.params.get_decimal("t") != Some(2)
+        || parsed.params.get_decimal("p") != Some(1)
+    {
+        return false;
+    }
+    Argon2::default()
+        .verify_password(password.as_bytes(), &parsed)
+        .is_ok()
+}
+
+struct VerifiedLogin {
+    id: i64,
+    version: i64,
+    hash: String,
+}
+
+fn check_password(
+    username: &str,
+    password: &str,
+    agent: &str,
+    ip: &str,
+) -> Result<VerifiedLogin, LoginFailure> {
+    let mut db =
+        database::connect("julim_runtime", "julim-login").map_err(|_| LoginFailure::Unavailable)?;
+    let row = db
+        .query_one("SELECT * FROM julim.login_lookup($1)", &[&username])
+        .map_err(|_| LoginFailure::Unavailable)?;
+    if !row.get::<_, bool>(0) {
+        return Err(LoginFailure::Throttled);
+    }
+    let id: Option<i64> = row.get(1);
+    let hash: Option<String> = row.get(3);
+    static DUMMY: OnceLock<String> = OnceLock::new();
+    if DUMMY.get().is_none() {
+        let hash = hash_password(b"unknown identity dummy password")
+            .map_err(|_| LoginFailure::Unavailable)?;
+        let _ = DUMMY.set(hash);
+    }
+    let dummy = DUMMY.get().ok_or(LoginFailure::Unavailable)?;
+    let valid = verify(hash.as_deref().unwrap_or(dummy), password);
+    if let (true, Some(id), Some(hash)) = (valid, id, hash) {
+        return Ok(VerifiedLogin {
+            id,
+            version: row.get(2),
+            hash,
+        });
+    }
+    db.query_one(
+        "SELECT julim.record_auth_event($1,'login_failure',$2,$3)",
+        &[&id, &agent, &ip],
+    )
+    .map_err(|_| LoginFailure::Unavailable)?;
+    Err(LoginFailure::Invalid)
+}
+
+fn issue_session(login: VerifiedLogin, agent: &str, ip: &str) -> Result<String, LoginFailure> {
+    let token = random_token().map_err(|_| LoginFailure::Unavailable)?;
+    let mut db = database::connect("julim_runtime", "julim-session")
+        .map_err(|_| LoginFailure::Unavailable)?;
+    let row = db
+        .query_one(
+            "SELECT julim.issue_session($1,$2,$3,$4,$5,$6)",
+            &[&login.id, &login.version, &login.hash, &token, &agent, &ip],
+        )
+        .map_err(|_| LoginFailure::Unavailable)?;
+    if !row.get::<_, bool>(0) {
+        return Err(LoginFailure::Invalid);
+    }
+    Ok(token)
+}
+
+pub fn login(
+    username: &str,
+    password: &str,
+    agent: &str,
+    ip: &str,
+) -> Result<String, LoginFailure> {
+    // SSO establishes its own verified identity; MFA must finish before calling issuance.
+    issue_session(check_password(username, password, agent, ip)?, agent, ip)
+}
+
+pub fn authenticate(token: &str) -> Result<Option<Identity>, Error> {
+    let mut db = database::connect("julim_runtime", "julim-browser-auth")?;
+    Ok(db
+        .query_opt(
+            "SELECT tenant_id,account_id FROM julim.session_identity($1)",
+            &[&token],
+        )?
+        .map(|row| Identity {
+            tenant: row.get(0),
+            account: row.get(1),
+        }))
+}
+
+pub fn security_state(token: &str, events: bool) -> Result<serde_json::Value, Error> {
+    let mut db = database::connect("julim_runtime", "julim-devices")?;
+    let query = if events {
+        "SELECT julim.list_auth_events($1)::text"
+    } else {
+        "SELECT julim.list_sessions($1)::text"
+    };
+    let body: String = db.query_one(query, &[&token])?.get(0);
+    Ok(serde_json::from_str(&body)?)
+}
+
+pub fn revoke(
+    token: &str,
+    target: Option<i64>,
+    logout: bool,
+    agent: &str,
+    ip: &str,
+) -> Result<bool, Error> {
+    let kind = if logout { "logout" } else { "session_revoked" };
+    let mut db = database::connect("julim_runtime", "julim-revoke-session")?;
+    Ok(db
+        .query_one(
+            "SELECT julim.revoke_session($1,$2,$3,$4,$5)",
+            &[&token, &target, &kind, &agent, &ip],
+        )?
+        .get(0))
+}

@@ -4,7 +4,9 @@ Self-hosted Rust mail, calendar, and drive suite. The current implementation
 provides the Docker/PostgreSQL foundation, mailbox storage, a bounded local
 SMTP receiver, bearer account authentication, and read-only JMAP metadata API
 described in [the plan](docs/plan.md), plus bounded MIME bodies and attachment
-downloads. The web inbox, calendar, and drive remain subsequent work.
+downloads. The local [password browser inbox](docs/browser-inbox.md) adds persistent
+sessions, live mail hints, and device/authentication history. Calendar and drive
+remain subsequent work.
 
 All product code is intended to be open source except the separate email
 antifraud service, which may use standard free or SaaS integrations. See
@@ -25,7 +27,7 @@ and waits for the application to become healthy. Existing credentials are reused
 On Windows, invoke the available Python executable if it is named differently.
 No local Rust installation or Python packages are required to start the stack.
 
-Readiness is at <http://127.0.0.1:8080/ready>; it returns `schema_version=3` with
+Readiness is at <http://127.0.0.1:8080/ready>; it returns `schema_version=4` with
 HTTP 200 after reading PostgreSQL as `julim_runtime`, or HTTP 503 on failure.
 `/live` reports process liveness independently of PostgreSQL. Both are small
 operational endpoints, bound to host loopback.
@@ -37,6 +39,12 @@ queries message IDs, and reads message metadata. See the [supported subset](docs
 for request examples and limits; general JMAP client compatibility remains work.
 Authenticated message bodies and attachment downloads use the separate local
 [content endpoints](docs/mime.md), with conservative HTML handling and parsing limits.
+
+Open <http://127.0.0.1:8080/> for the inbox after an operator
+[provisions a password identity](docs/browser-inbox.md#local-provisioning-and-recovery).
+Sessions last up to 180 days, with a 30-day inactivity limit and revocation controls.
+Set `JULIM_BROWSER_ORIGIN` to the exact browser origin when changing host or port.
+SSO and two-factor authentication are planned extensions; neither is available yet.
 
 The local SMTP receiver listens at `127.0.0.1:2525`. Only active, provisioned
 recipient addresses are accepted. See [local SMTP](docs/smtp.md) for setup,
@@ -74,12 +82,15 @@ the startup command never deletes database data to recover.
 Database connections use SCRAM authentication over the private Docker network,
 without transport encryption. Do not expose PostgreSQL or these HTTP endpoints
 to an untrusted network. The foundation is for local development; internet
-deployment, TLS, backups, upgrades, and body/attachment access follow the plan.
+deployment, TLS, production backups, and upgrades follow the plan.
 
-Run the application acceptance suite with local Rust, Docker Compose, and Python
-3.11+ (used only by credential preparation):
+Run the application acceptance suite with local Rust, Docker Compose, Python
+3.11+ (used only by credential preparation), and Node.js 18+ for the requested
+[Playwright UI checks](tests/ui/README.md):
 
 ```bash
+npm --prefix tests/ui ci --ignore-scripts --omit=optional
+npm --prefix tests/ui exec -- playwright install chromium
 cargo test --locked --test deployment -- --ignored --test-threads=2
 ```
 
@@ -115,5 +126,6 @@ See [mailbox storage evidence](docs/mailbox.md), [SMTP evidence](docs/smtp.md),
 and [authentication evidence](docs/authentication.md) for the current boundaries.
 See [JMAP metadata reads](docs/jmap.md) for the current API boundary.
 See [MIME bodies and attachment access](docs/mime.md) for content limits and HTML policy.
-Stage 2 still requires browser login, the minimal web inbox, and combined acceptance checks.
+See [browser inbox verification](docs/browser-inbox.md) for this increment's
+acceptance and review status.
 

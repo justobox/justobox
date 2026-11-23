@@ -1,0 +1,16 @@
+Subject: browser safety
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary=parts
+
+--parts
+Content-Type: text/plain; charset=utf-8
+
+Hello inbox <img src="https://tracker.test/pixel" onerror="window.mailExecuted=true">
+<span x-data="window.mailExecuted=true">inert mail</span>
+--parts
+Content-Type: application/octet-stream
+Content-Disposition: attachment; filename=report.bin
+Content-Transfer-Encoding: base64
+
+AP+AQUJD
+--parts--

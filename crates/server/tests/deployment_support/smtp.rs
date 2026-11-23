@@ -33,17 +33,26 @@ impl SmtpConversation {
     }
 
     pub fn reply(&mut self) -> Vec<u8> {
+        self.receive_reply().expect("ordinary SMTP reply")
+    }
+
+    pub fn reply_after_injected_disconnect(&mut self) -> Vec<u8> {
+        match self.receive_reply() {
+            Ok(reply) => reply,
+            Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => Vec::new(),
+            Err(error) => panic!("injected disconnect reply: {error}"),
+        }
+    }
+
+    fn receive_reply(&mut self) -> std::io::Result<Vec<u8>> {
         let mut response = Vec::new();
         loop {
             let mut line = Vec::new();
-            (&mut self.reader)
-                .take(2048)
-                .read_until(b'\n', &mut line)
-                .unwrap();
+            (&mut self.reader).take(2048).read_until(b'\n', &mut line)?;
             let continued = line.get(3) == Some(&b'-');
             response.extend_from_slice(&line);
             if !continued {
-                return response;
+                return Ok(response);
             }
         }
     }
@@ -134,5 +143,30 @@ impl SmtpMailbox {
             );
             std::thread::sleep(Duration::from_millis(50));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SmtpConversation;
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+    };
+
+    #[test]
+    fn when_the_injected_reply_connection_resets_no_delivery_confirmation_is_observed() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let peer = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.write_all(b"220 test peer\r\n").unwrap();
+            // Closing with unread command bytes produces an abrupt transport loss.
+            stream.read_exact(&mut [0; 1]).unwrap();
+        });
+        let mut conversation = SmtpConversation::at(port);
+        conversation.socket.write_all(&[b'x'; 1024]).unwrap();
+        assert!(conversation.reply_after_injected_disconnect().is_empty());
+        peer.join().unwrap();
     }
 }

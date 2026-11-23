@@ -39,6 +39,7 @@ services:
     build: .
     environment:
       JULIM_DB_PASSWORD_FILE: /run/secrets/runtime
+      JULIM_BROWSER_ORIGIN: ${JULIM_BROWSER_ORIGIN:-http://127.0.0.1:8080}
     secrets: [runtime]
     ports: ["127.0.0.1:${JULIM_HTTP_PORT:-8080}:8080"]
     networks: [database, http]

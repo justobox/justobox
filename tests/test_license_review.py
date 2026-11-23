@@ -36,6 +36,12 @@ class NoticeBuild:
 
 
 class LicenseReview(unittest.TestCase):
+    def test_when_bsd_is_the_only_license_its_grant_is_sufficient(self):
+        self.assertEqual(selected_terms("BSD-3-Clause"), "BSD-3-Clause")
+        verify_notices("BSD-3-Clause", "Neither the name of the copyright holder")
+        with self.assertRaises(ValueError):
+            verify_notices("BSD-3-Clause", "manifest declaration only")
+
     def test_when_a_crate_uses_nested_licenses_its_grant_and_attribution_are_preserved(self):
         with tempfile.TemporaryDirectory() as directory:
             build = NoticeBuild(Path(directory))

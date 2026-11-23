@@ -6,8 +6,10 @@ acceptance tests and their fixtures now live in Rust; see the current
 Python automation.
 
 Stage 2 now has operator-issued bearer credentials and `GET /account`. This is
-the authentication boundary used by [JMAP metadata reads](jmap.md). MIME body and
-attachment HTTP reads, browser login, and the web inbox remain unimplemented.
+the bearer authentication boundary used by [JMAP metadata reads](jmap.md) and
+[MIME content reads](mime.md). The [browser inbox](browser-inbox.md) separately
+uses operator-provisioned passwords and persistent, revocable session cookies,
+with a shared account scope and future SSO/2FA boundary.
 Keep the existing loopback HTTP binding. Bearer credentials require TLS before
 use over an untrusted network; the current development server has no TLS.
 
@@ -80,7 +82,7 @@ serving traffic. The existing scoped mailbox backup fixture excludes this table.
 
 PostgreSQL stores only hashes of high-entropy random credentials. These are not
 password hashes and must never be used for human-chosen passwords. The runtime
-cannot read, insert, update, or delete credential rows. A migration-owned
+cannot read, insert, update, or delete bearer credential rows. A migration-owned
 `SECURITY DEFINER` function, with a fixed `pg_catalog` search path and no public
 execution privilege, returns only an active account's identity for a matching,
 unexpired, non-revoked token. Provisioning is an explicit administrator operation.
@@ -98,8 +100,10 @@ failure receives a generic 503 and grants no identity; recovery needs no restart
 All responses have `Cache-Control: no-store`. The existing four workers and
 16-socket queue remain bounded; requests have a two-second header deadline,
 1 KiB request-line and 8 KiB total header limits, and two-second database
-connection/statement limits. This GET-only server rejects request bodies and
-transfer encoding, closes each connection, and does not enable CORS.
+connection/statement limits. The current server permits bounded JSON only on
+the JMAP and browser session routes; other bodies and transfer encoding are
+rejected. Ordinary HTTP connections close after one response, with no CORS grants;
+the browser increment adds separately bounded socket upgrades.
 
 ## TDD and review evidence
 

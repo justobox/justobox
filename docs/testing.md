@@ -1,7 +1,9 @@
 # Tests and fixtures
 
 Application behavior, acceptance cases, wire clients, and domain/database/
-deployment fixtures live in Rust. Python tests exercise Python automation only.
+deployment fixtures live in Rust. The explicitly requested
+[Playwright UI runner](../tests/ui/README.md) is the scoped browser-test exception;
+Rust still owns its deployment and mail fixtures. Python tests exercise Python automation only.
 This applies to new features as well as extensions to existing coverage. Start
 new features in a dedicated worktree and branch before editing, as required by
 [repository instructions](../AGENTS.md) and `$challenge-tdd-review`.
@@ -23,7 +25,8 @@ python3 scripts/review_dependencies.py
 ```
 
 The deployment runner requires local Rust, Docker Compose with Linux containers,
-and Python 3.11+ for the existing credential-preparation script. If Python's
+Python 3.11+ for the existing credential-preparation script, and the pinned
+[Node/Playwright browser tools](../tests/ui/README.md) for its UI case. If Python's
 executable has a different name, set `JULIM_TEST_PYTHON` to its path. All Compose
 arguments and provisioning SQL are passed directly to child processes without a
 shell; credentials/SQL stay out of command arguments and failure diagnostics.
@@ -43,9 +46,10 @@ A secondary restore stack owns a separate empty volume.
 The original 10 Rust storage tests still run inside the isolated builder service
 from `compose.test.yaml`, supplied by the Rust recovery fixture. They remain
 ignored in local `cargo test` because their database is intentionally private.
-The 54 host deployment cases are also explicitly ignored in ordinary builds;
+The 85 host deployment cases are also explicitly ignored in ordinary builds;
 the command above runs them. Docker builds compile and lint all targets, then
-run the 11 local HTTP tests and three local readiness-fixture boundary tests. No fixture requires a live deployment.
+run the 17 local HTTP tests, four local readiness-fixture boundary tests, one
+injected-disconnection fixture case, and seven MIME cases. No fixture requires a live deployment.
 
 ## Migration coverage
 
@@ -151,3 +155,40 @@ passed. Independent code/security reviews closed after the malformed-boundary
 regression and fix. See [MIME evidence](mime.md#verification) for commands, limits,
 and the distinction between interrupted infrastructure runs and the final passing
 run. The full 62-case deployment suite was not rerun for this increment.
+
+## Browser increment
+
+The native runner now contains 85 isolated deployment cases, adding password
+sessions, device/history/revocation scope, account-generation transitions,
+socket admission/expiry/deadlines, and combined SMTP/crash/body/download/empty
+restore coverage. The explicit Playwright UI exception keeps its browser checks
+in [the UI runner](../tests/ui/README.md), with Rust owning mail and deployment
+fixtures. Its extended case verifies keyboard focus, persistent sign-in, exact
+binary downloads, inert email, live resynchronization, session controls, delayed
+identity checks, serialized sign-out, and blocked old-account queries.
+
+The last full 85-case run passed all 84 backend cases and exposed a UI-only
+account-transition failure. A deterministic browser regression held the previous
+account's inbox response while requiring the newly signed-in inbox to load.
+After request cancellation and generation-owned refresh state corrected it, the
+entire extended Playwright case passed. This is full-backend plus affected-browser
+verification, not a claim that the 85-case command was repeated after the final
+JavaScript correction. Runtime Rust/SQL did not change after that full run.
+
+All 29 active local Rust checks pass: 17 HTTP, four readiness-fixture, one
+injected-disconnect fixture, and seven MIME cases. The retained ten database
+storage checks pass within deployment recovery. Python's 17 automation cases
+pass with one platform skip; formatting, all-target Clippy with warnings denied,
+Ruff, and the 123-crate license gate pass.
+
+The readiness probe now allows its service's database timeout budgets to finish;
+a 1.2-second delayed 503 regression failed with status 0 before the correction.
+The deliberate lost-reply SMTP fixture accepts a reset only at that injected
+disconnect boundary; ordinary replies and the independent upstream 250 assertion
+remain strict. Both fixture regressions and affected deployment cases pass.
+
+Separate code/security reviews and focused follow-up reviews closed all findings,
+including transport-independent socket reads, account-history ownership, delayed
+reconnect identity, sign-out serialization, and obsolete refresh finalization.
+See [the contract and detailed evidence](browser-inbox.md#verification-and-review-closure)
+for limits, red/green history and review scope.

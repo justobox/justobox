@@ -1,3 +1,5 @@
+#[path = "http_cases/browser.rs"]
+mod browser;
 mod support;
 
 use support::Service;

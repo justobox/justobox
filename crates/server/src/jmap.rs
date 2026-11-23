@@ -10,6 +10,10 @@ use serde_json::{json, Value};
 const CORE: &str = "urn:ietf:params:jmap:core";
 const MAIL: &str = "urn:ietf:params:jmap:mail";
 
+pub(crate) fn state(identity: &Identity) -> Result<String, julim_server::mailbox::Error> {
+    Ok(storage::Snapshot::new(identity)?.state)
+}
+
 pub enum Failure {
     Invalid,
     Unavailable,

@@ -1,0 +1,180 @@
+use crate::fixture::{Browser, PASSWORD};
+use serde_json::json;
+
+#[test]
+#[ignore = "owns isolated Compose resources and requires pinned Playwright Chromium"]
+fn when_using_the_browser_password_login_inbox_downloads_and_device_controls_work() {
+    let mut browser = Browser::given();
+    crate::fixture::exercise_ui(&mut browser);
+}
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
+fn when_a_user_signs_in_the_persistent_cookie_authorizes_only_their_mailbox() {
+    let browser = Browser::given();
+    let id = browser
+        .accounts
+        .store_message(b"Subject: browser\r\n\r\nhello inbox");
+    let cookie = browser.cookie("one@example.test");
+    assert_eq!(
+        browser.request("/account", Some(&cookie), None).json(),
+        json!({"tenantId":"1","accountId":"1"})
+    );
+    let result = browser.jmap(&cookie, json!([["Email/query",{"accountId":"1"},"q"]]));
+    assert_eq!(result["methodResponses"][0][1]["ids"], json!([id]));
+    assert_eq!(
+        browser
+            .request(&format!("/messages/{id}/body"), Some(&cookie), None)
+            .json()["text"],
+        "hello inbox"
+    );
+    for username in ["two@example.test", "other@example.test"] {
+        let other = browser.cookie(username);
+        assert_eq!(
+            browser
+                .request(&format!("/messages/{id}/body"), Some(&other), None)
+                .status,
+            404
+        );
+    }
+    browser.accounts.stack.replace("app");
+    assert_eq!(browser.request("/account", Some(&cookie), None).status, 200);
+}
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
+fn when_password_is_wrong_unknown_or_disabled_login_fails_generically() {
+    let browser = Browser::given();
+    for (username, password) in [
+        ("one@example.test", "incorrect password"),
+        ("unknown@example.test", PASSWORD),
+    ] {
+        let response = browser.login(username, password);
+        assert_eq!(response.status, 401);
+        assert!(!response.headers.contains("Set-Cookie"));
+        assert_eq!(response.body, "unauthorized\n");
+    }
+    browser.accounts.active(1, 1, false);
+    assert_eq!(browser.login("one@example.test", PASSWORD).status, 401);
+}
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
+fn when_sessions_are_revoked_expired_or_password_changes_access_stops() {
+    let browser = Browser::given();
+    let cookie = browser.cookie("one@example.test");
+    browser
+        .request("/session/logout", Some(&cookie), Some(json!({})))
+        .json();
+    assert_eq!(browser.request("/account", Some(&cookie), None).status, 401);
+    let expired = browser.cookie("one@example.test");
+    browser
+        .accounts
+        .stack
+        .sql("UPDATE julim.browser_sessions SET last_seen=now()-interval '31 days'");
+    assert_eq!(
+        browser.request("/account", Some(&expired), None).status,
+        401
+    );
+    let rotated = browser.cookie("one@example.test");
+    browser
+        .accounts
+        .stack
+        .sql("UPDATE julim.password_credentials SET password_hash=password_hash");
+    assert_eq!(
+        browser.request("/account", Some(&rotated), None).status,
+        401
+    );
+    let suspended = browser.cookie("one@example.test");
+    browser.accounts.active(1, 1, false);
+    browser.accounts.active(1, 1, true);
+    assert_eq!(
+        browser.request("/account", Some(&suspended), None).status,
+        401
+    );
+}
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
+fn when_viewing_devices_and_events_only_the_accounts_sessions_are_visible_and_revocable() {
+    let browser = Browser::given();
+    let cookie = browser.cookie("one@example.test");
+    let second = browser.cookie("one@example.test");
+    let sessions = browser.request("/sessions", Some(&cookie), None).json();
+    assert_eq!(sessions["sessions"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        sessions["sessions"][0]["browser"],
+        "Julim acceptance browser"
+    );
+    assert!(sessions["sessions"][0]["ip"].is_string());
+    let own = sessions["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["current"] == false)
+        .unwrap()["id"]
+        .clone();
+    browser
+        .request("/sessions/revoke", Some(&cookie), Some(json!({"id":own})))
+        .json();
+    assert_eq!(browser.request("/account", Some(&second), None).status, 401);
+    let events = browser.request("/auth/events", Some(&cookie), None).json();
+    assert!(events["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["event"] == "session_revoked"));
+    assert!(!events.to_string().contains(PASSWORD));
+    assert!(!events.to_string().contains("token_hash"));
+}
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
+fn when_another_accounts_session_id_is_known_revocation_is_denied() {
+    let browser = Browser::given();
+    let cookie = browser.cookie("one@example.test");
+    for username in ["two@example.test", "other@example.test"] {
+        let foreign = browser.cookie(username);
+        let id =
+            browser.request("/sessions", Some(&foreign), None).json()["sessions"][0]["id"].clone();
+        assert_eq!(
+            browser
+                .request("/sessions/revoke", Some(&cookie), Some(json!({"id":id})))
+                .status,
+            404
+        );
+        assert_eq!(
+            browser.request("/account", Some(&foreign), None).status,
+            200
+        );
+    }
+}
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
+fn when_session_capacity_or_login_rate_is_exceeded_work_stays_bounded() {
+    let browser = Browser::given();
+    for _ in 0..8 {
+        browser.cookie("one@example.test");
+    }
+    assert_eq!(browser.login("one@example.test", PASSWORD).status, 401);
+    browser
+        .accounts
+        .stack
+        .sql("UPDATE julim.login_budget SET attempts=60");
+    assert_eq!(browser.login("two@example.test", PASSWORD).status, 429);
+    assert_eq!(browser.request("/live", None, None).status, 200);
+}
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
+fn when_database_is_down_browser_auth_fails_closed_and_recovers() {
+    let browser = Browser::given();
+    let cookie = browser.cookie("one@example.test");
+    browser.accounts.stack.compose(&["stop", "db"]);
+    assert_eq!(browser.login("one@example.test", PASSWORD).status, 503);
+    assert_eq!(browser.request("/account", Some(&cookie), None).status, 503);
+    browser.accounts.stack.compose(&["start", "db"]);
+    browser.accounts.stack.wait_ready(200);
+    assert_eq!(browser.request("/account", Some(&cookie), None).status, 200);
+}

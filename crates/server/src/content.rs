@@ -30,22 +30,14 @@ fn target(path: &str) -> Option<Target> {
     }
 }
 
-pub fn read(path: &str, authorization: Option<&str>) -> Response {
-    let Some(token) = auth::bearer(authorization) else {
-        return unauthorized();
-    };
-    let identity = match auth::authenticate(token) {
-        Ok(Some(identity)) => identity,
-        Ok(None) => return unauthorized(),
-        Err(_) => return unavailable(),
-    };
+pub fn read(path: &str, identity: &auth::Identity) -> Response {
     let Some(target) = target(path) else {
         return not_found();
     };
     let id = match target {
         Target::Body(id) | Target::Attachment(id, _) => id,
     };
-    let bytes = match load(&identity, id) {
+    let bytes = match load(identity, id) {
         Ok(Some(bytes)) => bytes,
         Ok(None) => return not_found(),
         Err(_) => return unavailable(),
@@ -78,9 +70,6 @@ fn load(
     )
 }
 
-fn unauthorized() -> Response {
-    Response::text("401 Unauthorized", "unauthorized\n")
-}
 fn unavailable() -> Response {
     Response::text("503 Service Unavailable", "unavailable\n")
 }

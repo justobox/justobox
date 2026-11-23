@@ -11,11 +11,12 @@ dependency licenses. Select the project's license before external distribution.
 
 [Cargo.lock](../Cargo.lock) fixes crate versions and archive checksums for the
 complete resolved graph, including build, test, and non-Linux target dependencies.
-The generated `target/third-party/crates.csv` inventory records 103 crates, source/repository,
+The generated `target/third-party/crates.csv` inventory records 123 crates, source/repository,
 release revision where available, declared expression, selected terms, obligations,
 notice provenance, and the number of Rust files mentioning `unsafe`.
 
-Each retained expression permits an MIT selection. `encoding_rs` additionally
+Except for the browser increment's BSD-only `subtle`, each retained expression
+permits an MIT selection. `encoding_rs` additionally
 requires BSD-3-Clause for WHATWG-derived tables; select **MIT AND BSD-3-Clause**.
 The three
 `(MIT OR Apache-2.0) AND Unicode-3.0` expressions require **MIT AND Unicode-3.0**;
@@ -37,8 +38,8 @@ The Docker build generates them from the locked dependency sources and copies
 them into the app image at `/usr/share/julim/third-party/crates`.
 MIT requires preserving its copyright and permission notice; Unicode and BSD
 require their notices too, including the BSD conditions/disclaimer and prohibition
-on endorsement. There are no copied web assets,
-forks, installers, or additional Python packages in this implementation.
+on endorsement. The browser increment's copied web assets are recorded below.
+There are no forks, installers, or additional Python packages in this implementation.
 
 The JMAP metadata increment adds the following exact crates; their archive
 license files and release provenance were checked against the declarations.
@@ -113,3 +114,74 @@ images, preserve all notices, supply corresponding source or valid offers where
 required by the exact component terms, and record the release's source delivery
 mechanism. An upstream registry link alone is not a substitute for those obligations.
 Review all changed image/toolchain packages and provenance before updating digests.
+
+## Browser authentication and test tooling additions
+
+The browser increment adds 20 locked Rust crates, without upgrading existing
+versions. Exact crates.io archives (checksums in `Cargo.lock`), release revision
+metadata, license files and nested notices were reviewed. The generated inventory
+now contains 123 crates. MIT is independently selected for the additions below
+except `subtle`, which requires BSD-3-Clause. Retain all copyright and permission
+notices; for BSD retain the conditions/disclaimer and do not imply endorsement.
+The existing image notice gate preserves these files. SHA-1 is used only by the
+WebSocket protocol handshake, never for passwords or session credentials.
+
+| Component/version | Release revision | Selected terms |
+| --- | --- | --- |
+| argon2 0.5.3 | 5b6a74e0799955b21c9d3854de1674a78a472648 | MIT |
+| base64ct 1.8.3 | 9adf88fe3e6e0fb9f8cf20b54747aff67a3eca6e | MIT |
+| blake2 0.10.6 | 1f727ce37ff40fa0cce84eb8543a45bdd3ca4a4e | MIT |
+| block-buffer 0.10.4 | 6d35952d3d3b124bc1049ad6fb406b42b1ce4bfe | MIT |
+| cpufeatures 0.2.17 | 9d92d5e95ab4c07c5d8bfd024bf2a17e96d20feb | MIT |
+| crypto-common 0.1.7 | 66a997ccf5776ce873da5a48e2885a9908e940f6 | MIT |
+| data-encoding 2.11.1 | 834737d9c3dc957ce1b653959e3f35061dd77ade | MIT |
+| digest 0.10.7 | 344389411fd9718a0742435152e933a9e71461ee | MIT |
+| generic-array 0.14.7 | 1397d2bb40c406901b7827161b73b34b056cbe3a | MIT |
+| http 1.5.0 | e559023f67e3fad6ecc3ee91307be178e0f13626 | MIT |
+| httparse 1.10.1 | 9f29e79f9832dbd0ae5220acb17c1866745bdecd | MIT |
+| password-hash 0.5.0 | d80228437165f30bb20a2136d39e4c2de9cae5a5 | MIT |
+| rand_core 0.6.4 | 89a1336b934c68ddce548127c6f8afd910b35a18 | MIT |
+| sha1 0.10.7 | 0b32162344ab2bbc3749889370927ae49137d4ae | MIT |
+| subtle 2.6.1 | 5457b5448b021d1da101ababbb854e6657233943 | BSD-3-Clause |
+| thiserror 2.0.21 | b1827ee06f81a7d7f954e676771e19a97f9f8e3b | MIT |
+| thiserror-impl 2.0.21 | b1827ee06f81a7d7f954e676771e19a97f9f8e3b | MIT |
+| tungstenite 0.28.0 | 2d4abe8dba23b283c1a3d2f4f4937c2f9a8d91e7 | MIT |
+| utf-8 0.7.6 | 9b4165786edaea2ef9cf48f75756537eacf7f20d | MIT |
+| version_check 0.9.5 | d77ef9f27cc336719b2d839d09ee6635dd22f758 | MIT |
+
+The pinned browser runtime asset and bundled Vue modules select MIT; see the
+[asset provenance and retained notices](../crates/server/web/vendor/README.md).
+These files are copied into the runtime image, unlike the host-only test tools.
+
+The user explicitly requested Playwright for UI acceptance. `tests/ui/package-lock.json`
+pins Playwright and playwright-core 1.58.2 to npm integrity hashes; select
+Apache-2.0 and preserve their `LICENSE`, `NOTICE` (Microsoft/Puppeteer provenance),
+and playwright-core `ThirdPartyNotices.txt` when redistributing the test tools.
+The latter lists 133 bundled components and their exact versions/terms; its
+MIT, Apache, ISC and BSD notices were inspected for copyleft or ambiguous grants.
+Install with `--ignore-scripts --omit=optional`: optional Darwin `fsevents` 2.3.2
+is excluded, rather than running its native install script. If included later,
+review its exact archive and bundled native notices before using it.
+
+Playwright downloads independently distributed test browsers/tools, outside the
+application image: Chromium/Chrome for Testing 145.0.7632.6 (revision 1208),
+FFmpeg revision 1011 and Windows winldd revision 1007 in the recorded Windows run.
+Chromium's `LICENSE.headless_shell` and FFmpeg's `COPYING.LGPLv2.1` remain in the
+Playwright tool cache. Winldd's [source notices](https://github.com/microsoft/playwright/blob/ce480a952553175eae75342aad2c5e86cdf2cbba/browser_patches/winldd/PrintDeps.cpp)
+require MIT **and** Apache-2.0 attribution (Julien Waechter and Microsoft);
+its [build marker](https://github.com/microsoft/playwright/blob/ce480a952553175eae75342aad2c5e86cdf2cbba/browser_patches/winldd/BUILD_NUMBER)
+is 1007. Retain both source notices and the Apache license if redistributing it;
+the downloaded executable does not itself supply a separate license file.
+These build/test
+tools fall within the approved OS/tool exception; neither their binaries nor
+npm packages are shipped with Julim. Any redistribution requires a separate
+inventory of all browser/tool components, retained notices and applicable source
+obligations; an Apache license on Playwright does not relicense those binaries.
+
+Recorded Windows executable SHA-256 values (these artifacts are not committed):
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Chromium headless shell 1208 | `ac9bc025ed6be1ba6cf403116a68d2467c3e8da03844e642498e77cc2c799ac2` |
+| FFmpeg 1011 | `5b8f3f59ba61685828939ff3c833109748adbdea2fff4b4ae570c9fc0fc1ff4d` |
+| Winldd 1007 | `020bac54c953c65a0940b314c8afadd2854de2d83125e7b1393054fafd21f330` |

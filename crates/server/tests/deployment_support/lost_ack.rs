@@ -20,7 +20,9 @@ pub fn lose_acknowledgement(stack: &Stack, message: &[u8]) {
     });
     let mut sender = SmtpConversation::at(port);
     assert!(sender.envelope(b"smtp@example.test").starts_with(b"250"));
-    assert!(sender.send(message).is_empty());
+    sender.begin_data();
+    sender.finish_data(message);
+    assert!(sender.reply_after_injected_disconnect().is_empty());
     assert!(relay.join().unwrap().starts_with(b"250"));
 }
 

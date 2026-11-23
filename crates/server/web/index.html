@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Julim inbox</title>
+  <link rel="stylesheet" href="/assets/inbox.css">
+  <script defer src="/assets/inbox.js"></script>
+  <script defer src="/assets/alpine.js"></script>
+</head>
+<body>
+<main x-data="inbox">
+  <header><h1>Julim <span>Local inbox</span></h1></header>
+  <p role="status" aria-live="polite" x-text="status"></p>
+  <template x-if="!account">
+    <section class="login">
+      <h2>Sign in</h2>
+      <form x-on:submit.prevent="signIn($event)">
+        <label>Username <input name="username" autocomplete="username" required maxlength="254"></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
+        <button type="submit" x-bind:disabled="busy || pendingLogout">Sign in</button>
+      </form>
+      <template x-if="pendingLogout"><button x-on:click="signOut" x-bind:disabled="signingOut">Retry sign-out</button></template>
+    </section>
+  </template>
+  <template x-if="account">
+    <section>
+      <nav aria-label="Account"><span x-text="accountLabel"></span><button x-on:click="refresh">Refresh</button><button x-on:click="security">Devices and sign-ins</button><button x-on:click="signOut">Sign out</button></nav>
+      <p class="connection" x-text="connection"></p>
+      <div class="mail">
+        <section aria-label="Inbox messages">
+          <h2>Inbox</h2>
+          <template x-if="empty"><p>No messages on this page.</p></template>
+          <ul><template x-for="id in messages" x-bind:key="id"><li><button class="message" x-on:click="open(id)" x-text="id"></button></li></template></ul>
+          <nav aria-label="Pages"><button x-on:click="previous" x-bind:disabled="!canPrevious">Previous</button><button x-on:click="next" x-bind:disabled="!canNext">Next</button></nav>
+        </section>
+        <article aria-label="Message">
+          <h2 x-text="messageTitle"></h2>
+          <pre x-text="text"></pre>
+          <ul><template x-for="attachment in attachments" x-bind:key="attachment.id"><li><a x-bind:href="attachment.downloadUrl" download x-text="attachment.name || 'Download attachment'"></a></li></template></ul>
+        </article>
+      </div>
+      <template x-if="showSecurity">
+        <section aria-label="Devices and sign-ins">
+          <h2>Devices and sign-ins</h2>
+          <p>Sessions expire after 30 days of inactivity or 180 days. Revocation signs out that session.</p>
+          <ul><template x-for="device in devices" x-bind:key="device.id"><li><span x-text="device.browser"></span> · <span x-text="device.ip"></span> · <span x-text="device.lastSeen"></span> <button x-on:click="revoke(device)" x-text="device.current ? 'Sign out this session' : 'Revoke session'"></button></li></template></ul>
+          <h3>Recent authentication events</h3>
+          <ul><template x-for="event in events"><li><span x-text="event.occurredAt"></span> · <span x-text="event.event"></span> · <span x-text="event.browser"></span> · <span x-text="event.ip"></span></li></template></ul>
+        </section>
+      </template>
+    </section>
+  </template>
+</main>
+</body>
+</html>

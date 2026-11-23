@@ -69,7 +69,8 @@ and body reading each have a two-second deadline. A body over budget returns
 413; unsupported media types return 415. Duplicate length/type/authentication
 headers, transfer encoding, malformed/incomplete JSON, unsupported capabilities,
 and invalid invocation envelopes are rejected. Connections close after one
-request. There is no CORS access or browser credential flow.
+request. There is no CORS access. The [browser session flow](browser-inbox.md)
+also authorizes these methods, requiring the configured exact Origin for cookie POSTs.
 
 Missing, invalid, expired, revoked, or suspended credentials return 401 with
 `WWW-Authenticate: Bearer`. Database/authentication failures return 503 without

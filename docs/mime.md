@@ -128,5 +128,5 @@ Early container runs were interrupted by host disk exhaustion and an unresponsiv
 Docker engine. Task-generated build artifacts and interrupted disposable test
 projects were cleaned, and Docker recovered through a user-authorized restart.
 The complete 26-case run above passed afterward; interrupted runs are not counted
-as verification. Browser login, a web inbox, and general JMAP MIME/client support
-remain subsequent work.
+as verification. The later [browser inbox increment](browser-inbox.md) adds
+password/session access to these routes; general JMAP MIME/client support remains work.

@@ -3,7 +3,9 @@
 use julim_server::{database, smtp, workers};
 use std::env;
 use std::net::TcpListener;
+mod browser;
 mod content;
+mod events;
 mod http;
 mod jmap;
 
@@ -15,6 +17,7 @@ fn migrate() -> Result<(), Error> {
     transaction.batch_execute(include_str!("../../../migrations/001_foundation.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/002_mailbox.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/003_authentication.sql"))?;
+    transaction.batch_execute(include_str!("../../../migrations/004_browser_sessions.sql"))?;
     transaction.commit()?;
     Ok(())
 }
@@ -24,17 +27,24 @@ fn ready() -> bool {
         return false;
     };
     let Ok(row) = db.query_one(
-        "SELECT version, current_user::text FROM julim.schema_version WHERE version = 3",
+        "SELECT version, current_user::text FROM julim.schema_version WHERE version = 4 AND EXISTS (SELECT 1 FROM julim.schema_version WHERE version = 3)",
         &[],
     ) else {
         return false;
     };
-    row.get::<_, i32>(0) == 3 && row.get::<_, String>(1) == "julim_runtime"
+    row.get::<_, i32>(0) == 4 && row.get::<_, String>(1) == "julim_runtime"
 }
 
 fn run() -> Result<(), Error> {
     match env::args().nth(1).as_deref() {
         Some("migrate") => return migrate(),
+        Some("password-hash") => {
+            use std::io::Read;
+            let mut password = Vec::new();
+            std::io::stdin().take(1025).read_to_end(&mut password)?;
+            println!("{}", julim_server::browser_auth::hash_password(&password)?);
+            return Ok(());
+        }
         Some("smtp") => return smtp::run(),
         Some("smtp-check") => return smtp::check(),
         Some("check") => {
@@ -54,6 +64,7 @@ fn run() -> Result<(), Error> {
     }
     let listener =
         TcpListener::bind(env::var("JULIM_BIND").unwrap_or_else(|_| "0.0.0.0:8080".into()))?;
+    events::initialize();
     workers::serve(listener, http::handle)?;
     Ok(())
 }

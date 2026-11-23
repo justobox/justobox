@@ -1,0 +1,279 @@
+﻿# Password login and local browser inbox
+
+This increment implements local username/password sign-in, persistent browser
+sessions, a read-only Alpine.js inbox, attachment downloads, live resync hints,
+and account-scoped device/session and authentication-event views. The final
+verification and review record below distinguishes full and affected reruns.
+
+## Authentication architecture: passwords now, SSO and 2FA later
+
+Account identity, authentication checks, and browser sessions are distinct.
+`auth_identities` binds a login identity explicitly to a tenant/account;
+`password_credentials` contains its password material. Password verification
+must succeed before session issuance. Sessions reference the identity and its
+current authorization version. They do not contain passwords or bearer tokens.
+Existing operator-issued bearer API credentials retain their separate contract.
+
+SSO will add provider verification and an explicit provider/subject-to-account
+binding; matching email addresses alone must never link accounts. Provider
+provisioning, deprovisioning, replay protection, outage recovery, and operator
+recovery remain that increment's work. Do not manufacture a password or bearer
+credential for an SSO identity. The current schema accepts password identities
+only; a future migration must explicitly introduce supported provider identities.
+
+Two-factor authentication is also future work. When an account requires it,
+password or SSO success must create only a bounded, short-lived, single-use
+pending challenge. A pending challenge grants no account, JMAP, body, download,
+session-management, or WebSocket access. Issue the full session only after every
+required factor passes. Enrollment, recovery codes, factor removal, replay and
+attempt limits, and recent-authentication requirements for sensitive changes
+must be designed and tested in that increment. Existing sessions must be
+invalidated or stepped up when authentication policy becomes stricter. Neither
+SSO nor 2FA is implemented or advertised as supported by this increment.
+
+## Local provisioning and recovery
+
+An operator provisions accounts and password identities. Usernames are exact,
+case-sensitive ASCII strings of 1–254 bytes; using the account's full email
+address avoids ambiguous names across organizations. There is no public signup,
+password reset endpoint, or default password. For this local milestone,
+operators recover access by replacing the password hash, which invalidates all
+sessions for that identity. Keep operator access and database backups protected.
+
+The `password-hash` command reads 12–1024 password bytes from standard input and
+prints a salted Argon2id PHC string. Supply exact bytes without an added newline;
+never pass passwords in process arguments or SQL. For example, from Bash:
+
+```bash
+# Read privately; keep shell tracing disabled. The hash also needs protection.
+read -rs -p 'New password: ' password
+printf '\n'
+printf '%s' "$password" | docker compose run --rm -T --no-deps app password-hash
+unset password
+
+docker compose exec db psql -U julim_bootstrap -d julim -v ON_ERROR_STOP=1
+```
+
+In that administrator SQL session, substitute the intended existing tenant/account,
+username, and printed PHC hash. Use SQL literals with proper escaping:
+
+```sql
+BEGIN;
+INSERT INTO julim.auth_identities (tenant_id, account_id, method, subject)
+VALUES (1, 1, 'password', 'one@example.test') RETURNING id;
+-- Use the returned identity id:
+INSERT INTO julim.password_credentials (identity_id, password_hash)
+VALUES (1, 'PHC_HASH_FROM_ABOVE');
+COMMIT;
+```
+
+Rotate by updating `password_credentials.password_hash`; its trigger increments
+identity version. Disabling/re-enabling an identity, changing its binding, or
+suspending/re-enabling an account likewise invalidates earlier sessions. Account
+suspension does not invalidate bearer credentials permanently: their existing
+active-account verification behavior is unchanged.
+
+## Session and browser request contract
+
+Open `http://127.0.0.1:8080/`. Set `JULIM_BROWSER_ORIGIN` to the exact browser
+origin when changing host or port. It defaults to that loopback URL. No HTTP or
+SMTP TLS is provided; retain the host loopback binding. This development profile
+must not be exposed to an untrusted network. Future Internet deployment must
+provide TLS before passwords or session cookies traverse an untrusted network.
+
+`POST /session` accepts JSON `{ "username": "…", "password": "…" }` within a
+4 KiB body limit. The server verifies Argon2id v19 with 19 MiB memory, two
+iterations, and one lane. Only this provisioning profile is accepted, so a
+stored hash cannot increase verification costs. Unknown identities use dummy
+verification; wrong, unknown, suspended, and disabled logins fail generically.
+A database-backed global budget allows 60 attempts per five-minute window and
+returns 429 thereafter. Four HTTP workers bound concurrent hashing. This simple
+local throttle can be exhausted by another local caller; distributed abuse
+controls remain necessary before hosted use.
+
+Success creates a new random 256-bit session and stores only its SHA-256 hash.
+The host-only `julim_session` cookie uses `HttpOnly; SameSite=Strict; Path=/`
+and a 180-day Max-Age. It gains `Secure` when the configured origin is HTTPS;
+that configuration alone does not enable TLS. Sessions expire after 30 days
+without authorized activity or after 180 days absolutely, whichever comes first.
+There is no silent renewal beyond the absolute expiry. Last activity is updated
+at most once a minute, including live-socket verification while a tab is open.
+Expired/invalidated rows are pruned for the identity on issuance. At most eight
+sessions per identity may remain active; issuance serializes that capacity check.
+
+Each authorized request checks session expiry, identity version and enabled state,
+and current account activity in PostgreSQL. No identity cache grants access
+during database outages. Requests already authorized before a concurrent change
+may finish. Cookie-authenticated JMAP and the existing content endpoints derive
+scope from this same identity. Ambiguous bearer/cookie combinations, duplicate
+session cookies, and duplicate HTTP headers are rejected.
+
+Session creation, logout, session revocation, cookie-authenticated JMAP POSTs,
+and socket upgrades require the exact configured, non-null Origin. JSON POSTs
+require `application/json`; no CORS grants are supplied. Origin is never inferred
+from Host or forwarded headers. Session/authentication responses and private
+content use `no-store`. Cookies and passwords never appear in URLs, application
+logs, local storage, or session storage.
+
+## Devices, IP addresses, and authentication history
+
+`GET /sessions` lists active sessions owned by the current account, including
+which is current, browser label, observed login IP, creation/last-activity times,
+expiry, and authentication method. The browser label is a bounded User-Agent
+claim, not a trusted device fingerprint. IP is the accepted socket's peer;
+Docker may report its gateway. Caller-supplied forwarding headers are ignored.
+A trusted-proxy policy must be introduced explicitly before recording forwarded
+client addresses. This increment records login/revocation IPs, not every network
+address a roaming device subsequently uses.
+
+`GET /auth/events` returns the account's latest 50 retained authentication events.
+Record successful and failed logins, logout, and session revocation in PostgreSQL;
+unknown-user failures have no account binding and remain operator-only. Throttled
+attempts are counted by the fixed login-budget row rather than unbounded events.
+Events contain time, identity, action, reported browser, and observed peer IP;
+never passwords, session cookies, bearer credentials, message content, or reusable
+secrets. On event insertion, prune events older than 90 days and cap the global
+history at 10,000 rows. This is bounded local authentication history, not a
+permanent compliance audit or an IP-based authorization rule. An idle instance
+may retain old rows until the next event; the API hides expired history.
+
+`POST /sessions/revoke` accepts `{ "id": "session-id" }` and checks current
+account ownership inside the database. Another account's known identifier grants
+no revocation privilege. `POST /session/logout` revokes the current session and
+expires its cookie; retries clear an already invalid cookie too. These security
+actions have no confirmation modal and cannot be undone by restoring credentials.
+If logout cannot reach the server, the UI clears displayed mail and explicitly
+requires retry; it must not claim that the remote session was revoked.
+
+## Inbox safety and live updates
+
+Serve the pinned Alpine CSP bundle locally, without CDN requests, inline scripts,
+or dynamic evaluation. Email text and attachment names are text-node bindings;
+never treat email HTML as Alpine markup. Remote mail content stays disabled.
+The initial list displays message identifiers because the existing JMAP subset
+does not expose subject/sender metadata. Pages contain 25 identifiers with
+previous/next controls. Body reads and forced binary downloads retain the
+[content API's](mime.md) limits, including its 1 MiB extraction ceiling.
+No compose, flags, folders, deletion, or account-removal mutation is introduced;
+those increments must implement the roadmap's server-backed Undo rules.
+
+The UI clears private state on authentication failure and protects asynchronous
+responses with account/selection generations so late results cannot restore mail
+after logout or account switching. Account changes cancel outstanding fetches;
+refresh flags and post-await work belong to their generation. Reconnect waits for
+the current identity before opening another socket. Sign-out retries are disabled
+while a logout request is in flight. Service failures are reported inline. Controls
+are labelled, keyboard accessible, and have visible focus and an announced status.
+
+`GET /events` upgrades an authorized session with a matching Origin. Its only
+product message is a content-free `resync` hint. Clients fetch current authorized
+JMAP state after connect/reconnect and hints; duplicates need no special handling.
+Retry uses bounded backoff with jitter and the UI provides manual refresh.
+Count-based, account-scoped polling detects append-only mail, including a late
+commit with an earlier allocated sequence ID. Revisit that state representation
+before adding deletion or other mutations. No broker or durable event log is added.
+
+Eight socket workers allow at most eight reservations globally and two per
+account, separate from the four HTTP workers. Incoming messages/frames are
+limited to 1 KiB, output buffering to 4 KiB, reads to 100 ms, and writes to 500 ms.
+An absolute 100 ms transport deadline and at most 64 bounded reads per protocol
+call also prevent unfinished messages from postponing revalidation indefinitely.
+The protocol library enforces masking/control-frame rules. Four verification
+workers and a bounded four-slot queue perform database checks; a four-second
+caller deadline disconnects sockets independently of a stalled database transport.
+There are no replacement threads for stalled verification. Revalidate before
+hints and about every two seconds; verify the required ten-second disconnect bound
+for revocation, logout, suspension, expiry, and database failure under saturation.
+Invalid/overloaded upgrades currently return a generic failure when verification
+cannot establish an authorized live state. Sockets do not carry mail content.
+
+## Backup, runtime privilege, and verification boundaries
+
+Runtime table access to password material, sessions, audit history, and rate state
+is denied. Restricted migration-owned functions have fixed `pg_catalog` search
+paths and no public execution grants. Password verification needs one matching
+hash returned by a function; runtime code and the shared SMTP role are trusted
+with that capability. Split process privileges before treating SMTP compromise
+as isolated from browser authentication. Diagnostic/database parameter logging
+must redact passwords and credentials. Operators and database administrators
+remain trusted.
+
+Scoped mailbox backups exclude passwords, identities, sessions, and audit IP
+history. An empty-instance mail restore must provision new authentication and
+verify scoped body/download reads. Whole-instance recovery must invalidate
+recovered sessions or preserve later revocations before serving traffic.
+
+Application/protocol cases and disposable Compose ownership remain Rust.
+Playwright is explicitly requested for headless UI acceptance; its small UI
+runner uses Rust-provisioned accounts and requests SMTP delivery from its Rust
+fixture. No application assertions or protocol fixture migration to Python is
+introduced. Install the locked test tool with `npm ci --ignore-scripts
+--omit=optional` in `tests/ui`, then `npx playwright install chromium`.
+Run `cargo test --locked --test deployment -- --ignored --test-threads=2` for
+isolated deployment acceptance, including the Playwright case. Browser tooling
+is host-only and is not added to the production image.
+
+## Verification and review closure
+
+Acceptance is closed across the full backend run and affected browser rerun:
+
+- The last complete native deployment run executed 85 cases: all 84 non-UI cases
+  passed, including SMTP crash/lost-reply behavior, scoped reads, database restart,
+  socket limits/deadlines and independent empty-instance restoration. Its browser
+  case exposed the delayed previous-account query described below.
+- After that browser-only correction, the complete extended Playwright case passed
+  against the final UI. It verifies login/rejection, keyboard focus, persistence,
+  exact downloads, inert mail text, live resynchronization, device revocation,
+  delayed identity verification, overlapping sign-out prevention, held old-account
+  queries, and late body responses. No Rust API/storage/SMTP runtime code changed
+  after the full run. The 85-case command was not repeated after this final UI fix;
+  the affected browser case was rerun instead.
+- `cargo test --locked` passes all 29 active local checks: 17 HTTP cases, four
+  readiness-fixture cases, one injected-disconnection fixture case, and seven
+  MIME cases. The ten existing database storage checks also pass inside the
+  deployment recovery fixtures.
+- Formatting, all-target Clippy with warnings denied, Ruff checks/formatting,
+  and the 123-crate license gate pass. Python's 17 automation cases pass with
+  one Unix-permissions case skipped on Windows.
+
+The main affected command is:
+
+```bash
+cargo test --locked --test deployment browser::when_using_the_browser -- --ignored --test-threads=1
+```
+
+TDD first reproduced the missing inbox/Origin/cookie boundary through HTTP and
+an unauthorized socket route. Later public regressions reproduced audit history
+moving to another account when an identity was rebound, missing-schema readiness
+returning 200, continuously unfinished socket input delaying revocation beyond
+ten seconds, and two-tab identity changes retaining private state. Audit events
+now freeze their owner/method, readiness checks schema 4, and protocol reads have
+independent absolute deadlines and work budgets.
+
+Playwright additionally reproduced a reconnect starting before a delayed identity
+check and two overlapping logout requests. Their ordering/serialization fixes
+passed the extended UI flow. A held previous-account inbox response then made an
+intermittent empty-list failure deterministic: the old refresh's busy flag blocked
+the new account. Cancellation and generation-owned refresh finalization now let
+the new inbox populate before the held response is released, without restoring
+old content. The test always completes its Playwright routes, even for canceled
+browser requests, so route cleanup cannot hang the acceptance runner.
+
+Two existing fixture gaps surfaced during broad runs. A one-second readiness
+probe discarded a valid delayed 503 within the service's database budgets; a
+local HTTP-boundary regression failed with 0 instead of 503 before increasing
+the probe's socket budget to five seconds. The real database outage/recovery
+case passed afterward. A Windows TCP reset during deliberately lost SMTP replies
+previously panicked the test driver. Only that injected-disconnect reader now
+accepts a reset as no confirmation; normal SMTP reads remain strict, the relay
+still independently requires upstream 250, and retry still proves two stored
+copies. Its real TCP-reset regression and deployment case passed.
+
+Security and simplicity skills were unavailable, so direct reviews covered
+authorization, credentials, bounded resources, recovery, duplicated state and
+unnecessary services. Separate independent static code and security reviewers
+then reviewed the implementation and focused corrections. All actionable findings
+above are resolved; the final request-generation review reports no remaining
+code or privacy findings. A separate fixture reviewer also found no issues and
+independently ran its reset regression. Reviewers' static conclusions are distinct
+from the primary implementer's executed test evidence.

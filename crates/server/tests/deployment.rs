@@ -1,6 +1,12 @@
 //! Native application acceptance tests; every case owns disposable Compose resources.
 #[path = "deployment_cases/auth.rs"]
 mod auth;
+#[path = "deployment_cases/browser.rs"]
+mod browser;
+#[path = "deployment_cases/browser_security.rs"]
+mod browser_security;
+#[path = "deployment_cases/events.rs"]
+mod events;
 #[path = "deployment_support/mod.rs"]
 mod fixture;
 #[path = "deployment_cases/jmap.rs"]

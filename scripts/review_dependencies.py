@@ -10,6 +10,7 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED = {
+    "BSD-3-Clause",
     "MIT",
     "MIT OR Apache-2.0",
     "Apache-2.0 OR MIT",
@@ -32,13 +33,15 @@ WASITE_NOTICE = (
 def selected_terms(declared):
     if declared not in ALLOWED:
         raise ValueError(f"Unreviewed license expression: {declared}")
+    if declared == "BSD-3-Clause":
+        return declared
     if "AND Unicode-3.0" in declared:
         return "MIT AND Unicode-3.0"
     return "MIT AND BSD-3-Clause" if "AND BSD-3-Clause" in declared else "MIT"
 
 
 def verify_notices(selected, text):
-    if "Permission is hereby granted, free of charge" not in text:
+    if "MIT" in selected and "Permission is hereby granted, free of charge" not in text:
         raise ValueError("MIT grant is missing")
     if "Unicode-3.0" in selected and "UNICODE LICENSE V3" not in text:
         raise ValueError("Unicode terms are missing")
@@ -123,9 +126,7 @@ def main():
         writer = csv.DictWriter(output, fieldnames=rows[0].keys())
         writer.writeheader()
         writer.writerows(rows)
-    print(
-        f"Reviewed {len(rows)} locked dependencies; selected MIT plus required Unicode/BSD terms."
-    )
+    print(f"Reviewed {len(rows)} locked dependencies; selected reviewed MIT/Unicode/BSD terms.")
 
 
 if __name__ == "__main__":

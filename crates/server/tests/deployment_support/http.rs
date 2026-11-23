@@ -86,6 +86,17 @@ pub fn readiness(stack: &Stack) -> u16 {
 }
 
 pub fn download(stack: &Stack, path: &str, token: Option<&str>) -> (u16, String, Vec<u8>) {
+    let authorization = token
+        .map(|token| format!("Authorization: Bearer {token}\r\n"))
+        .unwrap_or_default();
+    download_authorized(stack, path, &authorization)
+}
+
+pub fn download_cookie(stack: &Stack, path: &str, cookie: &str) -> (u16, String, Vec<u8>) {
+    download_authorized(stack, path, &format!("Cookie: {cookie}\r\n"))
+}
+
+fn download_authorized(stack: &Stack, path: &str, authorization: &str) -> (u16, String, Vec<u8>) {
     let mut stream = TcpStream::connect(("127.0.0.1", stack.port("app", "8080"))).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
@@ -93,9 +104,6 @@ pub fn download(stack: &Stack, path: &str, token: Option<&str>) -> (u16, String,
     stream
         .set_write_timeout(Some(Duration::from_secs(10)))
         .unwrap();
-    let authorization = token
-        .map(|token| format!("Authorization: Bearer {token}\r\n"))
-        .unwrap_or_default();
     write!(
         stream,
         "GET {path} HTTP/1.1\r\nHost: localhost\r\n{authorization}\r\n"
@@ -117,7 +125,8 @@ fn readiness_at(port: u16) -> u16 {
     exchange(
         port,
         b"GET /ready HTTP/1.1\r\nHost: localhost\r\n\r\n",
-        Duration::from_secs(1),
+        // Allow the service's two-second connection and statement budgets to finish.
+        Duration::from_secs(5),
     )
     .map(|response| response.status)
     .unwrap_or(0)
@@ -150,7 +159,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn when_readiness_verification_takes_longer_than_one_second_its_status_is_preserved() {
+        let response = b"HTTP/1.1 503 unavailable\r\nContent-Length: 0\r\n\r\n";
+        assert_eq!(
+            probe_after(response, std::time::Duration::from_millis(1200)),
+            503
+        );
+    }
+
     fn probe_response(reply: &[u8]) -> u16 {
+        probe_after(reply, std::time::Duration::ZERO)
+    }
+
+    fn probe_after(reply: &[u8], delay: std::time::Duration) -> u16 {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         std::thread::scope(|scope| {
@@ -160,6 +182,7 @@ mod tests {
                     .set_read_timeout(Some(std::time::Duration::from_secs(2)))
                     .unwrap();
                 connection.read_to_end(&mut Vec::new()).unwrap();
+                std::thread::sleep(delay);
                 connection.write_all(reply).unwrap();
             });
             readiness_at(port)

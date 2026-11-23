@@ -20,6 +20,16 @@ fn when_authentication_migration_is_missing_readiness_is_unavailable() {
 
 #[test]
 #[ignore = "owns an isolated disposable Compose project"]
+fn when_browser_session_migration_is_missing_readiness_is_unavailable() {
+    let stack = Stack::start();
+    stack.sql("DELETE FROM julim.schema_version WHERE version=4");
+    assert_eq!(wire(&stack, b"GET /ready HTTP/1.1\r\n\r\n").status, 503);
+    stack.compose(&["run", "--rm", "--no-deps", "migrate"]);
+    stack.wait_ready(200);
+}
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
 fn when_using_application_roles_administrator_privileges_are_unavailable() {
     let stack = Stack::start();
     let roles=stack.sql("SELECT rolname,rolsuper,rolcreatedb,rolcreaterole FROM pg_roles WHERE rolname IN ('julim_migrator','julim_runtime')");
