@@ -17,3 +17,5 @@ mod mime;
 mod recovery;
 #[path = "deployment_cases/smtp.rs"]
 mod smtp;
+#[path = "deployment_cases/submission.rs"]
+mod submission;

@@ -11,11 +11,11 @@ dependency licenses. Select the project's license before external distribution.
 
 [Cargo.lock](../Cargo.lock) fixes crate versions and archive checksums for the
 complete resolved graph, including build, test, and non-Linux target dependencies.
-The generated `target/third-party/crates.csv` inventory records 123 crates, source/repository,
+The generated `target/third-party/crates.csv` inventory records 145 crates, source/repository,
 release revision where available, declared expression, selected terms, obligations,
 notice provenance, and the number of Rust files mentioning `unsafe`.
 
-Except for the browser increment's BSD-only `subtle`, each retained expression
+Except for TLS dependencies below and the browser increment's BSD-only `subtle`, each retained expression
 permits an MIT selection. `encoding_rs` additionally
 requires BSD-3-Clause for WHATWG-derived tables; select **MIT AND BSD-3-Clause**.
 The three
@@ -185,3 +185,15 @@ Recorded Windows executable SHA-256 values (these artifacts are not committed):
 | Chromium headless shell 1208 | `ac9bc025ed6be1ba6cf403116a68d2467c3e8da03844e642498e77cc2c799ac2` |
 | FFmpeg 1011 | `5b8f3f59ba61685828939ff3c833109748adbdea2fff4b4ae570c9fc0fc1ff4d` |
 | Winldd 1007 | `020bac54c953c65a0940b314c8afadd2854de2d83125e7b1393054fafd21f330` |
+
+## TLS submission dependencies
+
+The locked graph adds Rustls 0.23.46, rustls-pemfile 2.2.0 and rustls-pki-types
+1.16.0 (MIT selected), rustls-webpki 0.103.17 and untrusted 0.9.0 (ISC),
+and ring 0.17.14 (Apache-2.0 AND ISC). Ring also retains its nested once_cell
+MIT/Apache notices and BoringSSL attribution. Exact archive license files and
+release revisions were inspected; the generated inventory records all 145 crates,
+including added build and Windows target dependencies. No GPL-family crate terms
+are selected. Retain ISC copyright/grants and Apache license/attribution/NOTICE,
+mark modifications when applicable, and preserve all shipped notices. The build
+gate copies all nested notices into the image and now verifies ISC/Apache grants.

@@ -1,5 +1,7 @@
 mod command;
+mod submission;
 mod wire;
+pub use submission::run as run_submission;
 
 use crate::{
     database,
@@ -16,6 +18,9 @@ struct Session {
     greeted: bool,
     sender: bool,
     recipients: Vec<String>,
+    submission: bool,
+    credential: Option<(String, String)>,
+    auth_attempts: u8,
 }
 
 fn store() -> Result<Store, Error> {
@@ -40,6 +45,23 @@ impl Session {
 
     fn mail(&mut self, argument: &str) -> &'static str {
         self.reset();
+        if self.submission {
+            let Some((address, token)) = &self.credential else {
+                return "530 Authentication required\r\n";
+            };
+            match submission::authorized(address, token) {
+                Ok(true) => (),
+                Ok(false) => return "530 Authentication required\r\n",
+                Err(_) => return "454 Authentication unavailable; retry later\r\n",
+            }
+            if command::path(argument, "FROM:")
+                .and_then(|(sender, _)| command::address(sender))
+                .as_ref()
+                != Some(address)
+            {
+                return "553 Sender must match authenticated account\r\n";
+            }
+        }
         if !self.greeted {
             return "503 Send HELO first\r\n";
         }
@@ -65,6 +87,10 @@ impl Session {
         let Some(address) = command::address(address) else {
             return "501 Invalid recipient\r\n";
         };
+        if self.submission {
+            self.recipients.push(address);
+            return "250 Recipient accepted for submission\r\n";
+        }
         match store().and_then(|mut store| store.recipient_exists(&address)) {
             Ok(true) => {
                 self.recipients.push(address);
@@ -83,7 +109,17 @@ impl Session {
         self.wire.reply("354 End with <CRLF>.<CRLF>\r\n")?;
         let reply = match self.message() {
             Ok(message) => {
-                match store().and_then(|mut store| store.accept(&self.recipients, &message)) {
+                let result = if self.submission {
+                    submission::accept(
+                        self.credential.as_ref().expect("authenticated envelope"),
+                        &self.recipients,
+                        &message,
+                    )
+                } else {
+                    store()
+                        .and_then(|mut store| store.accept(&self.recipients, &message).map(|_| ()))
+                };
+                match result {
                     Ok(_) => "250 Message committed\r\n",
                     Err(_) => "451 Delivery not confirmed; retry later\r\n",
                 }
@@ -135,12 +171,17 @@ impl Session {
                 self.reset();
                 self.greeted = true;
                 if verb == "EHLO" {
-                    "250-julim.local\r\n250 SIZE 10485760\r\n"
+                    if self.submission {
+                        "250-julim.local\r\n250-AUTH PLAIN\r\n250 SIZE 10485760\r\n"
+                    } else {
+                        "250-julim.local\r\n250 SIZE 10485760\r\n"
+                    }
                 } else {
                     "250 julim.local\r\n"
                 }
             }
             "MAIL" => self.mail(argument),
+            "AUTH" if self.submission => self.authenticate(argument),
             "RCPT" => self.recipient(argument),
             "DATA" if argument.is_empty() => return self.data(),
             "RSET" if argument.is_empty() => {
@@ -189,6 +230,9 @@ fn handle(stream: TcpStream) {
             greeted: false,
             sender: false,
             recipients: Vec::new(),
+            submission: false,
+            credential: None,
+            auth_attempts: 0,
         }
         .run();
     }

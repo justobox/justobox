@@ -10,6 +10,9 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED = {
+    "ISC",
+    "Apache-2.0 AND ISC",
+    "Apache-2.0 OR ISC OR MIT",
     "BSD-3-Clause",
     "MIT",
     "MIT OR Apache-2.0",
@@ -33,7 +36,7 @@ WASITE_NOTICE = (
 def selected_terms(declared):
     if declared not in ALLOWED:
         raise ValueError(f"Unreviewed license expression: {declared}")
-    if declared == "BSD-3-Clause":
+    if declared in {"BSD-3-Clause", "ISC", "Apache-2.0 AND ISC"}:
         return declared
     if "AND Unicode-3.0" in declared:
         return "MIT AND Unicode-3.0"
@@ -41,6 +44,10 @@ def selected_terms(declared):
 
 
 def verify_notices(selected, text):
+    if "ISC" in selected and "Permission to use, copy, modify" not in text:
+        raise ValueError("ISC grant is missing")
+    if "Apache-2.0" in selected and not re.search(r"Apache License\s+Version 2.0", text):
+        raise ValueError("Apache grant is missing")
     if "MIT" in selected and "Permission is hereby granted, free of charge" not in text:
         raise ValueError("MIT grant is missing")
     if "Unicode-3.0" in selected and "UNICODE LICENSE V3" not in text:
@@ -103,7 +110,7 @@ def review_package(package):
         "Revision": revision,
         "Declared": package["license"],
         "Selected": selected,
-        "Obligations": "Retain copyright and permission notices; include required Unicode/BSD notices; no endorsement under BSD",
+        "Obligations": "Retain copyright/license notices and attribution/NOTICE; include required Unicode/BSD/ISC/Apache terms; mark Apache changes; no BSD endorsement",
         "NoticeSource": notice_source,
         "RustFilesMentioningUnsafe": unsafe_files,
     }
@@ -126,7 +133,7 @@ def main():
         writer = csv.DictWriter(output, fieldnames=rows[0].keys())
         writer.writeheader()
         writer.writerows(rows)
-    print(f"Reviewed {len(rows)} locked dependencies; selected reviewed MIT/Unicode/BSD terms.")
+    print(f"Reviewed {len(rows)} locked dependencies; selected reviewed non-copyleft terms.")
 
 
 if __name__ == "__main__":

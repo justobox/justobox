@@ -18,6 +18,7 @@ fn migrate() -> Result<(), Error> {
     transaction.batch_execute(include_str!("../../../migrations/002_mailbox.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/003_authentication.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/004_browser_sessions.sql"))?;
+    transaction.batch_execute(include_str!("../../../migrations/005_submission.sql"))?;
     transaction.commit()?;
     Ok(())
 }
@@ -46,6 +47,7 @@ fn run() -> Result<(), Error> {
             return Ok(());
         }
         Some("smtp") => return smtp::run(),
+        Some("submission") => return smtp::run_submission(),
         Some("smtp-check") => return smtp::check(),
         Some("check") => {
             return if ready() {

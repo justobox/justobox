@@ -36,6 +36,17 @@ class NoticeBuild:
 
 
 class LicenseReview(unittest.TestCase):
+    def test_when_tls_requires_isc_and_apache_both_grants_are_required(self):
+        self.assertEqual(selected_terms("Apache-2.0 AND ISC"), "Apache-2.0 AND ISC")
+        self.assertEqual(selected_terms("ISC"), "ISC")
+        self.assertEqual(selected_terms("Apache-2.0 OR ISC OR MIT"), "MIT")
+        for text in ("Apache License Version 2.0", "Permission to use, copy, modify"):
+            with self.assertRaises(ValueError):
+                verify_notices("Apache-2.0 AND ISC", text)
+        verify_notices(
+            "Apache-2.0 AND ISC", "Apache License Version 2.0 Permission to use, copy, modify"
+        )
+
     def test_when_bsd_is_the_only_license_its_grant_is_sufficient(self):
         self.assertEqual(selected_terms("BSD-3-Clause"), "BSD-3-Clause")
         verify_notices("BSD-3-Clause", "Neither the name of the copyright holder")

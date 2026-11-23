@@ -12,6 +12,7 @@ pub struct Stack {
     delay: u64,
     http_port: String,
     browser_origin: String,
+    submission: bool,
 }
 
 impl Stack {
@@ -44,13 +45,9 @@ impl Stack {
             delay,
             http_port: "0".into(),
             browser_origin: "http://127.0.0.1:8080".into(),
+            submission: false,
         };
         stack.prepare();
-        std::fs::write(
-            stack.directory.join("init-delay.sh"),
-            format!("#!/bin/sh\nsleep {}\n", stack.delay),
-        )
-        .unwrap();
         stack.compose(&[
             "up",
             "--build",
@@ -63,6 +60,12 @@ impl Stack {
     }
 
     fn prepare(&self) {
+        std::fs::write(
+            self.directory.join("init-delay.sh"),
+            format!("#!/bin/sh\nsleep {}\n", self.delay),
+        )
+        .unwrap();
+
         let python = python();
         let status = Command::new(python)
             .arg(self.root.join("scripts/start.py"))
@@ -77,6 +80,7 @@ impl Stack {
 
     fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new("docker");
+        self.submission_environment(&mut command);
         command
             .current_dir(&self.root)
             .args([
@@ -88,7 +92,6 @@ impl Stack {
                 "--file",
                 "compose.test.yaml",
             ])
-            .args(args)
             .env("JULIM_SECRET_DIR", &self.directory)
             .env(
                 "JULIM_TEST_INIT_SCRIPT",
@@ -97,7 +100,33 @@ impl Stack {
             .env("JULIM_HTTP_PORT", &self.http_port)
             .env("JULIM_BROWSER_ORIGIN", &self.browser_origin)
             .env("JULIM_SMTP_PORT", "0");
+        if self.submission {
+            command.args([
+                "--file",
+                "compose.submission.yaml",
+                "--profile",
+                "submission",
+            ]);
+        }
+        command.args(args);
         command
+    }
+
+    fn submission_environment(&self, command: &mut Command) {
+        if self.submission {
+            command
+                .env(
+                    "JULIM_TLS_CERT_FILE",
+                    self.root
+                        .join("crates/server/tests/submission_support/cert.pem"),
+                )
+                .env(
+                    "JULIM_TLS_KEY_FILE",
+                    self.root
+                        .join("crates/server/tests/submission_support/key.pem"),
+                )
+                .env("JULIM_SUBMISSION_PORT", "0");
+        }
     }
 
     pub fn compose(&self, args: &[&str]) -> String {
@@ -151,6 +180,17 @@ impl Stack {
 
     pub fn browser_origin(&self) -> &str {
         &self.browser_origin
+    }
+
+    pub fn enable_submission(&mut self) {
+        self.submission = true;
+        self.compose(&["up", "--detach", "--no-deps", "submission"]);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while std::net::TcpStream::connect(("127.0.0.1", self.port("submission", "2465"))).is_err()
+        {
+            assert!(Instant::now() < deadline, "submission did not listen");
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     pub fn enable_browser(&mut self) {

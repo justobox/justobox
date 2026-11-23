@@ -18,7 +18,9 @@ In particular, stage 3 should provide:
 
 Validate these flows with a fresh self-host deployment and renewal/rotation
 failure recovery before calling Internet setup complete. These are planned
-capabilities; the current local stack has no DKIM or TLS support.
+capabilities; the local stack has no DKIM or automatic TLS certificate management.
+An optional [TLS submission listener](submission.md) supports operator-supplied
+certificates; Internet delivery remains future work.
 
 For paid offerings, price by GB of combined email and drive data, rather than
 by seat or user. Adding people should not itself increase the subscription
@@ -160,7 +162,9 @@ status and evidence links when an increment is complete.
 
   **Complete when:** Deliver a message with an attachment, crash around the commit boundary, and prove every acknowledged message remains readable. Verify another account cannot fetch the message or attachment by identifier. Restore a backup onto an empty instance and repeat the reads.
 
-- [ ] **3. Internet mail — Not started.**
+- [ ] **3. Internet mail — In progress.**
+
+  The [TLS submission increment](submission.md) adds authenticated submission and durable external queueing; outbound dispatch remains pending.
 
   Implement authenticated submission, an outbound queue, per-recipient retries and failure handling, and abuse limits. Configure TLS certificate renewal, DNS, SPF, DKIM and DMARC on a controlled domain. Verify provider support for outbound SMTP and reverse DNS.
 
