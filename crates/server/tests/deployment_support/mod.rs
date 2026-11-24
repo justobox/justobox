@@ -13,4 +13,6 @@ pub use http::{wire, HttpResponse};
 pub use smtp::{SmtpConversation, SmtpMailbox};
 pub use stack::Stack;
 mod lost_ack;
+mod relay;
 pub use lost_ack::lose_acknowledgement;
+pub use relay::{Relay, RelayMode};

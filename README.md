@@ -6,7 +6,9 @@ SMTP receiver, bearer account authentication, and read-only JMAP metadata API
 described in [the plan](docs/plan.md), plus bounded MIME bodies and attachment
 downloads. The local [password browser inbox](docs/browser-inbox.md) adds persistent
 sessions, live mail hints, and device/authentication history. Calendar and drive
-remain subsequent work.
+remain subsequent work. [TLS submission](docs/submission.md) queues authenticated
+outbound mail; an opt-in [SMTP relay worker](docs/outbound.md) dispatches it with
+per-recipient retries. Internet deployment acceptance remains incomplete.
 
 All product code is intended to be open source except the separate email
 antifraud service, which may use standard free or SaaS integrations. See
@@ -27,7 +29,7 @@ and waits for the application to become healthy. Existing credentials are reused
 On Windows, invoke the available Python executable if it is named differently.
 No local Rust installation or Python packages are required to start the stack.
 
-Readiness is at <http://127.0.0.1:8080/ready>; it returns `schema_version=4` with
+Readiness is at <http://127.0.0.1:8080/ready>; it returns `schema_version=6` with
 HTTP 200 after reading PostgreSQL as `julim_runtime`, or HTTP 503 on failure.
 `/live` reports process liveness independently of PostgreSQL. Both are small
 operational endpoints, bound to host loopback.

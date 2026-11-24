@@ -46,10 +46,12 @@ A secondary restore stack owns a separate empty volume.
 The original 10 Rust storage tests still run inside the isolated builder service
 from `compose.test.yaml`, supplied by the Rust recovery fixture. They remain
 ignored in local `cargo test` because their database is intentionally private.
-The 85 host deployment cases are also explicitly ignored in ordinary builds;
+The 113 host deployment cases are also explicitly ignored in ordinary builds;
 the command above runs them. Docker builds compile and lint all targets, then
 run the 17 local HTTP tests, four local readiness-fixture boundary tests, one
-injected-disconnection fixture case, and seven MIME cases. No fixture requires a live deployment.
+injected-disconnection fixture case, seven MIME cases and four local TLS submission
+cases. No fixture requires a live deployment. The [relay increment](outbound.md#verification)
+records outbound acceptance coverage and review status.
 
 ## Migration coverage
 

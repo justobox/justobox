@@ -13,6 +13,8 @@ mod fixture;
 mod jmap;
 #[path = "deployment_cases/mime.rs"]
 mod mime;
+#[path = "deployment_cases/outbound.rs"]
+mod outbound;
 #[path = "deployment_cases/recovery.rs"]
 mod recovery;
 #[path = "deployment_cases/smtp.rs"]

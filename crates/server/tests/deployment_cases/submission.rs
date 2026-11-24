@@ -3,7 +3,7 @@
 mod tls;
 use crate::fixture::Accounts;
 use base64::{engine::general_purpose::STANDARD, Engine};
-fn authenticated(accounts: &Accounts, token: &str) -> tls::Client {
+pub(super) fn authenticated(accounts: &Accounts, token: &str) -> tls::Client {
     let (client, reply) = login(accounts, token);
     assert!(reply.starts_with("235"));
     client
@@ -32,7 +32,7 @@ fn foreign_expired_and_suspended_credentials_cannot_authenticate_submission() {
     accounts.active(1, 1, false);
     assert!(login(&accounts, &token).1.starts_with("535"));
 }
-fn envelope(client: &mut tls::Client) {
+pub(super) fn envelope(client: &mut tls::Client) {
     assert!(client
         .command("MAIL FROM:<one@example.test>")
         .starts_with("250"));

@@ -108,6 +108,9 @@ impl Stack {
                 "submission",
             ]);
         }
+        if cfg!(target_os = "linux") {
+            command.args(["--file", "compose.test.linux.yaml"]);
+        }
         command.args(args);
         command
     }
@@ -180,6 +183,77 @@ impl Stack {
 
     pub fn browser_origin(&self) -> &str {
         &self.browser_origin
+    }
+
+    pub fn outbound_once(&self, token: &str, address: &str) {
+        assert!(self.outbound_result(token, address, &[]));
+    }
+
+    pub fn outbound_result(&self, token: &str, address: &str, environment: &[&str]) -> bool {
+        self.outbound_start(token, address, environment)
+            .wait()
+            .unwrap()
+            .success()
+    }
+
+    pub fn outbound_start(
+        &self,
+        token: &str,
+        address: &str,
+        environment: &[&str],
+    ) -> std::process::Child {
+        self.outbound_command(token, address, environment, &["outbound-once"])
+    }
+
+    pub fn cancel_outbound(&self, token: &str, id: &str) -> bool {
+        self.outbound_command(
+            token,
+            "host.docker.internal:1",
+            &[],
+            &["outbound-cancel", id],
+        )
+        .wait()
+        .unwrap()
+        .success()
+    }
+
+    fn outbound_command(
+        &self,
+        token: &str,
+        address: &str,
+        environment: &[&str],
+        command: &[&str],
+    ) -> std::process::Child {
+        let certificate = format!(
+            "{}:/run/relay-ca.pem:ro",
+            self.root
+                .join("crates/server/tests/submission_support/cert.pem")
+                .display()
+        );
+        let mut args = vec![
+            "run",
+            "--rm",
+            "-T",
+            "--no-deps",
+            "--volume",
+            &certificate,
+            "-e",
+            "JULIM_OUTBOUND_TOKEN_FILE=/dev/stdin",
+            "-e",
+            "JULIM_OUTBOUND_SENDER=one@example.test",
+            "-e",
+            "JULIM_RELAY_NAME=localhost",
+            "-e",
+            "JULIM_RELAY_CA_FILE=/run/relay-ca.pem",
+        ];
+        let address = format!("JULIM_RELAY_ADDRESS={address}");
+        args.extend(["-e", &address]);
+        for value in environment {
+            args.extend(["-e", value]);
+        }
+        args.push("app");
+        args.extend(command);
+        outbound_child(self.command(&args), token)
     }
 
     pub fn enable_submission(&mut self) {
@@ -258,6 +332,22 @@ impl Stack {
             archive.as_bytes(),
         );
     }
+}
+
+fn outbound_child(mut command: Command, token: &str) -> std::process::Child {
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(token.as_bytes())
+        .unwrap();
+    child
 }
 
 fn checked(output: Output) -> String {

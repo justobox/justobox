@@ -156,7 +156,7 @@ fn enqueue(
     bytes: &[u8],
 ) -> Result<(), Error> {
     scope(tx, tenant, account)?;
-    let usage = tx.query_one("SELECT count(*),COALESCE(sum(octet_length(raw_message)),0)::bigint FROM julim.outbound_queue WHERE tenant_id=$1 AND account_id=$2", &[&tenant,&account])?;
+    let usage = tx.query_one("SELECT count(*),COALESCE(sum(octet_length(raw_message)),0)::bigint FROM julim.outbound_queue WHERE tenant_id=$1 AND account_id=$2 AND completed_at IS NULL", &[&tenant,&account])?;
     if usage.get::<_, i64>(0) >= 100
         || usage.get::<_, i64>(1) + bytes.len() as i64 > 100 * 1024 * 1024
     {

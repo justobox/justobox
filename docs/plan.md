@@ -164,7 +164,11 @@ status and evidence links when an increment is complete.
 
 - [ ] **3. Internet mail — In progress.**
 
-  The [TLS submission increment](submission.md) adds authenticated submission and durable external queueing; outbound dispatch remains pending.
+  The [TLS submission increment](submission.md) adds authenticated submission and
+  durable external queueing. [Opt-in relay dispatch](outbound.md) adds
+  certificate-verified TLS and per-recipient retry state; its verification and
+  review closure are recorded separately. Direct MX delivery and controlled
+  Internet-provider acceptance remain pending.
 
   Implement authenticated submission, an outbound queue, per-recipient retries and failure handling, and abuse limits. Configure TLS certificate renewal, DNS, SPF, DKIM and DMARC on a controlled domain. Verify provider support for outbound SMTP and reverse DNS.
 

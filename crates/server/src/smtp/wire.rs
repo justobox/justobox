@@ -23,9 +23,9 @@ impl Transport {
     }
 }
 
-struct DeadlineSocket {
-    socket: TcpStream,
-    deadline: Instant,
+pub(super) struct DeadlineSocket {
+    pub(super) socket: TcpStream,
+    pub(super) deadline: Instant,
 }
 fn remaining(deadline: Instant) -> io::Result<Duration> {
     deadline

@@ -2,10 +2,11 @@
 
 This stage 3 increment accepts authenticated mail over implicit TLS and commits
 local deliveries and external queue entries atomically. It does **not** contact
-external providers yet. Queued mail remains pending indefinitely. Delivery workers,
-retries, failure handling, DNS authentication, queue recovery exports and automatic
-certificate renewal remain future work. Do not submit real mail or expose this
-development stack to the Internet yet.
+external providers itself. Queued mail remains pending unless an operator enables
+the separate [TLS relay worker](outbound.md), which tracks per-recipient outcomes
+and retries. Direct Internet delivery, DNS authentication management, queue
+recovery exports and automatic certificate renewal remain future work. Do not
+expose this development stack to the Internet yet.
 
 ## Run locally
 
@@ -40,15 +41,19 @@ Each external submission stores exact DATA bytes, envelope sender, deduplicated
 external recipients, owner scope and creation time. Active local recipients receive
 mailbox copies in that same transaction. Disabled local recipients fail the whole
 transaction. Unknown addresses, including unknown addresses under a hosted domain,
-are queued; domain ownership/routing must be defined before a worker consumes them.
+are queued; the relay worker rejects domains found in provisioned account
+addresses rather than externally routing unknown hosted recipients.
 A final 250 means durable storage, not successful Internet delivery. Retrying after
-a lost acknowledgement can create duplicates. Header From policy must also be
-defined before external dispatch.
+a lost acknowledgement can create duplicates. The relay worker's initial subset
+requires one bare From header
+matching the authenticated sender and rejects Bcc, Sender and Resent-* headers.
 
 Pending external mail is limited to 100 messages and 100 MiB per sender account;
 capacity checks serialize per account. A full queue, failed authorization, disabled
 recipient or storage failure returns a temporary failure without partial delivery.
-Runtime queue access is scoped SELECT/INSERT, with no update/delete privilege.
+Only unfinished messages count toward these limits. Runtime queue access is
+scoped SELECT/INSERT, with no direct update/delete privilege; narrowly granted
+functions record dispatch progress and clean up expired terminal evidence.
 The existing mailbox backup fixture does not export the queue.
 
 ## Verification

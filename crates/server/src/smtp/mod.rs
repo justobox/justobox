@@ -1,4 +1,5 @@
 mod command;
+pub mod relay;
 mod submission;
 mod wire;
 pub use submission::run as run_submission;

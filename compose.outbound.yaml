@@ -1,0 +1,32 @@
+# Explicit opt-in: never included by the ordinary development startup command.
+services:
+  outbound:
+    build: .
+    command: [outbound]
+    environment:
+      JULIM_DB_PASSWORD_FILE: /run/secrets/runtime
+      JULIM_OUTBOUND_TOKEN_FILE: /run/secrets/outbound-token
+      JULIM_OUTBOUND_SENDER: ${JULIM_OUTBOUND_SENDER:?select an authorized sender}
+      JULIM_RELAY_ADDRESS: ${JULIM_RELAY_ADDRESS:?supply relay host and implicit TLS port}
+      JULIM_RELAY_NAME: ${JULIM_RELAY_NAME:?supply relay certificate hostname}
+      JULIM_RELAY_CA_FILE: /run/secrets/relay-ca
+      JULIM_RELAY_USERNAME: ${JULIM_RELAY_USERNAME:?supply relay username}
+      JULIM_RELAY_PASSWORD_FILE: /run/secrets/relay-password
+    secrets: [runtime, outbound-token, relay-ca, relay-password]
+    networks: [database, http]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    pids_limit: 32
+
+secrets:
+  outbound-token:
+    file: ${JULIM_OUTBOUND_TOKEN_FILE:?supply the account submission token file}
+  relay-ca:
+    file: ${JULIM_RELAY_CA_FILE:?supply the relay CA bundle}
+  relay-password:
+    file: ${JULIM_RELAY_PASSWORD_FILE:?supply the relay password file}

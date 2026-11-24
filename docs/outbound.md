@@ -1,0 +1,176 @@
+# SMTP relay delivery
+
+This opt-in stage 3 increment dispatches submitted external mail through one
+operator-configured **implicit TLS** SMTP relay. The relay handles Internet
+routing, DNS authentication and downstream delivery. Direct MX delivery, DKIM
+management, certificate renewal and independent-provider acceptance remain future
+work. Ordinary startup does not start a delivery worker.
+
+## Configuration
+
+Provision an [account bearer/submission token](authentication.md) for the exact
+sender address. Store the 64 ASCII token bytes in a private file without a
+newline. The worker rereads it before every attempt; token expiry, revocation or
+account suspension pauses dispatch without removing queued mail. Replace the
+file with a newly provisioned token to resume. Tokens still share API and
+submission authority; dedicated application-password scopes remain future work.
+
+Configure a relay authorized to send for that address. The relay must support
+implicit TLS, normally port 465; STARTTLS and plaintext fallback are unsupported.
+The CA bundle must verify the relay certificate chain, and the certificate must
+match `JULIM_RELAY_NAME`. No verification bypass exists. Supply the actual CA
+bundle for your provider; never use the repository's public test keys.
+
+```bash
+export JULIM_OUTBOUND_SENDER=person@example.org
+export JULIM_OUTBOUND_TOKEN_FILE=/private/person-token
+export JULIM_RELAY_ADDRESS=smtp.provider.example:465
+export JULIM_RELAY_NAME=smtp.provider.example
+export JULIM_RELAY_CA_FILE=/private/relay-ca.pem
+export JULIM_RELAY_USERNAME=provider-login
+export JULIM_RELAY_PASSWORD_FILE=/private/relay-password
+docker compose -f compose.yaml -f compose.outbound.yaml up --build -d
+```
+
+Secret files must be readable by container UID 10001; keep their host permissions
+private. Relay usernames and passwords must be supplied together. Passwords are
+bounded to 1024 UTF-8 bytes without control characters or a trailing newline.
+AUTH PLAIN is sent only inside verified TLS when the relay advertises support.
+The Compose example requires authentication; invoking the binary directly may
+omit both relay credential variables for a relay with an operator-configured
+IP authorization policy. The database runtime credential remains separate from
+the account token and relay password. No new dependencies or roles are added.
+
+Each worker serves one account. For another account, run a separate configured
+worker. `outbound-once` attempts at most one due recipient and exits; `outbound`
+continues, polling every five seconds while idle or unavailable. Restart the
+worker to reload relay credentials and CA configuration. DNS resolution uses the
+host resolver before a locking transaction; its timeout is OS-controlled. A
+resolution error records a durable retry and cannot bypass local expiry. At
+most four resolved addresses are tried, with three-second TCP connection budgets
+and one absolute 30-second connection/TLS/SMTP budget.
+
+## Envelope and message policy
+
+Submission still commits local copies and the external queue atomically. Dispatch
+uses the stored envelope and exact MIME bytes, with SMTP dot transparency. This
+initial subset requires one bare `From: person@example.org` matching the sender;
+display names, folded headers, duplicate From headers, Sender, Resent-* and Bcc
+headers are unsupported. Header bytes are bounded to 16 KiB. Invalid messages
+fail locally with numeric 550 evidence rather than being rewritten or relayed.
+
+A recipient domain appearing in any provisioned account address is treated as
+hosted, even for suspended accounts. Queued recipients under those domains fail
+locally: a typo or disabled local destination must not become an outbound relay
+recipient. Aliases and explicit domain ownership/routing remain future work.
+Operators must not provision a shared provider domain as a locally hosted domain
+and expect this heuristic to route other addresses at that provider externally.
+
+## Durable outcomes and recovery
+
+New queue entries wait at least 30 seconds before their first external attempt.
+An operator can cancel pending recipients using the same sender token:
+
+```bash
+docker compose -f compose.yaml -f compose.outbound.yaml run --rm --no-deps outbound outbound-cancel 123
+```
+
+The command reports cancellation immediately and refuses unavailable, terminal
+or other-account queue IDs. Cancellation and dispatch serialize on the account:
+an already-started attempt may finish before cancellation. Known delivered or
+failed recipients retain their evidence. A lost acknowledgement can mean the
+relay already accepted mail despite a locally pending state; cancellation cannot
+recall it. Cancellation releases the pending quota. Browser composition, queue
+management and visible Undo controls remain subsequent increments; this command
+is an operator recovery interface.
+
+Recipient progress lives in `julim.outbound_deliveries`, scoped to the queue's
+tenant and account. Runtime SELECT obeys row policies; it has no direct update
+or delete grant. Narrow storage functions authorize queue access and mutate
+progress. Completion requires the exact token and private proof of a claim in
+the same database transaction; caller-supplied scope cannot authorize it. Claim
+proofs are hidden from runtime reads and cleared on completion/cancellation.
+Natural token expiry during an already-authorized attempt does not discard known
+relay acceptance; an expired token cannot authorize a new claim.
+Operators can inspect status, attempts, next attempt and last numeric
+SMTP code through their existing database administration channel. Relay response
+text, addresses, MIME and credentials are not logged.
+
+- Final SMTP 250 records `delivered`, meaning accepted by the relay, not read or
+  delivered by the recipient's provider. The worker closes without waiting for
+  QUIT, so a later disconnect cannot undo known acceptance.
+- Recipient, envelope or DATA 5xx records `failed`. Other unexpected replies,
+  4xx, TLS/network errors and lost final acknowledgements remain `pending`.
+  Relay setup/authentication failures retry rather than permanently failing mail.
+- Retries start after one minute and double up to six hours. Mail expires after
+  48 hours; the attempt limit is 32. Restarting a worker preserves this schedule.
+  No automatic bounce is generated; failures remain visible to the operator.
+- A database transaction covers authorization, one SMTP attempt and its outcome.
+  Competing workers and submissions serialize per account. Revocation and
+  suspension wait for an already-started bounded attempt, then prevent the next
+  one. A submission may return a temporary failure while this lock is held.
+  Transaction and idle-in-transaction timeouts bound abandoned database locks.
+- A crash, lost SMTP acknowledgement or database failure after remote acceptance
+  can leave the recipient pending, so a retry **can deliver a duplicate**. There
+  is no claim of exactly-once external delivery. Terminal recipients are skipped.
+- Completing all recipients releases the pending-message/byte quota. Terminal
+  queue bytes and evidence become eligible for cleanup after seven days when an
+  authorized worker runs. Indexed cleanup removes at most ten terminal entries
+  per poll. Pending mail is never purged by this cleanup.
+
+The mailbox backup fixture still excludes the queue. Restore procedures must
+keep outbound workers stopped until an operator has reconciled restored pending
+mail with possible external effects. Do not treat relay delivery as completion
+of Internet deployment.
+
+Protocol references: [SMTP](https://www.rfc-editor.org/rfc/rfc5321) and
+[implicit TLS submission](https://www.rfc-editor.org/rfc/rfc8314).
+
+## Verification
+
+The first isolated CLI case failed before `outbound-once` was registered.
+The initial fixture run was blocked by Python executable discovery, then by
+Windows sockets inheriting nonblocking mode; those were harness failures, not
+behavioral red results. Later regression runs reproduced early dispatch before
+the send delay, omitted PLAIN when listed after LOGIN, acceptance of bare header
+newlines, a retry-counter overflow, and HTTP readiness without migration 6.
+Those cases passed after the corresponding changes.
+
+The pre-review fixed-snapshot run passed all **18 initial outbound cases**:
+
+```bash
+cargo test --locked --test deployment outbound:: -- --ignored --test-threads=2
+```
+
+Coverage includes independent recipient outcomes, exact/dot-stuffed bytes,
+restart/backoff, lost acknowledgements, database connection loss after relay
+acceptance, competing workers, expiry/attempt limits, hosted routing, From/Bcc
+policy, account/token isolation and revocation, TLS hostname verification, AUTH,
+send delay/cancellation, migration repair, quota release and terminal cleanup.
+Five of six existing submission cases passed in the concurrent run; the outage
+case timed out reading its SMTP reply. Its subsequent isolated rerun passed.
+Ordinary Rust checks passed 17 HTTP, seven MIME, four submission and five fixture
+cases; database/Compose cases remain explicitly ignored in that ordinary command.
+All-target Clippy with warnings denied, formatting, Compose configuration,
+18 Python automation checks (one Unix-only check skipped on Windows), Ruff,
+the unchanged 145-crate license review and diff whitespace checks passed.
+
+Security/simplicity skills were unavailable. Direct self-review checked scoped
+authorization, SMTP framing and deadlines, credential/log handling, retry/crash
+semantics, retention, and reuse of existing Rust TLS/token/database infrastructure.
+Review reproduced unauthorized completion with forged scope, retries/expiry
+bypassed by DNS errors, and unbounded cleanup. The four focused post-fix cases
+passed, covering those findings plus preservation of known acceptance when a
+token expires during its authorized transaction. The invalid Linux Compose flag
+was reproduced with the installed CLI, then replaced by a conditional test
+override whose combined Compose host mapping was validated. The Linux deployment
+suite itself was not run on this Windows host. The final fixed-snapshot rerun
+passed all **22 outbound deployment cases**, with zero failures, after these
+review fixes. Ordinary Rust checks, all-target Clippy with warnings denied,
+formatting and whitespace validation also passed on the final implementation.
+Independent code and security re-reviews are closed with no unresolved actionable
+findings. Both checked the completion proof, expiry behavior and bounded cleanup;
+code review also checked DNS retry handling and the Linux Compose correction.
+No real relay/provider delivery or production readiness is claimed. The ordinary
+and affected suites above were run; the repository's entire ignored deployment
+suite, including unrelated browser UI scenarios, was not rerun for this increment.
