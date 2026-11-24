@@ -1,6 +1,6 @@
 # Repository instructions
 
-For every request, read and apply the repository's [$challenge-tdd-review skill](.agents/skills/challenge-tdd-review/SKILL.md). For implementation requests, run its separate code and security reviewer agents, return feedback to the primary implementer, and resolve findings before finishing. For questions and planning, apply its proportional assessment steps.
+For every request, read and apply the repository's [$challenge-tdd-review skill](.agents/skills/challenge-tdd-review/SKILL.md). For implementation requests, use exactly one reviewer agent for code and security review, reuse that same agent for every re-review, return feedback to the primary implementer, and resolve findings before finishing. Do not spawn additional review agents for specialties or iterations. For questions and planning, apply its proportional assessment steps.
 
 After final verification and reviews, show the task's final diff and ask for confirmation to commit to the named branch, unless the user has already explicitly authorized that commit. Keep unrelated changes out of the commit.
 

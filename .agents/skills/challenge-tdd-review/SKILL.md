@@ -1,11 +1,11 @@
 ---
 name: challenge-tdd-review
-description: Challenge proposed work against existing code and documentation, implement testable changes with TDD, and close independent code and security reviews. Use for implementation and change requests; for questions or planning, apply only the relevant challenge and evidence checks.
+description: Challenge proposed work against existing code and documentation, implement testable changes with TDD, and close code and security review with one persistent reviewer agent. Use for implementation and change requests; for questions or planning, apply only the relevant challenge and evidence checks.
 ---
 
 # Challenge, implement, and review
 
-The primary agent owns the task from initial assessment through fixes and final verification. Reviewers return feedback to that same implementer. Finish only when the requested outcome and applicable verification and review gates are satisfied.
+The primary agent owns the task from initial assessment through fixes and final verification. One reviewer agent returns feedback to that same implementer. Finish only when the requested outcome and applicable verification and review gates are satisfied.
 
 Setup worktree as `worktree-<root_folder_name>-YYYYMM-DD-<feature>/`.
 
@@ -25,28 +25,30 @@ Setup worktree as `worktree-<root_folder_name>-YYYYMM-DD-<feature>/`.
 - For each behavior, write the smallest failing test at the relevant public boundary. Run it before implementation and record the command and expected behavioral failure. A broken test harness or missing dependency is not the required red result; repair the harness or report the verification blocker honestly.
 - Implement enough to pass, rerun the affected tests, then simplify while green. Name tests by the user-visible condition and expected result; keep transport, setup, and cleanup in reusable fixtures. Do not add assertions that merely duplicate implementation details.
 - Follow repository complexity, lint, licensing, and isolation requirements. Use isolated Compose projects and disposable volumes when applicable; do not test against live user data. Run the required affected checks, including all-target Clippy with warnings denied for Rust when the repository requires it, and configured complexity checks for Python automation and tests.
-- After each passing round, apply available security and simplicity review skills. If unavailable, record that and review directly: trust boundaries, authorization and tenant isolation, secrets, resource limits, failure recovery, unnecessary abstractions, duplicated state, and removable services. This self-review supplements the independent reviews below.
+- After each passing round, apply available security and simplicity review skills. If unavailable, record that and review directly: trust boundaries, authorization and tenant isolation, secrets, resource limits, failure recovery, unnecessary abstractions, duplicated state, and removable services. This self-review supplements the independent review below and does not start additional agents.
 
-## Obtain two independent reviews
+## Use one persistent reviewer agent
 
-After implementation and relevant checks pass, start two distinct reviewer agents. This skill explicitly requests delegation for this phase. Use available agent tools under the environment's delegation rules; do not select another provider or model without authorization. The primary implementer retains ownership of edits.
+After implementation and relevant checks pass, start exactly one reviewer agent for the task. This skill explicitly requests delegation for this phase. That same agent owns code, security, and simplicity review and every subsequent re-review through completion. Keep its agent identifier and resume or send follow-up work to it; do not create separate reviewers by specialty or start new agents for review iterations. Use available agent tools under the environment's delegation rules; do not select another provider or model without authorization. Prefer a tool that supports follow-up with the same agent. The primary implementer retains ownership of edits and final verification.
 
-Give each reviewer the user's outcome, acceptance criteria, applicable instructions, changed file paths and diff (including new or untracked artifacts), relevant existing code/docs, and verification evidence. Ask them to inspect independently rather than endorse the implementer's conclusions. Use read-only reviewers and a stable change snapshot. They must return findings to the primary implementer and must not spawn further reviewers or edit shared files.
+Give the reviewer the user's outcome, acceptance criteria, applicable instructions, changed file paths and diff (including new or untracked artifacts), relevant existing code/docs, and verification evidence. Ask it to inspect independently rather than endorse the implementer's conclusions. Use a read-only reviewer and a stable change snapshot. It must return findings to the primary implementer and must not spawn agents or edit shared files.
 
-- **Code reviewer:** Check correctness, regressions, acceptance coverage, compatibility with code and docs, complexity, maintainability, and simplicity. Look for unused abstractions, duplicated state, and unnecessary services. For instruction-only changes, exercise realistic scenarios and check routing, scope, and completion behavior.
-- **Security reviewer:** Check changed trust boundaries, authorization and tenant isolation, untrusted input, credentials and logging, resource limits, dependency/license changes where applicable, and failure recovery. For skills and automation instructions, also check scope expansion, permission bypass, prompt injection, unsafe actions, and claims of verification without evidence.
+The same reviewer covers both areas:
 
-Require each review to report findings with severity, exact location, concrete failure or attack scenario, and recommended correction or regression coverage. Ask for an explicit no-findings result when appropriate, plus checks performed and remaining limitations.
+- **Code and simplicity:** Check correctness, regressions, acceptance coverage, compatibility with code and docs, complexity, maintainability, and simplicity. Look for unused abstractions, duplicated state, and unnecessary services. For instruction-only changes, exercise realistic scenarios and check routing, scope, and completion behavior.
+- **Security:** Check changed trust boundaries, authorization and tenant isolation, untrusted input, credentials and logging, resource limits, dependency/license changes where applicable, and failure recovery. For skills and automation instructions, also check scope expansion, permission bypass, prompt injection, unsafe actions, and claims of verification without evidence.
 
-If independent agent tools are unavailable or prohibited, disclose the missing reviews, perform clearly labeled self-reviews, and report the task as review-blocked; do not claim independent approval or full completion. Continue work that remains possible without the missing capability.
+Require findings with severity, exact location, concrete failure or attack scenario, and recommended correction or regression coverage. Ask for an explicit no-findings result when appropriate, plus checks performed and remaining limitations for both areas.
+
+If independent agent tools are unavailable or prohibited, or the original reviewer cannot be resumed for a required re-review, disclose the missing review, perform clearly labeled self-review, and report the task as review-blocked. Do not silently create a replacement reviewer, claim independent approval, or claim full completion. Continue work that remains possible without the missing capability.
 
 ## Close the feedback loop
 
 - Triage every finding against the task and evidence. Fix valid findings; explain rejected findings with evidence. Raise unresolved product decisions with the user instead of discarding them.
 - For a behavioral defect, first reproduce it with a failing regression test when applicable, then fix it and rerun affected checks. Use scenario/content validation for instruction-only corrections.
-- After fixes, request focused re-review from the relevant reviewer, following the environment's rules for fresh review tasks. Include the updated snapshot and related changes. If a fix affects the other reviewer's area, request both reviews again. Keep the two review roles independent.
+- After fixes, send the updated snapshot, related changes, verification evidence, and finding dispositions back to the same reviewer agent. It owns every review iteration and checks fixes plus their effects on code, security, and simplicity. Do not spawn a new agent for re-review. If environment rules prevent reuse, report the review blocker instead of creating more agents.
 - Stop iterating when the final changes have no unresolved actionable findings and applicable checks pass. If a genuine blocker, unavailable capability, or unresolved user decision prevents that, report the outstanding work and do not label the task complete. Do not expand scope or retry indefinitely to manufacture a green result.
-- Before finishing, confirm the original acceptance conditions, required verification, both independent reviews, and disposition of all findings against the final changes. Report the result, test evidence, review outcome, and material limitations concisely. Do not publish, deploy, merge, or send external messages unless the task authorizes those actions.
+- Before finishing, confirm the original acceptance conditions, required verification, the single reviewer's code and security review of the final snapshot, and disposition of all findings against the final changes. Report the result, test evidence, review outcome, and material limitations concisely. Do not publish, deploy, merge, or send external messages unless the task authorizes those actions.
 
 ## Present the final diff and confirm the commit
 
