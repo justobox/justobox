@@ -1,4 +1,8 @@
 use crate::fixture::{Accounts, Relay, RelayMode};
+#[path = "outbound/dkim.rs"]
+mod dkim;
+#[path = "../dkim_support/mod.rs"]
+mod dkim_support;
 
 fn queued() -> (Accounts, String) {
     let accounts = Accounts::given();

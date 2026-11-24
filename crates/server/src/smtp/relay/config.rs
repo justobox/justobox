@@ -11,6 +11,7 @@ pub(super) struct Config {
     pub name: rustls::pki_types::ServerName<'static>,
     pub tls: Arc<rustls::ClientConfig>,
     pub auth: Option<String>,
+    pub dkim: Option<super::dkim::Signer>,
 }
 
 pub(super) fn secret(path: &str, limit: usize) -> Result<String, Error> {
@@ -31,6 +32,7 @@ impl Config {
             return Err("invalid outbound sender".into());
         }
         Ok(Self {
+            dkim: super::dkim::configured(&sender)?,
             sender,
             address: std::env::var("JULIM_RELAY_ADDRESS")?,
             name: std::env::var("JULIM_RELAY_NAME")?.try_into()?,

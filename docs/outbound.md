@@ -3,8 +3,11 @@
 This opt-in stage 3 increment dispatches submitted external mail through one
 operator-configured **implicit TLS** SMTP relay. The relay handles Internet
 routing, DNS authentication and downstream delivery. Direct MX delivery, DKIM
-management, certificate renewal and independent-provider acceptance remain future
-work. Ordinary startup does not start a delivery worker.
+DNS verification, managed DKIM rotation, certificate renewal and independent-provider
+acceptance remain future work. Ordinary startup does not start a delivery worker.
+
+[Optional DKIM signing](dkim.md) adds sender-aligned signatures and DNS record
+output using an operator-supplied key; include `compose.dkim.yaml` to enable it.
 
 ## Configuration
 
@@ -53,7 +56,8 @@ and one absolute 30-second connection/TLS/SMTP budget.
 ## Envelope and message policy
 
 Submission still commits local copies and the external queue atomically. Dispatch
-uses the stored envelope and exact MIME bytes, with SMTP dot transparency. This
+uses the stored envelope and exact MIME bytes, with SMTP dot transparency. DKIM
+prepends a signature only to the relay copy, preserving stored bytes. The
 initial subset requires one bare `From: person@example.org` matching the sender;
 display names, folded headers, duplicate From headers, Sender, Resent-* and Bcc
 headers are unsupported. Header bytes are bounded to 16 KiB. Invalid messages

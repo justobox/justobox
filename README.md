@@ -8,7 +8,8 @@ downloads. The local [password browser inbox](docs/browser-inbox.md) adds persis
 sessions, live mail hints, and device/authentication history. Calendar and drive
 remain subsequent work. [TLS submission](docs/submission.md) queues authenticated
 outbound mail; an opt-in [SMTP relay worker](docs/outbound.md) dispatches it with
-per-recipient retries. Internet deployment acceptance remains incomplete.
+per-recipient retries and [optional DKIM signing](docs/dkim.md) with DNS record
+output and operator rotation guidance. Internet deployment acceptance remains incomplete.
 
 All product code is intended to be open source except the separate email
 antifraud service, which may use standard free or SaaS integrations. See

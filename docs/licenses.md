@@ -197,3 +197,10 @@ including added build and Windows target dependencies. No GPL-family crate terms
 are selected. Retain ISC copyright/grants and Apache license/attribution/NOTICE,
 mark modifications when applicable, and preserve all shipped notices. The build
 gate copies all nested notices into the image and now verifies ISC/Apache grants.
+
+The DKIM increment uses the already locked ring 0.17.14 directly for RSA-SHA256
+and SHA-256. Its source, selected Apache-2.0 AND ISC terms and retained notices
+are unchanged; no crate version or transitive dependency is added. Host OpenSSL
+is an operator tool for generating keys, not a new Julim runtime dependency or
+distributed artifact. The committed RSA fixtures were independently generated
+for tests and contain no production secrets.

@@ -52,6 +52,7 @@ fn run() -> Result<(), Error> {
         Some("outbound") => return smtp::relay::run(false),
         Some("outbound-once") => return smtp::relay::run(true),
         Some("outbound-cancel") => return smtp::relay::cancel(),
+        Some("dkim-record") => return smtp::relay::dkim::record(),
         Some("smtp-check") => return smtp::check(),
         Some("check") => {
             return if ready() {

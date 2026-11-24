@@ -230,6 +230,12 @@ impl Stack {
                 .join("crates/server/tests/submission_support/cert.pem")
                 .display()
         );
+        let signing_key = format!(
+            "{}:/run/dkim-key.pem:ro",
+            self.root
+                .join("crates/server/tests/submission_support/key.pem")
+                .display()
+        );
         let mut args = vec![
             "run",
             "--rm",
@@ -237,6 +243,8 @@ impl Stack {
             "--no-deps",
             "--volume",
             &certificate,
+            "--volume",
+            &signing_key,
             "-e",
             "JULIM_OUTBOUND_TOKEN_FILE=/dev/stdin",
             "-e",
