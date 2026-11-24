@@ -1,5 +1,6 @@
 //! Opt-in, account-authorized relay dispatch. No direct MX delivery.
 mod config;
+pub mod dkim;
 mod policy;
 mod transport;
 
@@ -69,13 +70,33 @@ fn dispatch(config: &Config) -> Result<bool, Error> {
         transport::Outcome::Failed(550)
     } else {
         match addresses {
-            Ok(addresses) => transport::deliver(config, &addresses, &recipient, &bytes),
+            Ok(addresses) => deliver(config, &addresses, &recipient, &bytes),
             Err(_) => transport::Outcome::Retry(None),
         }
     };
     record(&mut tx, config, &token, &row, outcome)?;
     tx.commit()?;
     Ok(true)
+}
+
+fn deliver(
+    config: &Config,
+    addresses: &[std::net::SocketAddr],
+    recipient: &str,
+    bytes: &[u8],
+) -> transport::Outcome {
+    let signed;
+    let bytes = if let Some(signer) = &config.dkim {
+        signed = match signer.sign(bytes) {
+            Ok(signed) => signed,
+            Err(dkim::SignError::Unsupported) => return transport::Outcome::Failed(550),
+            Err(dkim::SignError::Unavailable) => return transport::Outcome::Retry(None),
+        };
+        &signed
+    } else {
+        bytes
+    };
+    transport::deliver(config, addresses, recipient, bytes)
 }
 
 fn record(
