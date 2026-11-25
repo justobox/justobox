@@ -49,9 +49,65 @@ type inconsistently with that appendix; see
 [erratum 3017](https://www.rfc-editor.org/errata/eid3017).
 
 Verify publication with your authoritative DNS service and a separate recursive
-resolver before enabling signing. Julim does **not** query DNS or claim successful
-publication. Automated DNS verification and managed key generation/rotation remain
-follow-up increments in the guided DKIM milestone.
+resolver before enabling signing. The operator command below checks the published
+key through a selected resolver. Managed key generation/rotation remains a
+follow-up increment in the guided DKIM milestone.
+
+## Check the published DNS key
+
+With the same sender, selector and key settings as `dkim-record`, select a trusted
+recursive resolver by literal IP and port, then run:
+
+```bash
+export JULIM_DNS_SERVER=1.1.1.1:53
+cargo run --locked --bin julim-server -- dkim-check
+```
+
+Use your organization's trusted resolver when appropriate; Julim supplies no
+default and does not read OS search domains or silently switch resolvers. IPv6
+uses `[address]:53`. The resolver must accept **DNS over TCP** at the supplied
+port. Queries use the absolute `selector._domainkey.domain.` name, follow CNAME
+aliases, and concatenate the character strings within each TXT record. They do
+not concatenate separate records. No database or relay credentials are needed;
+only the public DNS name leaves the process. Private key bytes stay local.
+Only Internet-class TXT answers at the requested owner or terminal CNAME target
+are considered. Unrelated records cannot validate the key or create ambiguity;
+conflicting, cyclic or overlong alias chains fail closed.
+
+Exit status zero means exactly one TXT key record matches the configured key
+and permits RSA-SHA256 signing for email, without DKIM test mode. It prints the
+owner and resolver. Optional `v`, `k`, hash/service tags, ASCII space/tab folding
+within the public key, and unknown extension tags are supported. A present `v`
+must be first and equal `DKIM1`. Duplicate tags, revoked/empty keys, malformed
+tags/base64, unsupported algorithms and incompatible restrictions fail closed.
+For this setup check, the decoded public key must match `dkim-record` output
+exactly; this command is not a general inbound DKIM verifier.
+
+A failure exits nonzero, prints no success output, and provides recovery guidance:
+
+| Result | Operator action |
+| --- | --- |
+| No TXT record / NXDOMAIN | Publish `dkim-record` output and retry after DNS caches expire. |
+| Multiple TXT records | Retain exactly one key record for this selector; join TXT chunks within that record. |
+| Wrong key | Check the selector/key configuration and publish its current public record; allow caches to expire. |
+| Invalid, revoked, test-mode or restricted record | Publish the unmodified generated record; do not enable production signing with a revoked/test key. |
+| Lookup failure | Check TCP reachability, resolver health and DNS configuration, then retry. |
+| Response exceeds limits | Publish one bounded TXT record. |
+
+Lookups have a five-second overall deadline, two seconds per request, and one
+attempt per query. Each record is limited to 4096 bytes and at most 16 TXT records
+are collected before validation rejects anything other than one. DNS messages
+are parsed by the reviewed Hickory library; a TCP DNS frame is bounded by its
+16-bit length. Untrusted DNS values, secret paths and private bytes are never
+printed in failure diagnostics.
+
+This is a **single resolver observation**, without DNSSEC validation or encrypted
+DNS transport. It does not prove global propagation, authoritative consistency,
+SPF/DMARC configuration or provider acceptance. Repeat against an independent
+trusted resolver and check authoritative publication separately. The command
+does not change configuration, enable signing, rotate keys or pause the worker.
+Run it before enabling a new selector and again during rotation; the existing
+worker still loads its configured key only at startup.
 
 ## Enable signing
 
@@ -110,6 +166,67 @@ revocation. Removing both DKIM settings deliberately disables signing; do this
 only as an explicit operator decision.
 
 ## Verification
+
+### DNS publication checks
+
+The first five public CLI checks failed because `dkim-check` was unavailable,
+after correcting a test-fixture type error. A later self-review regression
+reproduced acceptance of repeated trailing semicolons before the parser was
+corrected to permit only one optional final delimiter.
+
+Sixteen Rust CLI cases use an independent loopback TCP DNS fixture, without public
+DNS, database credentials or production data. They cover split TXT strings,
+CNAME publication, optional tags and key whitespace, missing/duplicate records,
+wrong/revoked/restricted keys, malformed tags and DNS, response bounds, resolver
+failure/deadline, and sanitized operator-input diagnostics. Review regressions
+also cover malformed hash/service/flag lists, unrelated matching keys injected
+alongside a revoked queried key, unrelated TXT ambiguity, and non-Internet-class
+records. Existing signer and
+record-output tests retain their coverage. The dependency gate adds tests for
+Unicode-only grants, combined MIT/Apache obligations, legacy MIT alternatives
+and exact-release supplemental notices; see the
+[dependency review](dkim-dns-dependencies.md).
+
+Security and simplicity skills were unavailable. Direct self-review checked
+explicit resolver selection, public-only queries, bounded input/work/deadlines,
+key matching and restrictions, static failure diagnostics and reuse of the
+existing signer and Tokio runtime dependency. No application or queue state is
+changed. Final verification and independent review status are recorded below
+for this increment.
+
+Independent review identified malformed known restriction lists and insufficient
+DNS owner/class filtering. Public CLI regressions first reproduced acceptance of
+`h=sha256:` and success based on an unrelated owner's key, plus false ambiguity
+from an unrelated TXT record. Parsing now validates every known-list token while
+retaining valid extension tokens. DNS extraction retains and validates the CNAME
+chain and selects only Internet-class TXT answers at its terminal owner.
+The same reviewer rechecked both fixes and the added alias fixtures; final code,
+security and simplicity review closed with no unresolved actionable findings.
+
+Final verification passed:
+
+```bash
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+cargo fmt --check
+python3 -m unittest discover -s tests -v
+ruff check scripts tests
+ruff format --check scripts tests
+python3 scripts/review_dependencies.py
+docker build -t julim-dkim-verification-review .
+git diff --check
+```
+
+The final native suite passed all **57 active Rust checks**, including 16 DNS
+cases; 127 database/deployment checks remained explicitly ignored. Python passed
+21 cases with one Unix-permissions case skipped on Windows. Complexity and
+format checks passed. The Linux image build on the final production code passed
+all 54 then-active checks, all-target Clippy, release compilation and the
+205-crate notice gate. Three alias fixture cases were added afterward and passed
+in the final native run and independent review. The unrelated ignored Compose
+suite was not rerun; no live DNS or independent mail provider was exercised.
+
+### Original signing increment
 
 The DNS command initially failed as unknown. The first signer acceptance test
 then failed because signing was unavailable. Both isolated worker tests failed

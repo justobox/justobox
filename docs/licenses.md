@@ -11,7 +11,7 @@ dependency licenses. Select the project's license before external distribution.
 
 [Cargo.lock](../Cargo.lock) fixes crate versions and archive checksums for the
 complete resolved graph, including build, test, and non-Linux target dependencies.
-The generated `target/third-party/crates.csv` inventory records 145 crates, source/repository,
+The generated `target/third-party/crates.csv` inventory records 205 crates, source/repository,
 release revision where available, declared expression, selected terms, obligations,
 notice provenance, and the number of Rust files mentioning `unsafe`.
 
@@ -204,3 +204,11 @@ are unchanged; no crate version or transitive dependency is added. Host OpenSSL
 is an operator tool for generating keys, not a new Julim runtime dependency or
 distributed artifact. The committed RSA fixtures were independently generated
 for tests and contain no production secrets.
+
+The DNS publication check adds Hickory Resolver 0.26.4 with its Tokio feature,
+without system configuration or encrypted-DNS features, and directly uses the
+already locked Tokio 1.54.1. The exact 60 added crates, source revisions, selected
+non-GPL terms, supplemental license provenance and redistribution obligations
+are recorded in the [DNS dependency review](dkim-dns-dependencies.md). Existing
+locked versions remain unchanged. The tested notice gate now preserves omitted
+JNI workspace grants and requires Unicode-only and combined MIT/Apache notices.

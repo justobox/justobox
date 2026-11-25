@@ -19,8 +19,8 @@ In particular, stage 3 should provide:
 Validate these flows with a fresh self-host deployment and renewal/rotation
 failure recovery before calling Internet setup complete. These are planned
 capabilities; [optional DKIM signing](dkim.md) provides operator-supplied keys and
-DNS record output, while automated DNS verification, managed rotation and TLS
-certificate management remain future work.
+DNS record output and an operator DNS publication check, while managed rotation
+and TLS certificate management remain future work.
 An optional [TLS submission listener](submission.md) supports operator-supplied
 certificates; Internet delivery remains future work.
 
@@ -173,8 +173,10 @@ status and evidence links when an increment is complete.
   Internet-provider acceptance remain pending.
 
   [Optional DKIM signing](dkim.md) adds sender-aligned RSA-SHA256 relay signatures,
-  public DNS record output and operator rotation guidance. Guided DNS verification
-  and managed keys remain pending; this does not complete the DKIM setup milestone.
+  public DNS record output, operator DNS publication verification (`dkim-check`)
+  and rotation guidance. The bounded check detects missing, ambiguous, restricted
+  and mismatched keys through an explicitly selected resolver. Managed keys remain
+  pending; this does not complete the DKIM setup milestone.
 
   Implement authenticated submission, an outbound queue, per-recipient retries and failure handling, and abuse limits. Configure TLS certificate renewal, DNS, SPF, DKIM and DMARC on a controlled domain. Verify provider support for outbound SMTP and reverse DNS.
 

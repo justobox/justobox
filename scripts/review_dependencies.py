@@ -10,6 +10,9 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED = {
+    "Unicode-3.0",
+    "(MIT OR Apache-2.0) AND Apache-2.0",
+    "Unlicense/MIT",
     "ISC",
     "Apache-2.0 AND ISC",
     "Apache-2.0 OR ISC OR MIT",
@@ -31,15 +34,32 @@ WASITE_NOTICE = (
     "https://raw.githubusercontent.com/ardaku/wasite/"
     "0c72934ad329ab4670eb017581640c2d6eceb289/LICENSE_MIT.txt"
 )
+SUPPLEMENTAL_NOTICES = {
+    ("wasite", "0.1.0"): WASITE_NOTICE,
+    (
+        "jni",
+        "0.22.4",
+    ): "https://raw.githubusercontent.com/jni-rs/jni-rs/5ae9458a4ec44c5318f37ddc7569c1d4ae8a69e7/LICENSE-MIT",
+    (
+        "jni-macros",
+        "0.22.4",
+    ): "https://raw.githubusercontent.com/jni-rs/jni-rs/33045a124105c939d1e2cbdcb5a39e5d868ffa03/LICENSE-MIT",
+    (
+        "jni-sys-macros",
+        "0.4.1",
+    ): "https://raw.githubusercontent.com/jni-rs/jni-sys/64d77b7a5f119d7b55b4e2c169a4668067ff59e6/LICENSE-MIT",
+}
 
 
 def selected_terms(declared):
     if declared not in ALLOWED:
         raise ValueError(f"Unreviewed license expression: {declared}")
-    if declared in {"BSD-3-Clause", "ISC", "Apache-2.0 AND ISC"}:
+    if declared in {"BSD-3-Clause", "ISC", "Apache-2.0 AND ISC", "Unicode-3.0"}:
         return declared
     if "AND Unicode-3.0" in declared:
         return "MIT AND Unicode-3.0"
+    if declared == "(MIT OR Apache-2.0) AND Apache-2.0":
+        return "MIT AND Apache-2.0"
     return "MIT AND BSD-3-Clause" if "AND BSD-3-Clause" in declared else "MIT"
 
 
@@ -73,10 +93,10 @@ def preserve_notices(package, destination):
         target = destination / notice.relative_to(directory)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(notice, target)
-    if (package["name"], package["version"]) == ("wasite", "0.1.0"):
-        with urllib.request.urlopen(WASITE_NOTICE, timeout=30) as response:
+    if source := SUPPLEMENTAL_NOTICES.get((package["name"], package["version"])):
+        with urllib.request.urlopen(source, timeout=30) as response:
             (destination / "LICENSE_MIT.txt").write_bytes(response.read())
-        return WASITE_NOTICE
+        return source
     if not notices:
         raise ValueError(f"No license evidence for {package['name']}")
     return "crates.io archive (checksum in Cargo.lock)"

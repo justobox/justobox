@@ -1,6 +1,7 @@
 """Acceptance cases for the dependency license gate."""
 
 from pathlib import Path
+from io import BytesIO
 import json
 import sys
 import tempfile
@@ -36,6 +37,36 @@ class NoticeBuild:
 
 
 class LicenseReview(unittest.TestCase):
+    def test_when_cache_includes_apache_only_code_both_selected_grants_are_required(self):
+        self.assertEqual(selected_terms("(MIT OR Apache-2.0) AND Apache-2.0"), "MIT AND Apache-2.0")
+        with self.assertRaises(ValueError):
+            verify_notices("MIT AND Apache-2.0", "Permission is hereby granted, free of charge")
+
+    def test_when_legacy_alternative_allows_mit_its_independent_grant_is_selected(self):
+        self.assertEqual(selected_terms("Unlicense/MIT"), "MIT")
+
+    def test_when_android_archive_omits_its_license_the_exact_release_notice_is_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = NoticeBuild(Path(directory))
+            build.package.update(name="jni", version="0.22.4")
+            source = Path(build.package["manifest_path"]).parent
+            (source / "LICENSE").unlink()
+            (source / "README.md").write_text("Archive omits workspace license")
+            notice = b"Permission is hereby granted, free of charge; Copyright jni-rs"
+            with patch.object(
+                review_dependencies.urllib.request, "urlopen", return_value=BytesIO(notice)
+            ) as fetch:
+                build.generate()
+            self.assertIn("5ae9458a4ec44c5318f37ddc7569c1d4ae8a69e7", fetch.call_args.args[0])
+            path = Path(directory) / "target/third-party/crates/jni-0.22.4/LICENSE_MIT.txt"
+            self.assertEqual(path.read_bytes(), notice)
+
+    def test_when_unicode_is_the_only_license_its_grant_is_required(self):
+        self.assertEqual(selected_terms("Unicode-3.0"), "Unicode-3.0")
+        verify_notices("Unicode-3.0", "UNICODE LICENSE V3")
+        with self.assertRaises(ValueError):
+            verify_notices("Unicode-3.0", "manifest declaration only")
+
     def test_when_tls_requires_isc_and_apache_both_grants_are_required(self):
         self.assertEqual(selected_terms("Apache-2.0 AND ISC"), "Apache-2.0 AND ISC")
         self.assertEqual(selected_terms("ISC"), "ISC")

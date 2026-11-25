@@ -4,6 +4,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use ring::signature::RsaKeyPair;
 use std::io::Read;
 mod canonical;
+pub mod dns;
 mod public_key;
 
 #[derive(Debug)]
@@ -55,7 +56,7 @@ impl Signer {
             "v=DKIM1; k=rsa; p={}",
             STANDARD.encode(public_key::spki(self.key.public().as_ref()))
         );
-        let mut text = format!("{}._domainkey.{}. IN TXT (\n", self.selector, self.domain);
+        let mut text = format!("{}. IN TXT (\n", self.dns_name());
         for chunk in value.as_bytes().chunks(240) {
             text.push_str(&format!(
                 "  \"{}\"\n",
@@ -64,6 +65,10 @@ impl Signer {
         }
         text.push_str(")\n");
         text
+    }
+
+    fn dns_name(&self) -> String {
+        format!("{}._domainkey.{}", self.selector, self.domain)
     }
 
     pub fn sign(&self, bytes: &[u8]) -> Result<Vec<u8>, SignError> {
@@ -139,15 +144,17 @@ pub fn configured(sender: &str) -> Result<Option<Signer>, Error> {
 }
 
 pub fn record() -> Result<(), Error> {
+    print!("{}", operator_signer()?.dns_record());
+    Ok(())
+}
+
+fn operator_signer() -> Result<Signer, Error> {
     let result = std::env::var("JULIM_OUTBOUND_SENDER")
         .map_err(Into::into)
         .and_then(|sender| configured(&sender))
         .and_then(|signer| signer.ok_or_else(|| "DKIM configuration required".into()));
     match result {
-        Ok(signer) => {
-            print!("{}", signer.dns_record());
-            Ok(())
-        }
+        Ok(signer) => Ok(signer),
         Err(_) => {
             eprintln!("DKIM: set a valid JULIM_OUTBOUND_SENDER, JULIM_DKIM_SELECTOR and readable JULIM_DKIM_KEY_FILE (unencrypted RSA PKCS8 PEM, 2048-4096 bits, at most 16 KiB).");
             Err("invalid DKIM configuration".into())
