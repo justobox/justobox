@@ -20,9 +20,10 @@ Validate these flows with a fresh self-host deployment and renewal/rotation
 failure recovery before calling Internet setup complete. These are planned
 capabilities; [optional DKIM signing](dkim.md) provides operator-supplied keys and
 DNS record output and an operator DNS publication check, while managed rotation
-and TLS certificate management remain future work.
-An optional [TLS submission listener](submission.md) supports operator-supplied
-certificates; Internet delivery remains future work.
+remains future work.
+The [TLS submission listener](submission.md) supports manual certificate setup and
+[managed installation and reload](submission.md#managed-certificates). Scheduled
+issuance, operator status and staging renewal verification remain open.
 
 For paid offerings, price by GB of combined email and drive data, rather than
 by seat or user. Adding people should not itself increase the subscription

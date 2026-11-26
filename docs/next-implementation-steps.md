@@ -212,3 +212,12 @@ and private secret boundaries. No runtime code, dependencies, or deployment
 configuration changes here; TDD and implementation reviewer gates are not
 applicable to this planning-only edit. Security and simplicity skills were not
 available; direct assessment is reflected in the boundaries and failure cases above.
+
+## Managed certificate implementation progress
+
+The local Rust handshake regression reproduced the startup-only behavior.
+The managed listener and installer now have local coverage for renewal during
+an existing session, restart, mismatched keys, and rejected hostnames. The
+[submission contract](submission.md#managed-certificates) describes the
+operator configuration and recovery procedure. Keep the stage 3 renewal item
+open pending the ACME staging drill, operator status and expiry alerts.

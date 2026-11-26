@@ -2,12 +2,13 @@
 
 This opt-in stage 3 increment dispatches submitted external mail through one
 operator-configured **implicit TLS** SMTP relay. The relay handles Internet
-routing, DNS authentication and downstream delivery. Direct MX delivery, DKIM
-DNS verification, managed DKIM rotation, certificate renewal and independent-provider
-acceptance remain future work. Ordinary startup does not start a delivery worker.
+routing, DNS authentication and downstream delivery. Direct MX delivery, managed
+DKIM rotation, scheduled certificate issuance and independent-provider acceptance
+remain future work. Ordinary startup does not start a delivery worker.
 
 [Optional DKIM signing](dkim.md) adds sender-aligned signatures and DNS record
-output using an operator-supplied key; include `compose.dkim.yaml` to enable it.
+output using an operator-supplied key. Use the documented `dkim-check` command
+to verify DNS publication. Include `compose.dkim.yaml` to enable signing.
 
 ## Configuration
 

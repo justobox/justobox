@@ -42,3 +42,136 @@ fn submission_fails_closed_when_authentication_storage_is_unavailable() {
         .command("MAIL FROM:<one@example.test>")
         .starts_with("530"));
 }
+
+#[test]
+fn renewed_certificate_is_served_without_interrupting_existing_sessions() {
+    let directory = RenewalDirectory::new();
+    assert!(directory.install("cert.pem", "key.pem", "localhost"));
+    let service = Submission::start_with(Some(&directory.0));
+    let mut existing = service.connect();
+    assert!(!existing.uses_renewed_certificate());
+    assert!(directory.install("renewed-cert.pem", "renewed-key.pem", "localhost"));
+    await_renewal(&service);
+    assert!(existing.command("QUIT").starts_with("221"));
+    drop(service);
+    assert!(Submission::start_with(Some(&directory.0))
+        .connect()
+        .uses_renewed_certificate());
+}
+
+struct RenewalDirectory(std::path::PathBuf);
+
+impl Drop for RenewalDirectory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn rejected_renewals_preserve_the_active_certificate_across_restart() {
+    let directory = RenewalDirectory::new();
+    assert!(directory.install("cert.pem", "key.pem", "localhost"));
+    let service = Submission::start_with(Some(&directory.0));
+    assert!(!directory.install("renewed-cert.pem", "key.pem", "localhost"));
+    assert!(!directory.install("renewed-cert.pem", "renewed-key.pem", "wrong.example"));
+    assert!(!service.connect().uses_renewed_certificate());
+    drop(service);
+    assert!(!Submission::start_with(Some(&directory.0))
+        .connect()
+        .uses_renewed_certificate());
+}
+
+#[test]
+fn failed_publication_discards_the_unpublished_private_key() {
+    let directory = RenewalDirectory::new();
+    std::fs::create_dir(directory.0.join("active")).unwrap();
+    assert!(!directory.install("cert.pem", "key.pem", "localhost"));
+    let entries = std::fs::read_dir(&directory.0).unwrap().count();
+    assert_eq!(entries, 2, "failed publication left unpublished files");
+}
+
+#[test]
+fn damaged_generation_is_rejected_and_a_new_install_restores_renewal() {
+    let directory = RenewalDirectory::new();
+    assert!(directory.install("cert.pem", "key.pem", "localhost"));
+    let service = Submission::start_with(Some(&directory.0));
+    directory.publish_damaged_generation();
+    directory.wait_for_rejection();
+    assert!(!service.connect().uses_renewed_certificate());
+    assert!(directory.install("renewed-cert.pem", "renewed-key.pem", "localhost"));
+    await_renewal(&service);
+}
+
+impl RenewalDirectory {
+    fn publish_damaged_generation(&self) {
+        let name = "00000000000000000000000000000000";
+        let path = self.0.join(name);
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("cert.pem"), vec![0; 65_537]).unwrap();
+        std::fs::write(path.join("key.pem"), b"truncated key").unwrap();
+        let pending = self.0.join("damaged");
+        std::fs::write(&pending, name).unwrap();
+        std::fs::rename(pending, self.0.join("active")).unwrap();
+    }
+
+    fn wait_for_rejection(&self) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+        while !std::fs::read_to_string(self.0.join("listener.log"))
+            .unwrap()
+            .contains("certificate reload rejected")
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "listener did not reject the damaged generation"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+
+    fn new() -> Self {
+        let mut random = [0; 8];
+        getrandom::fill(&mut random).unwrap();
+        let directory =
+            std::env::temp_dir().join(format!("julim-renewal-{}", u64::from_ne_bytes(random)));
+        std::fs::create_dir(&directory).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let roots = [
+            &include_bytes!("submission_support/cert.pem")[..],
+            &include_bytes!("submission_support/renewed-cert.pem")[..],
+        ]
+        .concat();
+        std::fs::write(directory.join("roots.pem"), roots).unwrap();
+        Self(directory)
+    }
+
+    fn install(&self, cert: &str, key: &str, hostname: &str) -> bool {
+        let fixtures =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/submission_support");
+        std::process::Command::new(env!("CARGO_BIN_EXE_julim-server"))
+            .arg("certificate-install")
+            .env("JULIM_TLS_GENERATIONS", &self.0)
+            .env("JULIM_TLS_HOSTNAME", hostname)
+            .env("JULIM_TLS_TRUST_FILE", self.0.join("roots.pem"))
+            .env("JULIM_TLS_CERT_FILE", fixtures.join(cert))
+            .env("JULIM_TLS_KEY_FILE", fixtures.join(key))
+            .output()
+            .unwrap()
+            .status
+            .success()
+    }
+}
+
+fn await_renewal(service: &Submission) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+    while !service.connect().uses_renewed_certificate() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "new TLS sessions still serve the startup certificate"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}

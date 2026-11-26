@@ -1,26 +1,18 @@
 use super::{command, wire::Wire, Session};
 use crate::{database, mailbox::Error, workers};
 use base64::{engine::general_purpose::STANDARD, Engine};
-use std::{net::TcpListener, sync::Arc};
+use std::net::TcpListener;
 
 pub fn run() -> Result<(), Error> {
-    let certificates = std::fs::read(std::env::var("JULIM_TLS_CERT_FILE")?)?;
-    let key = std::fs::read(std::env::var("JULIM_TLS_KEY_FILE")?)?;
-    if certificates.len() > 65536 || key.len() > 65536 {
-        return Err("TLS configuration too large".into());
-    }
-    let chain = rustls_pemfile::certs(&mut &certificates[..]).collect::<Result<Vec<_>, _>>()?;
-    let key = rustls_pemfile::private_key(&mut &key[..])?.ok_or("TLS key missing")?;
-    let config = Arc::new(
-        rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(chain, key)?,
-    );
+    let certificates = super::certificates::Source::from_environment()?;
     let listener = TcpListener::bind(
         std::env::var("JULIM_SUBMISSION_BIND").unwrap_or_else(|_| "127.0.0.1:2465".into()),
     )?;
     workers::serve(listener, move |stream| {
-        if let Ok(wire) = Wire::tls(stream, Arc::clone(&config)) {
+        let Some(config) = certificates.snapshot() else {
+            return;
+        };
+        if let Ok(wire) = Wire::tls(stream, config) {
             let _ = Session {
                 wire,
                 greeted: false,

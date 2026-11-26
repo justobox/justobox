@@ -260,3 +260,5 @@ pub fn check() -> Result<(), Error> {
     database::connect("julim_runtime", "julim-smtp-check")?;
     Ok(())
 }
+
+pub mod certificates;

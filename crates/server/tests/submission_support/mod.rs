@@ -13,13 +13,27 @@ pub struct Client {
 }
 impl Submission {
     pub fn start() -> Self {
+        Self::start_with(None)
+    }
+    pub fn start_with(managed: Option<&std::path::Path>) -> Self {
         let _guard = STARTUP.lock().unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         drop(listener);
         let root =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/submission_support");
-        let child = Command::new(env!("CARGO_BIN_EXE_julim-server"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_julim-server"));
+        command.env_remove("JULIM_TLS_GENERATIONS");
+        if let Some(directory) = managed {
+            command.stderr(Stdio::from(
+                std::fs::File::create(directory.join("listener.log")).unwrap(),
+            ));
+            command
+                .env("JULIM_TLS_GENERATIONS", directory)
+                .env("JULIM_TLS_TRUST_FILE", directory.join("roots.pem"))
+                .env("JULIM_TLS_HOSTNAME", "localhost");
+        }
+        let child = command
             .arg("submission")
             .env("JULIM_SUBMISSION_BIND", format!("127.0.0.1:{port}"))
             .env("JULIM_TLS_CERT_FILE", root.join("cert.pem"))
@@ -107,6 +121,11 @@ impl Client {
             .unwrap();
         let mut roots = rustls::RootCertStore::empty();
         roots.add(cert).unwrap();
+        let renewed = rustls_pemfile::certs(&mut &include_bytes!("renewed-cert.pem")[..])
+            .next()
+            .unwrap()
+            .unwrap();
+        roots.add(renewed).unwrap();
         let config = rustls::ClientConfig::builder()
             .with_root_certificates(roots)
             .with_no_client_auth();
@@ -125,6 +144,13 @@ impl Client {
         };
         assert!(client.reply().starts_with("220"));
         client
+    }
+    pub fn uses_renewed_certificate(&self) -> bool {
+        let expected = rustls_pemfile::certs(&mut &include_bytes!("renewed-cert.pem")[..])
+            .next()
+            .unwrap()
+            .unwrap();
+        self.reader.get_ref().conn.peer_certificates().unwrap()[0] == expected
     }
     pub fn reply(&mut self) -> String {
         let mut response = String::new();

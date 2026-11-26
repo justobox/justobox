@@ -34,8 +34,8 @@ delegation are unsupported. The receiver's ASCII/7-bit MIME, size, line, recipie
 and session limits apply. At most three AUTH attempts are allowed per connection.
 Authentication is rechecked at MAIL and in the final storage transaction.
 Suspension/revocation committed before that transaction prevents acceptance;
-concurrent changes serialize with submission. Certificate files load at startup;
-replace the submission container after updating them.
+concurrent changes serialize with submission. Manual certificate files load at startup.
+Restart the submission process after updating them.
 
 Each external submission stores exact DATA bytes, envelope sender, deduplicated
 external recipients, owner scope and creation time. Active local recipients receive
@@ -55,6 +55,36 @@ Only unfinished messages count toward these limits. Runtime queue access is
 scoped SELECT/INSERT, with no direct update/delete privilege; narrowly granted
 functions record dispatch progress and clean up expired terminal evidence.
 The existing mailbox backup fixture does not export the queue.
+
+## Managed certificates
+
+For a directly supervised submission process, create a private generation
+directory owned by the service account. Set these variables for both the
+installer and listener:
+
+- `JULIM_TLS_GENERATIONS` is the private generation directory. On Unix, use mode
+  0700. On Windows, restrict the directory ACL to the service account and
+  administrators. Use parent directories writable only by trusted accounts.
+  Run the installer as the same account as submission.
+- `JULIM_TLS_HOSTNAME` is the hostname clients use.
+- `JULIM_TLS_TRUST_FILE` is a PEM bundle of trusted roots for the issuer. Keep it
+  under operator control. Changing it requires a listener restart.
+
+Set `JULIM_TLS_CERT_FILE` and `JULIM_TLS_KEY_FILE` to the issuer's complete
+certificate chain and unencrypted key for each invocation of
+`julim-server certificate-install`. Run the first installation before starting
+`julim-server submission`. Subsequent installations publish a new generation
+atomically. The listener checks for changes once per second. Existing sessions
+finish with their original configuration.
+
+A failed validation leaves the previous generation active. The listener logs a
+generic rejection if it cannot load the published generation, retains the last
+valid configuration in memory and refuses new handshakes when that certificate
+expires. If the active generation is damaged on disk, reinstall a known-good,
+still-valid pair before restarting. Keep protected backups of the chain and key
+and remove retired generation directories under the same access controls after
+confirming the replacement is active. The installer syncs directories on Unix.
+The checked-in Compose profile still uses manual certificate files.
 
 ## Verification
 
