@@ -120,8 +120,7 @@ public health routes. Status excludes keys, filesystem paths, hostnames and
 issuer credentials. On restart the listener replaces the previous observation.
 It does not consume the status file to select a certificate. After a reload
 failure, reinstall a valid pair and confirm `ready` with the replacement generation.
-ACME client selection, scheduled issuance and a disposable staging renewal drill
-remain future work; these local checks do not complete automatic renewal.
+See [scheduled ACME renewal](acme-renewal.md) for the Certbot hook and staging drill.
 
 ## Verification
 

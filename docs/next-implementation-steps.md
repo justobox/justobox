@@ -1,4 +1,4 @@
-﻿# Next three implementation increments: Internet mail operations
+# Next three implementation increments: Internet mail operations
 
 This is a proposed implementation design, based on the current checkout, not
 acceptance evidence or authorization to deploy. Continue stage 3 of the
@@ -247,3 +247,9 @@ The next implementation slice remains a pinned, license-reviewed ACME client
 and challenge method, renewal-hook staging fixture, scheduled issuance and
 failure recovery. External staging and DNS changes still require explicit
 deployment authorization.
+
+Certbot 5.10.0 with webroot HTTP-01 is selected for operator-managed issuance.
+The [renewal runbook](acme-renewal.md) documents the deploy hook, scheduler,
+failure recovery and disposable staging drill. The local Bash fixture checks
+hook wiring and failures. Scheduled issuance and recovery against a real
+staging CA remain pending deployment authorization and staging infrastructure.

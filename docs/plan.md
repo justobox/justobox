@@ -22,8 +22,7 @@ capabilities; [optional DKIM signing](dkim.md) provides operator-supplied keys a
 DNS record output and an operator DNS publication check, while managed rotation
 remains future work.
 The [TLS submission listener](submission.md) supports manual certificate setup and
-[managed installation and reload](submission.md#managed-certificates). Scheduled
-issuance and staging renewal verification remain open. The private operator
+[managed installation and reload](submission.md#managed-certificates). The [ACME runbook](acme-renewal.md) documents scheduled issuance; external staging verification remains open. The private operator
 status command reports loaded generations, reload failures and expiry warnings;
 an external monitoring schedule must route its nonzero exit to an operator.
 

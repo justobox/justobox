@@ -212,3 +212,12 @@ non-GPL terms, supplemental license provenance and redistribution obligations
 are recorded in the [DNS dependency review](dkim-dns-dependencies.md). Existing
 locked versions remain unchanged. The tested notice gate now preserves omitted
 JNI workspace grants and requires Unicode-only and combined MIT/Apache notices.
+
+## External ACME client
+
+The supported operator workflow selects [Certbot 5.10.0](https://github.com/certbot/certbot/releases/tag/v5.10.0)
+with the built-in webroot authenticator. The [tagged license](https://github.com/certbot/certbot/blob/v5.10.0/LICENSE.txt)
+specifies Apache-2.0 and records MIT-attributed nginx plugin code. Julim
+does not bundle or install Certbot, its Python dependencies, or a Certbot
+image. Any redistribution must review the exact distribution and retain
+applicable license, copyright and NOTICE text and mark modified files.
