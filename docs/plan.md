@@ -23,7 +23,9 @@ DNS record output and an operator DNS publication check, while managed rotation
 remains future work.
 The [TLS submission listener](submission.md) supports manual certificate setup and
 [managed installation and reload](submission.md#managed-certificates). Scheduled
-issuance, operator status and staging renewal verification remain open.
+issuance and staging renewal verification remain open. The private operator
+status command reports loaded generations, reload failures and expiry warnings;
+an external monitoring schedule must route its nonzero exit to an operator.
 
 For paid offerings, price by GB of combined email and drive data, rather than
 by seat or user. Adding people should not itself increase the subscription

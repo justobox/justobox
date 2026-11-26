@@ -86,6 +86,43 @@ and remove retired generation directories under the same access controls after
 confirming the replacement is active. The installer syncs directories on Unix.
 The checked-in Compose profile still uses manual certificate files.
 
+### Operator status and expiry alerts
+
+Run `julim-server certificate-status` as the service account with
+`JULIM_TLS_GENERATIONS` set. It reads a bounded, private `status.json` observation
+written atomically by the managed listener once per second. Run only one listener
+per generation directory. No status is published by the manual-file listener.
+The command needs no certificate/key input variables or database credentials.
+
+JSON output contains the loaded `generation`, leaf certificate `expires_at`,
+`last_successful_reload` (initial load or adoption of a different generation),
+`checked_at`, `tls_valid`, `reload_error` (null or `reload-rejected`), and `state`.
+Times are Unix seconds. The loaded generation can differ from the manifest after
+a rejected renewal. Leaf expiry is obtained from Rustls validation; `tls_valid`
+also checks the chain at the observation time. This is a local observation, not
+proof of network reachability or provider acceptance.
+
+Exit status is zero only for `ready`. Monitoring should alert on any nonzero exit:
+`expiring` means leaf expiry is within 30 days, `expired` means past leaf expiry,
+`invalid-certificate` means the loaded chain cannot currently validate, and
+`reload-rejected` means renewal failed while the previous configuration remains
+loaded. `stale` means the observation is over five seconds old or ahead of the
+local clock. Missing, malformed, oversized or inaccessible status also fails with
+a generic error and no JSON. A stopped listener can appear fresh for five seconds;
+combine this check with process supervision. Arrange a supervised timer or your
+monitoring system to run this command at least daily and route failures to an
+operator; Julim does not send alerts itself. Compare clocks when investigating
+stale observations. Status write failures are logged generically on transition;
+the old snapshot becomes stale if writes cannot recover.
+
+Keep the status file private, like the generation directory; do not serve it via
+public health routes. Status excludes keys, filesystem paths, hostnames and
+issuer credentials. On restart the listener replaces the previous observation.
+It does not consume the status file to select a certificate. After a reload
+failure, reinstall a valid pair and confirm `ready` with the replacement generation.
+ACME client selection, scheduled issuance and a disposable staging renewal drill
+remain future work; these local checks do not complete automatic renewal.
+
 ## Verification
 
 Rust local cases cover TLS authentication sequencing and storage outage. Isolated

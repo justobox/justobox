@@ -15,6 +15,7 @@ use std::{
 };
 
 const PEM_LIMIT: usize = 65_536;
+pub mod status;
 
 fn read(path: &Path, limit: usize, managed: bool) -> Result<Vec<u8>, Error> {
     let metadata = fs::symlink_metadata(path)?;
@@ -46,6 +47,19 @@ pub(super) struct Generation {
 }
 
 impl Generation {
+    fn expires_at(&self) -> Result<u64, Error> {
+        let future = UnixTime::since_unix_epoch(Duration::from_secs(u64::MAX));
+        match self.verify_time_and_chain(future) {
+            Err(error) => match error.downcast_ref::<rustls::Error>() {
+                Some(rustls::Error::InvalidCertificate(
+                    rustls::CertificateError::ExpiredContext { not_after, .. },
+                )) => Ok(not_after.as_secs()),
+                _ => Err("certificate expiry unavailable".into()),
+            },
+            Ok(()) => Err("certificate expiry unavailable".into()),
+        }
+    }
+
     fn load(cert: &[u8], key: &[u8]) -> Result<Self, Error> {
         let chain = rustls_pemfile::certs(&mut &cert[..]).collect::<Result<Vec<_>, _>>()?;
         let key = rustls_pemfile::private_key(&mut &key[..])?.ok_or("TLS key missing")?;
@@ -113,20 +127,25 @@ struct Store {
     anchors: Arc<RootCertStore>,
 }
 
+fn private_root(root: &Path) -> Result<PathBuf, Error> {
+    let canonical = fs::canonicalize(root)?;
+    let metadata = fs::symlink_metadata(root)?;
+    if !metadata.is_dir() {
+        return Err("invalid certificate store".into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o077 != 0 {
+            return Err("certificate store must be private".into());
+        }
+    }
+    Ok(canonical)
+}
+
 impl Store {
     fn open(root: PathBuf) -> Result<Self, Error> {
-        let canonical = fs::canonicalize(&root)?;
-        let metadata = fs::symlink_metadata(&root)?;
-        if !metadata.is_dir() {
-            return Err("invalid certificate store".into());
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            if metadata.permissions().mode() & 0o077 != 0 {
-                return Err("certificate store must be private".into());
-            }
-        }
+        let canonical = private_root(&root)?;
         let hostname = ServerName::try_from(env::var("JULIM_TLS_HOSTNAME")?)?;
         let path = env::var_os("JULIM_TLS_TRUST_FILE").ok_or("TLS trust path missing")?;
         let pem = read(Path::new(&path), 1024 * 1024, false)?;
@@ -189,12 +208,23 @@ impl Source {
         let store = Store::open(root.into())?;
         let mut active = store.active()?;
         let current = Arc::new(Mutex::new(store.generation(&active)?));
+        let mut status = status::Snapshot::new(&active, &current)?;
+        status.write(&store.root)?;
         let reload = Arc::clone(&current);
         std::thread::spawn(move || {
             let mut failed = false;
+            let mut status_failed = false;
             loop {
                 std::thread::sleep(Duration::from_secs(1));
                 let rejected = store.refresh(&mut active, &reload).is_err();
+                let unavailable = status
+                    .update(&active, &reload, rejected)
+                    .and_then(|()| status.write(&store.root))
+                    .is_err();
+                if unavailable && !status_failed {
+                    eprintln!("julim: certificate status unavailable");
+                }
+                status_failed = unavailable;
                 if rejected && !failed {
                     eprintln!("julim: certificate reload rejected");
                 }

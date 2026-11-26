@@ -175,3 +175,104 @@ fn await_renewal(service: &Submission) {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
 }
+
+#[test]
+fn operator_status_reports_the_running_generation_and_reload_recovery() {
+    let directory = RenewalDirectory::new();
+    assert!(directory.install("cert.pem", "key.pem", "localhost"));
+    assert!(
+        !directory.status().status.success(),
+        "stopped listener appeared healthy"
+    );
+    let service = Submission::start_with(Some(&directory.0));
+    let initial = directory.await_status("ready");
+    assert!(initial["expires_at"].as_u64().unwrap() > initial["checked_at"].as_u64().unwrap());
+    assert!(initial["last_successful_reload"].as_u64().is_some());
+    directory.publish_damaged_generation();
+    let rejected = directory.await_status("reload-rejected");
+    assert_eq!(initial["generation"], rejected["generation"]);
+    assert_eq!(
+        initial["last_successful_reload"],
+        rejected["last_successful_reload"]
+    );
+    assert!(directory.install("renewed-cert.pem", "renewed-key.pem", "localhost"));
+    await_renewal(&service);
+    let recovered = directory.await_status("ready");
+    assert_ne!(initial["generation"], recovered["generation"]);
+}
+
+impl RenewalDirectory {
+    fn status(&self) -> std::process::Output {
+        std::process::Command::new(env!("CARGO_BIN_EXE_julim-server"))
+            .arg("certificate-status")
+            .env("JULIM_TLS_GENERATIONS", &self.0)
+            .output()
+            .unwrap()
+    }
+
+    fn await_status(&self, expected: &str) -> serde_json::Value {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let output = self.status();
+            if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&output.stdout) {
+                if value["state"] == expected {
+                    assert_eq!(output.status.success(), expected == "ready");
+                    return value;
+                }
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "missing status: {expected}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+}
+
+#[test]
+fn operator_status_alerts_on_expiry_and_stale_listener_observations() {
+    let directory = RenewalDirectory::new();
+    let now = rustls::pki_types::UnixTime::now().as_secs();
+    for (expiry, checked, expected) in [
+        (now + 86400, now, "expiring"),
+        (now - 1, now, "expired"),
+        (now + 86400 * 90, now - 60, "stale"),
+        (now + 86400 * 90, now + 60, "stale"),
+    ] {
+        directory.write_status(expiry, checked, serde_json::Value::Null);
+        let output = directory.status();
+        assert!(!output.status.success());
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(value["state"], expected);
+        assert!(value.get("private_key").is_none());
+    }
+}
+
+#[test]
+fn invalid_or_oversized_operator_status_cannot_disclose_untrusted_details() {
+    let directory = RenewalDirectory::new();
+    directory.write_status(1, 1, serde_json::json!("SECRET /private/key/path"));
+    let output = directory.status();
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("SECRET"));
+    std::fs::write(directory.0.join("status.json"), vec![b'x'; 1025]).unwrap();
+    let output = directory.status();
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+}
+
+impl RenewalDirectory {
+    fn write_status(&self, expiry: u64, checked: u64, error: serde_json::Value) {
+        let value = serde_json::json!({
+            "generation": "00000000000000000000000000000000",
+            "expires_at": expiry,
+            "checked_at": checked,
+            "last_successful_reload": checked,
+            "reload_error": error,
+            "tls_valid": true,
+            "private_key": "SECRET"
+        });
+        std::fs::write(self.0.join("status.json"), value.to_string()).unwrap();
+    }
+}

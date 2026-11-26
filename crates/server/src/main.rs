@@ -50,6 +50,7 @@ fn run() -> Result<(), Error> {
         Some("smtp") => return smtp::run(),
         Some("submission") => return smtp::run_submission(),
         Some("certificate-install") => return smtp::certificates::install(),
+        Some("certificate-status") => return smtp::certificates::status::report(),
         Some("outbound") => return smtp::relay::run(false),
         Some("outbound-once") => return smtp::relay::run(true),
         Some("outbound-cancel") => return smtp::relay::cancel(),

@@ -220,4 +220,30 @@ The managed listener and installer now have local coverage for renewal during
 an existing session, restart, mismatched keys, and rejected hostnames. The
 [submission contract](submission.md#managed-certificates) describes the
 operator configuration and recovery procedure. Keep the stage 3 renewal item
-open pending the ACME staging drill, operator status and expiry alerts.
+open pending ACME client selection, scheduled issuance and the staging drill.
+
+The next local slice adds `certificate-status`, a private listener observation
+with loaded generation, leaf expiry, successful load time, freshness and bounded
+reload errors. Nonzero exit supports operator monitoring for impending expiry,
+invalid chains, rejected renewals or stale/missing observations. Alert routing
+must be configured externally; Julim does not send notifications. See the
+[operator status contract](submission.md#operator-status-and-expiry-alerts).
+
+TDD evidence: `cargo test --locked --test submission operator_status_reports --
+--nocapture` first failed with `missing status: ready` against the existing
+listener. After implementation, local CLI checks cover generation adoption,
+failed-renewal recovery, expiry warnings, stale observations and bounded,
+sanitized output. No dependencies, issuer tools or public deployment were added.
+Verification passed: all 64 ordinary Rust checks (including 11 submission checks),
+formatting, all-target Clippy with warnings denied and diff whitespace checks.
+One independent reviewer found no actionable code, security or simplicity issues
+and independently reran the three operator-status checks. Docker reported
+`Docker Desktop is unable to start`, blocking isolated Compose verification.
+The expiry fixtures are self-signed; intermediate-chain integration coverage
+remains a limitation. Security and simplicity skills were unavailable; direct
+self-review covered the private status boundary, bounded input/output, failure
+recovery and retained manual configuration.
+The next implementation slice remains a pinned, license-reviewed ACME client
+and challenge method, renewal-hook staging fixture, scheduled issuance and
+failure recovery. External staging and DNS changes still require explicit
+deployment authorization.
