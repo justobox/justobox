@@ -12,6 +12,8 @@ justobox_nginx_key_sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 justobox_binary_source: /tmp/fixture-binary
 justobox_binary_sha256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 justobox_binary_review: fixture-only
+justobox_web_source: /tmp/fixture-web
+justobox_web_review: fixture-only
 justobox_rustfs_url: https://example.test/releases/fixture/rustfs
 justobox_rustfs_sha256: cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 justobox_rustfs_review: fixture-only

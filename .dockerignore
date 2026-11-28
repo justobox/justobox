@@ -9,3 +9,7 @@
 !ansible/roles/postgres/files/bootstrap.sql
 !scripts
 !scripts/review_dependencies.py
+!scripts/export-web.mjs
+!tests/ui/package.json
+!tests/ui/package-lock.json
+!tests/ui/http.mjs

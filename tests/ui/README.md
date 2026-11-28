@@ -1,21 +1,32 @@
-# Browser acceptance with Playwright
+# Browser and HTTP acceptance with Node.js
 
-The user requested Playwright for headless UI acceptance. Rust owns the isolated
-Compose project, accounts, password fixture, and SMTP delivery; the UI runner
-checks actual browser interaction using those disposable resources. The Node
-runner is a scoped exception to Rust-only application tests for this requested
-UI tool. It never provisions a live deployment or receives real user credentials.
+The pinned Node toolchain here owns two acceptance surfaces, per the
+repository's testing policy in [AGENTS.md](../../AGENTS.md): headless browser
+interaction through Playwright, and wire-level HTTP acceptance through
+`http.mts`, migrated from the former Rust local HTTP suite. Rust owns the
+isolated Compose project, accounts, password fixture, and SMTP delivery, and
+keeps unit and functional tests; these runners check the requested acceptance
+behavior using disposable resources. They never provision a live deployment
+or receive real user credentials.
 
 First-party browser and runner sources are TypeScript, strictly type-checked and
 compiled with the pinned toolchain here:
 
-- `inbox.mts` is this runner's source; its compiled `inbox.mjs` is committed so
-  the Rust fixture can start it directly with Node.
+- `inbox.mts` is the Playwright runner's source; its compiled `inbox.mjs` is
+  committed so the Rust fixture can start it directly with Node.
+- `http.mts` is the HTTP acceptance runner's source; its compiled `http.mjs`
+  is committed the same way. Each case spawns the locally built
+  `justobox-server` with an unreachable database and a published web folder,
+  then speaks raw TCP: request framing, header budgets, credential handling,
+  origin denial, and the served pages and assets. Rejections that close the
+  connection with unread request bytes are tolerated as resets, matching the
+  TCP behavior of the server's bounded reader.
 - The browser inbox and setup scripts live in
-  [`crates/server/web`](../../crates/server/web) as `inbox.ts` and `setup.ts`;
-  their compiled `inbox.js` and `setup.js` are committed at the same paths the
-  Rust server embeds, keeping the Rust build free of Node. Regenerate them
-  after every source change with the build command below.
+  [`crates/server/web`](../../crates/server/web) as `inbox.ts` and `setup.ts`.
+  They are compiled into the published web folder by
+  [`scripts/export-web.mts`](../../scripts/export-web.mts) at build time; the
+  deployed image and release archive ship that folder, and the server serves
+  only from it.
 - Browser sources are compiled without Node typings, so accidental use of
   host APIs in browser code fails type checking.
 
@@ -28,6 +39,10 @@ npx playwright install chromium
 npm run typecheck   # strict tsc for runner and browser sources
 npm run build       # regenerate the committed compiled output
 cd ../..
+# Wire-level HTTP acceptance against the local debug binary.
+cargo build --locked --bin justobox-server
+node tests/ui/http.mjs
+# Browser acceptance through the Rust Compose fixture.
 cargo test --locked --test deployment browser::when_using_the_browser -- --ignored --test-threads=1
 ```
 

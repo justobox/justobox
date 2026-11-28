@@ -53,12 +53,24 @@ calendar and other product events remain future increments.
   [Sources, validation, and evidence](browser-inbox.md#typescript-sources-and-runtime-validation).
   Compiled script output stays committed so the Rust build remains Node-free;
   the static-export item below will replace that with a build-time export.
-- [ ] **Export static frontend assets at build time.** Use Node.js for build,
+- [x] **Export static frontend assets at build time.** Use Node.js for build,
   type checking, and UI tests. Export HTML, compiled browser JavaScript, and
   CSS before building the Rust server. Have Rust serve those assets and keep
   Node.js, npm, and build dependencies out of deployed packages and images.
   Verify that a clean build exports the assets and that the existing inbox
   UI tests pass against a deployed artifact running without Node.js.
+  `scripts/export-web.mjs` (compiled from `scripts/export-web.mts`) publishes
+  the folder with its `manifest.json`; the server loads that folder at startup
+  (`JUSTOBOX_WEB_DIR`, defaulting to a `web` directory beside the binary) and
+  refuses to start without it, naming the export command for recovery. The
+  Docker build exports the folder in its build stage and deploys it at
+  `/usr/share/justobox/web`; the release archive and the Ansible role place it
+  beside the binary. The committed compiled browser scripts that the
+  Node-free `include_str!` build needed are gone with the embedding itself;
+  the export compiles them fresh, so `check-web-typescript.sh` now guards only
+  the directly invoked runners. `scripts/test-export-web.sh` verifies the
+  published folder, and a startup deployment case verifies the missing-folder
+  failure message.
 
 **Confirmation modal dialogs are forbidden in the product UX.** Make actions
 reversible and provide immediate feedback with an accessible Undo control.

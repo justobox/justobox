@@ -7,34 +7,6 @@ use justobox_server::{
 use serde_json::{json, Value};
 use std::net::TcpStream;
 
-pub(crate) fn asset(path: &str) -> Option<Response> {
-    let (body, kind) = match path {
-        "/" => (
-            include_str!("../web/index.html"),
-            "text/html; charset=utf-8",
-        ),
-        "/setup" => (
-            include_str!("../web/setup.html"),
-            "text/html; charset=utf-8",
-        ),
-        "/assets/setup.js" => (
-            include_str!("../web/setup.js"),
-            "text/javascript; charset=utf-8",
-        ),
-        "/assets/inbox.js" => (
-            include_str!("../web/inbox.js"),
-            "text/javascript; charset=utf-8",
-        ),
-        "/assets/inbox.css" => (include_str!("../web/inbox.css"), "text/css; charset=utf-8"),
-        "/assets/alpine.js" => (
-            include_str!("../web/vendor/alpine.js"),
-            "text/javascript; charset=utf-8",
-        ),
-        _ => return None,
-    };
-    Some(Response::asset(body, kind))
-}
-
 pub(crate) fn same_origin(request: &Request, origin: &Origin) -> bool {
     request
         .fields

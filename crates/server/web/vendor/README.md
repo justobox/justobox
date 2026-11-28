@@ -15,5 +15,7 @@ No additional runtime JavaScript package is fetched or installed by the inbox.
 Vue sources: https://registry.npmjs.org/@vue/reactivity/-/reactivity-3.1.5.tgz
 and https://registry.npmjs.org/@vue/shared/-/shared-3.1.5.tgz.
 Selected terms: MIT, preserving Evan You's copyright and permission notices.
-The Docker image retains this directory under `/usr/share/justobox/third-party/web`.
+The published web folder retains this directory under `vendor/`, deployed at
+`/usr/share/justobox/web` in the Docker image and `web/` beside the binary in
+the release archive.
 Review source, dependencies, exact notices and checksums again on upgrade.
