@@ -120,7 +120,48 @@ function parseSendOutcome(value: unknown): SendOutcome | null {
     ? { local, queued } : null;
 }
 
+interface SentRecipient {
+  address: string;
+  kind: string;
+  status: string;
+  attempts: number;
+}
+
+interface SentItem {
+  id: string;
+  subject: string;
+  sentAt: string;
+  recipients: SentRecipient[];
+}
+
+function isSentRecipient(value: unknown): value is SentRecipient {
+  return isObject(value) && typeof value.address === 'string'
+    && typeof value.kind === 'string' && typeof value.status === 'string'
+    && typeof value.attempts === 'number';
+}
+
+function isSentItem(value: unknown): value is SentItem {
+  return isObject(value) && typeof value.id === 'string' && /^[1-9][0-9]*$/.test(value.id)
+    && typeof value.subject === 'string' && typeof value.sentAt === 'string'
+    && Array.isArray(value.recipients) && value.recipients.every(isSentRecipient);
+}
+
+function isCurrentSentResponse(value: unknown, account: Account | null): value is FieldMap {
+  return isObject(value) && account !== null
+    && value.tenantId === account.tenantId && value.accountId === account.accountId;
+}
+
 interface InboxState {
+  showSent: boolean;
+  loadingSent: boolean;
+  sentItems: SentItem[];
+  sentStatus: string;
+  sentBody: string | null;
+  sentSelection: number;
+  sentNext: string | null;
+  loadSent(before?: string): Promise<void>;
+  readSent(id: string): Promise<void>;
+  deliveryLabel(recipient: SentRecipient): string;
   account: Account | null;
   status: string;
   connection: string;
@@ -181,6 +222,8 @@ document.addEventListener('alpine:init', () => {
 /** The factory runs once per component instance; each call returns fresh state. */
 function inboxState(): InboxState & ThisType<InboxState> {
   return {
+    showSent: false, loadingSent: false, sentItems: [], sentStatus: '',
+    sentBody: null, sentSelection: 0, sentNext: null,
     account: null, status: '', connection: '', busy: false, pendingLogout: false, signingOut: false,
     composing: false, sending: false, sendKey: null, sendStatus: "", sendPayload: null,
     to: "", subject: "", message: "",
@@ -206,6 +249,8 @@ function inboxState(): InboxState & ThisType<InboxState> {
     clearAccount() {
       this.requests.abort(); this.requests = new AbortController();
       this.resetComposer();
+      this.showSent = false; this.loadingSent = false; this.sentItems = [];
+      this.sentStatus = ''; this.sentBody = null; this.sentSelection++; this.sentNext = null;
       this.epoch++; this.selection++; this.account = null; this.messages = [];
       this.refreshing = false; this.refreshAgain = false;
       this.text = ''; this.attachments = []; this.selected = null; this.position = 0;
@@ -231,6 +276,51 @@ function inboxState(): InboxState & ThisType<InboxState> {
         throw new Error(message);
       }
       return response.json();
+    },
+    async loadSent(before) {
+      if (this.loadingSent) return;
+      const epoch = this.epoch;
+      this.showSent = true; this.loadingSent = true; this.sentStatus = 'Loading Sent...';
+      this.sentBody = null; this.sentSelection++;
+      try {
+        const page = await this.api(before ? '/sent/before/' + before : '/sent', undefined, epoch);
+        if (epoch !== this.epoch) return;
+        if (!isCurrentSentResponse(page, this.account) || !Array.isArray(page.sends) || !page.sends.every(isSentItem)) {
+          throw new Error('Invalid Sent response');
+        }
+        this.sentItems = page.sends;
+        this.sentNext = page.sends.length === 25 ? page.sends.at(-1)?.id ?? null : null;
+        this.sentStatus = page.sends.length ? '' : 'No sent messages on this page.';
+      } catch {
+        if (epoch === this.epoch) this.sentStatus = 'Unable to load Sent. Please retry.';
+      } finally {
+        if (epoch === this.epoch) this.loadingSent = false;
+      }
+    },
+    async readSent(id) {
+      const epoch = this.epoch, selection = ++this.sentSelection;
+      this.sentBody = null; this.sentStatus = 'Loading message...';
+      try {
+        const body = await this.api('/sent/message/' + id, undefined, epoch);
+        if (epoch !== this.epoch || selection !== this.sentSelection) return;
+        if (!isCurrentSentResponse(body, this.account) || typeof body.text !== 'string') {
+          throw new Error('Invalid Sent message');
+        }
+        this.sentBody = body.text; this.sentStatus = '';
+      } catch {
+        if (epoch === this.epoch && selection === this.sentSelection) {
+          this.sentStatus = 'Unable to load this sent message. Refresh Sent and try again.';
+        }
+      }
+    },
+    deliveryLabel(recipient) {
+      switch (recipient.status) {
+        case 'delivered': return recipient.kind === 'local' ? 'Delivered locally' : 'Accepted by relay';
+        case 'pending': return recipient.attempts > 0 ? 'Retrying' : 'Queued';
+        case 'failed': return 'Failed or expired';
+        case 'cancelled': return 'Cancelled';
+        default: return 'Status unavailable';
+      }
     },
     resetComposer() {
       this.composing = false; this.sending = false; this.sendKey = null; this.sendPayload = null;

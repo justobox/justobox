@@ -1,0 +1,156 @@
+//! Sent history: durable sender copies and per-recipient outcomes. Retention is
+//! separate from the outbound queue, so these rows survive its terminal cleanup.
+use crate::{database, mailbox::Error};
+use postgres::{Row, Transaction};
+use serde::Serialize;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SentList {
+    pub sends: Vec<SentItem>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SentItem {
+    pub id: String,
+    pub sent_at: String,
+    pub subject: String,
+    pub recipients: Vec<SentRecipient>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SentRecipient {
+    pub address: String,
+    pub kind: String,
+    pub status: String,
+    pub last_code: Option<i32>,
+    pub attempts: i32,
+}
+
+#[derive(Serialize)]
+pub struct SentBody {
+    text: String,
+}
+
+/// Read the plain-text body from the MIME copy generated at acceptance.
+pub fn read(tenant: i64, account: i64, id: i64) -> Result<Option<SentBody>, Error> {
+    let mut db = database::connect("justobox_runtime", "justobox-sent")?;
+    let mut tx = db.transaction()?;
+    scope(&mut tx, tenant, account)?;
+    let row = tx.query_opt(
+        "SELECT raw_message FROM justobox.sent_messages
+         WHERE tenant_id=$1 AND account_id=$2 AND id=$3 AND created_at >= now()-interval '30 days'",
+        &[&tenant, &account, &id],
+    )?;
+    tx.commit()?;
+    row.map(|row| {
+        let raw: Vec<u8> = row.get(0);
+        let message = mail_parser::MessageParser::default()
+            .parse(&raw)
+            .ok_or("invalid Sent copy")?;
+        Ok(SentBody {
+            text: message.body_text(0).unwrap_or_default().into_owned(),
+        })
+    })
+    .transpose()
+}
+
+/// Account-scoped recent sends, newest first, bounded to one page.
+pub fn list(tenant: i64, account: i64, before: Option<i64>) -> Result<SentList, Error> {
+    let mut db = database::connect("justobox_runtime", "justobox-sent")?;
+    let mut tx = db
+        .build_transaction()
+        .isolation_level(postgres::IsolationLevel::RepeatableRead)
+        .read_only(true)
+        .start()?;
+    scope(&mut tx, tenant, account)?;
+    let rows = tx.query(
+        "SELECT id, to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), subject \
+         FROM justobox.sent_messages WHERE tenant_id=$1 AND account_id=$2 AND created_at >= now()-interval '30 days' AND ($3::bigint IS NULL OR id<$3) \
+         ORDER BY id DESC LIMIT 25",
+        &[&tenant, &account, &before],
+    )?;
+    let ids: Vec<i64> = rows.iter().map(|row| row.get(0)).collect();
+    let outcomes = tx.query(
+        "SELECT send_id, recipient, kind, status, last_code, attempts FROM justobox.sent_recipients \
+         WHERE send_id=ANY($1) ORDER BY recipient",
+        &[&ids],
+    )?;
+    tx.commit()?;
+    Ok(SentList {
+        sends: rows.iter().map(|row| item(row, &outcomes)).collect(),
+    })
+}
+
+fn item(row: &Row, outcomes: &[Row]) -> SentItem {
+    let id: i64 = row.get(0);
+    SentItem {
+        id: id.to_string(),
+        sent_at: row.get(1),
+        subject: row.get(2),
+        recipients: outcomes
+            .iter()
+            .filter(|outcome| outcome.get::<_, i64>(0) == id)
+            .map(recipient)
+            .collect(),
+    }
+}
+
+fn recipient(row: &Row) -> SentRecipient {
+    SentRecipient {
+        address: row.get(1),
+        kind: row.get(2),
+        status: row.get(3),
+        last_code: row.get(4),
+        attempts: row.get(5),
+    }
+}
+
+/// Reflect one relay outcome on the linked Send, if the send has a Sent record.
+pub(crate) fn sync_delivery(
+    tx: &mut Transaction<'_>,
+    queue_id: i64,
+    recipient: &str,
+    status: &str,
+    code: Option<i32>,
+    attempts: i32,
+) -> Result<(), Error> {
+    tx.execute(
+        "UPDATE justobox.sent_recipients r SET status=$3, last_code=$4, attempts=$5, updated_at=now() \
+         FROM justobox.sent_messages m WHERE r.send_id=m.id AND m.queue_id=$1 AND r.recipient=$2",
+        &[&queue_id, &recipient, &status, &code, &attempts],
+    )?;
+    Ok(())
+}
+
+/// Mark still-pending recipients cancelled when the operator cancels a queue entry.
+pub(crate) fn sync_cancellation(tx: &mut Transaction<'_>, queue_id: i64) -> Result<(), Error> {
+    tx.execute(
+        "UPDATE justobox.sent_recipients r SET status='cancelled', updated_at=now() \
+         FROM justobox.sent_messages m WHERE r.send_id=m.id AND m.queue_id=$1 AND r.status='pending'",
+        &[&queue_id],
+    )?;
+    Ok(())
+}
+
+/// Opportunistic, bounded Sent purge under the caller's account scope. Sent is
+/// retained 30 days, independent of the queue's seven-day terminal cleanup.
+pub(crate) fn purge_expired(tx: &mut Transaction<'_>) -> Result<(), Error> {
+    tx.execute(
+        "DELETE FROM justobox.sent_messages WHERE id IN ( \
+         SELECT id FROM justobox.sent_messages WHERE created_at < now()-interval '30 days' \
+         ORDER BY created_at, id LIMIT 10)",
+        &[],
+    )?;
+    Ok(())
+}
+
+fn scope(tx: &mut Transaction<'_>, tenant: i64, account: i64) -> Result<(), Error> {
+    tx.query_one(
+        "SELECT set_config('justobox.tenant_id',$1,true), set_config('justobox.account_id',$2,true)",
+        &[&tenant.to_string(), &account.to_string()],
+    )?;
+    Ok(())
+}

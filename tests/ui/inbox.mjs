@@ -271,6 +271,45 @@ async function composesAndRetriesAfterLostReply() {
         await page.unroute('**/compose');
     }
 }
+async function readsTheSentCopy() {
+    await page.getByRole('button', { name: 'Sent', exact: true }).click();
+    const sent = page.getByRole('region', { name: 'Sent messages' });
+    await sent.getByText('two@example.test', { exact: true }).waitFor();
+    await sent.getByText('Delivered locally', { exact: true }).waitFor();
+    await sent.getByRole('button', { name: 'Sent from the inbox' }).click();
+    await sent.getByText('Hello from the composer', { exact: true }).waitFor();
+}
+async function ignoresSentDataForAnotherAccount() {
+    const sent = page.getByRole('region', { name: 'Sent messages' });
+    const detail = '**/sent/message/*';
+    const list = '**/sent';
+    const current = await (await context.request.get(config.url + '/account')).json();
+    const foreign = { tenantId: current.tenantId === '1' ? '2' : '1', accountId: current.accountId };
+    await page.route(detail, route => route.fulfill({ json: { ...foreign, text: 'Other account body' } }));
+    try {
+        const [response] = await Promise.all([
+            page.waitForResponse(candidate => candidate.url().includes('/sent/message/')),
+            sent.getByRole('button', { name: 'Sent from the inbox' }).click()
+        ]);
+        assert.equal((await response.json()).tenantId, foreign.tenantId);
+        await sent.getByRole('status').filter({ hasText: /Unable to load this sent message/ }).waitFor();
+        assert.equal(await sent.getByText('Other account body', { exact: true }).count(), 0);
+    }
+    finally {
+        await page.unroute(detail);
+    }
+    await page.route(list, route => route.fulfill({ json: { ...foreign, sends: [{
+                    id: '1', subject: 'Other account subject', sentAt: '2026-11-28T00:00:00Z', recipients: []
+                }] } }));
+    try {
+        await sent.getByRole('button', { name: 'Refresh Sent' }).click();
+        await sent.getByText('Unable to load Sent. Please retry.', { exact: true }).waitFor();
+        assert.equal(await sent.getByText('Other account subject', { exact: true }).count(), 0);
+    }
+    finally {
+        await page.unroute(list);
+    }
+}
 async function holdNextInboxResponse() {
     let release;
     const ready = new Promise(resolve => { release = resolve; });
@@ -302,7 +341,8 @@ try {
         ['password rejection', rejectsBadPassword], ['read and download', readsAndDownloads],
         ['malformed server data', rejectsMalformedServerData], ['serialized sign-out', preventsDuplicateSignOut],
         ['reconnect', reconnectsAndReceivesMail], ['device revocation', revokesOtherDevices],
-        ['account switch', clearsPrivateStateWhenAnotherTabChangesAccount], ['late response', discardsLateMailAfterSignOut], ['compose retry', composesAndRetriesAfterLostReply]
+        ['account switch', clearsPrivateStateWhenAnotherTabChangesAccount], ['late response', discardsLateMailAfterSignOut], ['compose retry', composesAndRetriesAfterLostReply],
+        ['sent copy', readsTheSentCopy], ['foreign sent response', ignoresSentDataForAnotherAccount]
     ];
     for (const [name, run] of scenarios) {
         console.error(`UI: ${name}`);

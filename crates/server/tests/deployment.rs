@@ -29,3 +29,6 @@ mod startup;
 
 #[path = "deployment_cases/compose.rs"]
 mod compose;
+
+#[path = "deployment_cases/sent.rs"]
+mod sent;

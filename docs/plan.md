@@ -265,7 +265,7 @@ and replay after a lost HTTP response. See [browser submission](outbound.md#brow
 
 ### 2. Delivery visibility and operations
 
-- [ ] **Show Sent and per-recipient outcomes.** Introduce a stable account-scoped
+- [x] **Show Sent and per-recipient outcomes.** Introduce a stable account-scoped
   send ID in [the submission repository](../crates/server/src/mail_submission/repository.rs).
   Persist the sender's copy or its immutable content reference at acceptance
   with the idempotency result. Link it to queue evidence independently of the
