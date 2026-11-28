@@ -1,0 +1,20 @@
+name: Ubuntu binary build
+
+on:
+  push:
+    branches:
+      - init
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: bash scripts/check-linux.sh
+      - run: cargo build --locked --release --bin justobox-server

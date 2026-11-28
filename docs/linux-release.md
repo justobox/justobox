@@ -17,6 +17,8 @@ x86-64 to build the same package locally under `target/linux-release/`.
 Use the package only after the script exits successfully. A failed local build can leave an earlier package in that directory.
 The workflow uses GitHub's built-in `GITHUB_TOKEN` to publish.
 
+Each push to `init` runs the checks before building the Ubuntu binary from the latest commit in that push.
+
 ## SSH credentials for a future dev deployment
 
 The release workflow publishes to GitHub. For an SSH deployment to
