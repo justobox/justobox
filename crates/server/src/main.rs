@@ -20,6 +20,7 @@ fn migrate() -> Result<(), Error> {
     transaction.batch_execute(include_str!("../../../migrations/004_browser_sessions.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/005_submission.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/006_outbound.sql"))?;
+    transaction.batch_execute(include_str!("../../../migrations/007_relay_scheduling.sql"))?;
     transaction.commit()?;
     Ok(())
 }
@@ -29,12 +30,12 @@ fn ready() -> bool {
         return false;
     };
     let Ok(row) = db.query_one(
-        "SELECT version, current_user::text FROM julim.schema_version WHERE version = 6 AND (SELECT count(*) FROM julim.schema_version WHERE version BETWEEN 3 AND 6)=4",
+        "SELECT version, current_user::text FROM julim.schema_version WHERE version = 7 AND (SELECT count(*) FROM julim.schema_version WHERE version BETWEEN 3 AND 7)=5",
         &[],
     ) else {
         return false;
     };
-    row.get::<_, i32>(0) == 6 && row.get::<_, String>(1) == "julim_runtime"
+    row.get::<_, i32>(0) == 7 && row.get::<_, String>(1) == "julim_runtime"
 }
 
 fn run() -> Result<(), Error> {
