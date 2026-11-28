@@ -2,11 +2,15 @@
 mod config;
 pub mod dkim;
 mod policy;
+mod queue;
 mod transport;
 
 use crate::{database, mailbox::Error};
 use config::Config;
 use std::time::Duration;
+
+const MAX_AGE_SECONDS: f64 = 48.0 * 60.0 * 60.0;
+const MAX_ATTEMPTS: i32 = 32;
 
 pub fn cancel() -> Result<(), Error> {
     let id: i64 = std::env::args()
@@ -16,15 +20,10 @@ pub fn cancel() -> Result<(), Error> {
     let sender = std::env::var("JULIM_OUTBOUND_SENDER")?;
     let token = config::secret(&std::env::var("JULIM_OUTBOUND_TOKEN_FILE")?, 64)?;
     let mut db = database::connect("julim_runtime", "julim-outbound-cancel")?;
-    let cancelled: bool = db
-        .query_one(
-            "SELECT julim.outbound_cancel($1,$2,$3)",
-            &[&token, &sender, &id],
-        )?
-        .get(0);
-    if !cancelled {
-        return Err("queue entry unavailable for cancellation".into());
-    }
+    let mut tx = db.transaction()?;
+    queue::authorize(&mut tx, &token, &sender)?;
+    queue::cancel(&mut tx, &sender, id)?;
+    tx.commit()?;
     println!("Pending recipients cancelled; external deliveries cannot be recalled.");
     Ok(())
 }
@@ -53,18 +52,19 @@ fn dispatch(config: &Config) -> Result<bool, Error> {
     let mut db = database::connect("julim_runtime", "julim-outbound")?;
     let mut tx = db.transaction()?;
     tx.batch_execute("SET LOCAL synchronous_commit=on; SET LOCAL transaction_timeout='45s'; SET LOCAL idle_in_transaction_session_timeout='40s'")?;
-    let Some(row) = tx.query_opt(
-        "SELECT * FROM julim.outbound_next($1,$2)",
-        &[&token, &config.sender],
-    )?
-    else {
+    queue::authorize(&mut tx, &token, &config.sender)?;
+    queue::maintain(&mut tx)?;
+    let Some(row) = queue::claim(&mut tx, &config.sender)? else {
         tx.commit()?;
         return Ok(false);
     };
     let recipient: String = row.get(1);
     let bytes: Vec<u8> = row.get(2);
-    let outcome = if row.get::<_, bool>(3)
-        || row.get::<_, bool>(4)
+    let attempts: i32 = row.get("attempts");
+    let age: f64 = row.get("age_seconds");
+    let outcome = if age > MAX_AGE_SECONDS
+        || attempts >= MAX_ATTEMPTS
+        || row.get::<_, bool>("hosted")
         || !policy::allowed(&config.sender, &recipient, &bytes)
     {
         transport::Outcome::Failed(550)
@@ -74,7 +74,10 @@ fn dispatch(config: &Config) -> Result<bool, Error> {
             Err(_) => transport::Outcome::Retry(None),
         }
     };
-    record(&mut tx, config, &token, &row, outcome)?;
+    let (status, code) = outcome.stored();
+    let status = retry_status(status, attempts, age);
+    let delay = (MAX_AGE_SECONDS - age).clamp(0.0, retry_after(attempts).as_secs_f64());
+    queue::record(&mut tx, &row, status, code, delay)?;
     tx.commit()?;
     Ok(true)
 }
@@ -99,30 +102,34 @@ fn deliver(
     transport::deliver(config, addresses, recipient, bytes)
 }
 
-fn record(
-    tx: &mut postgres::Transaction<'_>,
-    config: &Config,
-    token: &str,
-    row: &postgres::Row,
-    outcome: transport::Outcome,
-) -> Result<(), Error> {
-    let (status, code) = outcome.stored();
-    let recipient: &str = row.get(1);
-    let recorded: bool = tx
-        .query_one(
-            "SELECT julim.outbound_finish($1,$2,$3,$4,$5,$6)",
-            &[
-                &token,
-                &config.sender,
-                &row.get::<_, i64>(0),
-                &recipient,
-                &status,
-                &code,
-            ],
-        )?
-        .get(0);
-    if !recorded {
-        return Err("outbound claim unavailable".into());
+fn retry_after(attempts: i32) -> Duration {
+    Duration::from_secs((60 * (1_u64 << attempts.min(9))).min(21600))
+}
+
+fn retry_status(status: &str, attempts: i32, age: f64) -> &str {
+    if status == "pending" && (attempts >= MAX_ATTEMPTS - 1 || age >= MAX_AGE_SECONDS) {
+        "failed"
+    } else {
+        status
     }
-    Ok(())
+}
+
+#[cfg(test)]
+mod scheduling_tests {
+    use super::*;
+
+    #[test]
+    fn retries_double_until_the_six_hour_cap() {
+        assert_eq!(retry_after(0), Duration::from_secs(60));
+        assert_eq!(retry_after(1), Duration::from_secs(120));
+        assert_eq!(retry_after(31), Duration::from_secs(21600));
+    }
+
+    #[test]
+    fn a_retry_at_the_attempt_or_age_limit_is_terminal() {
+        assert_eq!(retry_status("pending", 30, 60.0), "pending");
+        assert_eq!(retry_status("pending", 31, 60.0), "failed");
+        assert_eq!(retry_status("pending", 0, MAX_AGE_SECONDS), "failed");
+        assert_eq!(retry_status("delivered", 31, f64::INFINITY), "delivered");
+    }
 }

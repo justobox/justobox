@@ -20,6 +20,10 @@ For each follow TDD: generate whole minimal covering all test gaps test cases. F
 
 After each passing round, run the available security and simplicity review skills. If either skill is unavailable, record that and perform the corresponding review directly. The security pass checks changed trust boundaries, tenant authorization, credentials, resource limits, and failure recovery. The simplicity pass looks for unused abstractions, duplicated state, and services the demonstrated behavior can do without. Turn findings into failing regression tests where applicable and rerun the affected suite after fixes.
 
+## PostgreSQL table layout
+
+When designing a new table, account for PostgreSQL's row alignment and padding. Consider grouping fixed-width columns by decreasing alignment requirement and placing variable-width columns afterward. Compare candidate orders with `pg_column_size` on representative rows when the savings matter, including common NULL patterns and variable-width values. Preserve the types, constraints, and nullability required by the data model. Use measured savings and migration cost to decide whether to rewrite an existing table. [PostgreSQL table row layout](https://www.postgresql.org/docs/18/storage-page-layout.html)
+
 ## Licensing
 
 Approved scope exception (2026-11-22): independently distributed build tools and OS packages may use GPL-family terms. Julim's own code and Rust crate dependencies must remain free of GPL-family terms. Record those OS/tool components and their obligations as described in docs/licenses.md; this exception does not waive redistribution requirements.

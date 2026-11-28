@@ -14,27 +14,114 @@ fn queued() -> (Accounts, String) {
 mod review {
     use super::*;
 
+    // psql's extended-query protocol binds these as values. Escape its
+    // meta-command argument syntax before writing the batch to stdin.
+    fn bind_text(statement: &str, values: &[&str]) -> String {
+        let mut batch = format!("{statement}\n\\bind");
+        for value in values {
+            assert!(!value.contains('\0'), "PostgreSQL text cannot contain NUL");
+            let argument = value
+                .replace('\\', "\\\\")
+                .replace('\'', "\\'")
+                .replace('\n', "\\n")
+                .replace('\r', "\\r");
+            batch.push_str(&format!(" '{argument}'"));
+        }
+        batch.push_str("\n\\g\n");
+        batch
+    }
+
+    #[test]
+    fn relay_test_values_keep_quotes_and_newlines_inside_psql_arguments() {
+        assert_eq!(
+            bind_text("SELECT $1", &["O'Neil\\mail\nnext"]),
+            "SELECT $1\n\\bind 'O\\'Neil\\\\mail\\nnext'\n\\g\n"
+        );
+    }
+
     #[test]
     #[ignore = "owns an isolated Compose project"]
-    fn forged_scope_cannot_complete_an_uninitialized_queue_with_a_nonexistent_recipient() {
+    fn relay_workflow_runs_without_database_functions() {
+        let (accounts, _) = queued();
+        assert_eq!(
+            accounts.stack.sql("SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='julim' AND p.proname IN ('outbound_maintain','outbound_next','outbound_finish','outbound_cancel')").trim(),
+            "0"
+        );
+    }
+
+    #[test]
+    #[ignore = "owns an isolated Compose project"]
+    fn queue_writes_require_current_transaction_authorization_for_the_account() {
         let (accounts, token) = queued();
         let foreign = accounts.token(2, 1);
-        let wrong = "f".repeat(64);
-        for (credential, sender) in [
-            (&foreign, "other@example.test"),
-            (&token, "one@example.test"),
-            (&wrong, "one@example.test"),
+        let quoted = "O'Neil\\mail\nnext";
+        assert_eq!(
+            accounts
+                .stack
+                .sql(&bind_text("SELECT $1::text", &[quoted]))
+                .trim_end(),
+            quoted
+        );
+        for (credential, sender, expected) in [
+            (foreign.as_str(), "other@example.test", "t"),
+            (token.as_str(), "one@example.test", "t"),
+            (quoted, "one@example.test", "f"),
         ] {
-            let result=accounts.stack.sql(&format!("SET ROLE julim_runtime; SET julim.tenant_id='1'; SET julim.account_id='1'; SELECT julim.outbound_finish('{credential}','{sender}',1,'missing@provider.test','delivered',250)"));
-            assert_eq!(result.lines().last().unwrap(), "f");
+            assert_eq!(
+                probe_write_scope(&accounts, credential, sender),
+                [expected, "0"]
+            );
         }
         accounts.change_token(&token, "revoked=true");
-        assert_eq!(accounts.stack.sql(&format!("SELECT julim.outbound_finish('{token}','one@example.test',1,'remote@provider.test','delivered',250)")).trim(),"f");
-        assert_eq!(accounts.stack.sql("SELECT to_regprocedure('julim.outbound_finish(bigint,text,text,integer)') IS NULL,has_column_privilege('julim_runtime','julim.outbound_deliveries','claim_token','SELECT')").trim(),"t|f");
+        assert_eq!(
+            probe_write_scope(&accounts, &token, "one@example.test"),
+            ["f", "0"]
+        );
         assert_eq!(
             accounts
                 .stack
                 .sql("SELECT completed_at IS NULL FROM julim.outbound_queue")
+                .trim(),
+            "t"
+        );
+    }
+
+    fn probe_write_scope(accounts: &Accounts, credential: &str, sender: &str) -> Vec<String> {
+        // A different tenant's grant cannot authorize writes to this account.
+        // An own-account grant expires at transaction end.
+        let after_authorizing = if sender == "one@example.test" {
+            "COMMIT; BEGIN;\n"
+        } else {
+            ""
+        };
+        accounts.stack.sql(&[
+            "BEGIN; SET ROLE julim_runtime;\n".into(),
+            bind_text("SELECT julim.outbound_authorize($1,$2)", &[credential, sender]),
+            after_authorizing.into(),
+            "SET julim.tenant_id='1'; SET julim.account_id='1';
+            WITH changed AS (UPDATE julim.outbound_queue SET completed_at=now() WHERE id=1 RETURNING id)
+            SELECT count(*) FROM changed; ROLLBACK;\n".into(),
+        ].concat()).lines().filter(|v| matches!(*v, "t" | "f" | "0")).map(str::to_owned).collect()
+    }
+    #[test]
+    #[ignore = "owns an isolated Compose project"]
+    fn cancellation_preserves_delivered_recipients_and_cancels_each_pending_address_once() {
+        let (accounts, token) = queued();
+        accounts.stack.sql("UPDATE julim.outbound_queue SET recipients=ARRAY['a@provider.test','b@provider.test','b@provider.test']");
+        let relay = Relay::given(RelayMode::Accept);
+        accounts.stack.outbound_once(&token, &relay.address);
+        assert_eq!(relay.delivered.lock().unwrap().len(), 1);
+        assert!(accounts.stack.cancel_outbound(&token, "1"));
+        assert_eq!(
+            accounts
+                .stack
+                .sql("SELECT recipient,status FROM julim.outbound_deliveries ORDER BY recipient"),
+            "a@provider.test|delivered\nb@provider.test|cancelled\n"
+        );
+        assert_eq!(
+            accounts
+                .stack
+                .sql("SELECT completed_at IS NOT NULL FROM julim.outbound_queue")
                 .trim(),
             "t"
         );
@@ -56,7 +143,7 @@ mod review {
                 .trim(),
             "pending|1|t"
         );
-        accounts.stack.sql("UPDATE julim.outbound_queue SET created_at=now()-interval '49 hours'; UPDATE julim.outbound_deliveries SET next_attempt_at=now()");
+        accounts.stack.sql("UPDATE julim.outbound_queue SET created_at='-infinity'; UPDATE julim.outbound_deliveries SET next_attempt_at=now()");
         assert!(accounts.stack.outbound_result(
             &token,
             "nonexistent.invalid:465",
@@ -101,28 +188,50 @@ mod review {
     #[ignore = "owns an isolated Compose project"]
     fn token_expiry_during_an_authorized_attempt_does_not_discard_known_relay_acceptance() {
         let (accounts, token) = queued();
-        let other_token = accounts.token(1, 1);
-        let results=accounts.stack.sql(&format!("BEGIN; SET ROLE julim_runtime; SELECT queue_id FROM julim.outbound_next('{token}','one@example.test'); SELECT julim.outbound_finish('{other_token}','one@example.test',1,'remote@provider.test','delivered',250); RESET ROLE; UPDATE julim.access_tokens SET expires_at=now()-interval '1 second' WHERE token_hash=sha256(convert_to('{token}','UTF8')); SET ROLE julim_runtime; SELECT julim.outbound_finish('{token}','one@example.test',1,'remote@provider.test','delivered',250); COMMIT"));
+        let results = accounts.stack.sql(&finish_after_expiry(&token));
         assert_eq!(
             results
                 .lines()
-                .filter(|line| matches!(*line, "t" | "f"))
+                .filter(|line| matches!(*line, "t" | "42501"))
                 .collect::<Vec<_>>(),
-            vec!["f", "t"]
+            ["t", "42501", "42501"]
         );
         assert_eq!(
             accounts
                 .stack
-                .sql("SELECT status,claim_token IS NULL FROM julim.outbound_deliveries")
+                .sql("SELECT status FROM julim.outbound_deliveries")
                 .trim(),
-            "delivered|t"
+            "delivered"
         );
         assert!(!accounts
             .stack
             .outbound_result(&token, "host.docker.internal:1", &[]));
     }
-}
 
+    fn finish_after_expiry(token: &str) -> String {
+        [
+            "BEGIN; SET ROLE julim_runtime;\n".into(),
+            bind_text("SELECT julim.outbound_authorize($1,'one@example.test')", &[token]),
+            "INSERT INTO julim.outbound_deliveries(queue_id,tenant_id,account_id,recipient) VALUES (1,1,1,'remote@provider.test');
+            SAVEPOINT invalid_retry;
+            \\set ON_ERROR_STOP off
+            UPDATE julim.outbound_deliveries SET next_attempt_at='infinity' WHERE queue_id=1;
+            \\echo :SQLSTATE
+            ROLLBACK TO invalid_retry;
+            UPDATE julim.outbound_deliveries SET next_attempt_at=now() WHERE queue_id=1;
+            \\echo :SQLSTATE
+            ROLLBACK TO invalid_retry;
+            \\set ON_ERROR_STOP on
+            RESET ROLE;\n".into(),
+            bind_text("UPDATE julim.access_tokens SET expires_at=now()-interval '1 second' WHERE token_hash=sha256(convert_to($1,'UTF8'))", &[token]),
+            "SET ROLE julim_runtime;
+            UPDATE julim.outbound_deliveries SET status='delivered',attempts=1,last_code=250 WHERE queue_id=1;
+            UPDATE julim.outbound_queue SET completed_at=now() WHERE id=1;
+            COMMIT;\n".into(),
+        ]
+        .concat()
+    }
+}
 mod safety {
     use super::*;
 
@@ -228,7 +337,7 @@ mod boundaries {
         let (accounts, _) = queued();
         accounts
             .stack
-            .sql("DELETE FROM julim.schema_version WHERE version=6");
+            .sql("DELETE FROM julim.schema_version WHERE version=7");
         assert_eq!(accounts.content("/ready", None).status, 503);
         accounts
             .stack
@@ -500,7 +609,24 @@ fn dispatch_cannot_read_or_change_other_accounts_and_tenants() {
         "1|1"
     );
     assert_eq!(accounts.stack.sql("SET ROLE julim_runtime; SET julim.tenant_id='2'; SET julim.account_id='1'; SELECT count(*) FROM julim.outbound_deliveries").lines().last().unwrap(),"0");
-    assert_eq!(accounts.stack.sql("SELECT has_table_privilege('julim_runtime','julim.outbound_deliveries','UPDATE'),has_table_privilege('julim_runtime','julim.outbound_queue','DELETE')").trim(),"f|f");
+    accounts.stack.sql(
+        "UPDATE julim.outbound_queue SET completed_at=now()-interval '8 days' WHERE tenant_id=2",
+    );
+    let writes = accounts.stack.sql("SET ROLE julim_runtime;
+        SET julim.tenant_id='1'; SET julim.account_id='1';
+        WITH changed AS (UPDATE julim.outbound_deliveries SET status='failed' RETURNING queue_id)
+        SELECT count(*) FROM changed;
+        SET julim.tenant_id='2'; SET julim.account_id='1';
+        WITH removed AS (DELETE FROM julim.outbound_queue RETURNING id)
+        SELECT count(*) FROM removed;
+        SELECT has_table_privilege('julim_runtime','julim.outbound_write_grants','SELECT,INSERT,UPDATE,DELETE')");
+    assert_eq!(
+        writes
+            .lines()
+            .filter(|v| matches!(*v, "0" | "f"))
+            .collect::<Vec<_>>(),
+        ["0", "0", "f"]
+    );
 }
 
 #[test]

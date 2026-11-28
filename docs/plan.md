@@ -367,6 +367,26 @@ leaves the deployment, credential handling, request limits, and behavior during
 provider outages. Core tenant authorization and mail abuse limits remain required
 regardless of the selected provider.
 
+## Configuration and deployment simplification
+
+- [ ] **Centralize environment configuration.** Inventory all application and
+  deployment environment settings and document them in one place, including
+  defaults, required values, secret-file inputs, and command-specific settings.
+  Read, parse, and validate application environment inputs through one Rust
+  configuration module; pass typed settings to consumers instead of reading or
+  validating environment variables throughout the codebase. Preserve validation
+  of changing external data, such as renewed certificates, at its trust boundary.
+  **Complete when:** Every application command uses the shared configuration
+  boundary, with coverage for defaults, invalid values, and missing required
+  settings, and configuration errors do not expose secrets.
+- [ ] **Simplify Docker Compose.** Consolidate the six current Compose files into
+  one file, with two files as the maximum if an isolated test override is needed.
+  Preserve optional service selection, secret handling, resource limits, and
+  disposable test projects and volumes. Update deployment documentation and Rust
+  deployment fixtures together.
+  **Complete when:** Supported deployment and test scenarios work with at most
+  two Compose files and no longer require feature-specific override chains.
+
 ## Proposed event log, content storage, and recovery
 
 Record every committed product state change in a durable application event log:
@@ -410,11 +430,24 @@ application content. Extracted parts, sanitized HTML, and search indexes are
 rebuildable derivatives and must also be removed when their source is purged.
 Drive file versions similarly point to immutable content bytes.
 
-A separate blob store is deferred until measurements justify it. If introduced,
-make an immutable blob durable before committing its database reference, collect
-unreferenced uploads after a safe grace period, and protect blobs pinned by an
-active backup. Do not introduce cross-tenant deduplication initially: independent
-ownership makes authorization and deletion easier to reason about.
+- [ ] **Plan RustFS storage for large email content and attachments, then future
+  drive files and media.** Evaluate RustFS as the proposed object store and compare
+  alternatives, including retaining PostgreSQL, before selecting a backend.
+  Measure size thresholds, memory use, throughput, operating cost, deployment
+  complexity, and backup/restore behavior. Verify exact-version licenses and
+  redistribution obligations against [the licensing policy](licenses.md).
+  Keep current PostgreSQL storage until the design and migration are validated.
+  **Complete when:** A documented comparison selects a backend and defines size
+  limits, tenant-authorized access, migration and rollback, deletion, and a tested
+  recovery plan covering both database references and stored objects.
+
+For an external object store, make an immutable blob durable before committing
+its database reference and acknowledge mail only after both are durable. This
+replaces the single-database content transaction described above for external
+blobs; it does not imply a transaction spanning PostgreSQL and the object store.
+Collect unreferenced uploads after a safe grace period and protect blobs pinned
+by an active backup. Do not introduce cross-tenant deduplication initially:
+independent ownership makes authorization and deletion easier to reason about.
 
 ### Consistent backups
 
