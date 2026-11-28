@@ -92,7 +92,7 @@ The startup helper restricts directory access to the current user (Unix mode
 ```bash
 docker compose down                  # retain database volume
 python3 scripts/start.py             # reuse credentials and persisted data
-docker compose logs app smtp migrate db
+docker compose logs nginx app smtp migrate db
 ```
 
 Compose creates a project-scoped persistent volume and a private database
@@ -114,6 +114,34 @@ Database connections use SCRAM authentication over the private Docker network,
 without transport encryption. Do not expose PostgreSQL or these HTTP endpoints
 to an untrusted network. The foundation is for local development; internet
 deployment, TLS, production backups, and upgrades follow the plan.
+
+## Build a Linux distribution
+
+From the repository root on Ubuntu 24.04 x86-64, with the Rust toolchain,
+Node.js 18+, npm, and Python 3 installed, run:
+
+```bash
+npm ci --prefix tests/ui --ignore-scripts --omit=optional
+bash scripts/release-linux.sh
+```
+
+The script runs the locked Cargo release build and exports the browser resources
+with the pinned TypeScript compiler. It writes a tarball and SHA-256 checksum
+under `target/linux-release/`. Verify the checksum before extracting the archive.
+Ship the release binary, complete `web/` directory (including `manifest.json`),
+and `third-party/` notices together. Set `JUSTOBOX_WEB_DIR` to the extracted
+`web/` directory when running the binary. Node.js and npm are build tools.
+
+For a container distribution, run `docker compose build`. The Node build stage
+exports the web resources into the Nginx image. Nginx serves them and proxies API,
+session, and WebSocket requests to the Rust app. Only Nginx publishes the browser
+port, on loopback. PostgreSQL uses its own pinned image and persistent volume.
+For a public HTTPS endpoint, use the documented Ansible deployment or put an
+HTTPS reverse proxy in front of Nginx and set `JUSTOBOX_BROWSER_ORIGIN` to the
+public HTTPS origin. Before external distribution, select a Justobox product
+license and satisfy the [deployment license obligations](docs/licenses.md#deployment-and-toolchain-components).
+
+## Deployment tests
 
 Run the application acceptance suite with local Rust, Docker Compose, Python
 3.11+ (used only by credential preparation), and Node.js 18+ for the requested

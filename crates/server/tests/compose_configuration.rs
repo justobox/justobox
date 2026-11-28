@@ -28,8 +28,11 @@ fn model(options: &[&str], settings: &[(&str, &str)]) -> Value {
 fn default_stack_only_selects_foundation_services() {
     let stack = model(&[], &[]);
     let services = stack["services"].as_object().unwrap();
-    assert_eq!(services.len(), 4);
-    for name in ["app", "db", "migrate", "smtp"] {
+    assert_eq!(services.len(), 5);
+    assert!(services["app"].get("ports").is_none());
+    assert_eq!(services["nginx"]["ports"][0]["host_ip"], "127.0.0.1");
+    assert!(services["db"].get("ports").is_none());
+    for name in ["app", "db", "migrate", "smtp", "nginx"] {
         assert!(services.contains_key(name), "missing {name}");
     }
 }
@@ -40,7 +43,7 @@ fn optional_profiles_only_select_the_requested_mail_service() {
     for service in ["submission", "outbound", "outbound-dkim"] {
         let stack = model(&["--profile", service], &[]);
         let services = stack["services"].as_object().unwrap();
-        assert_eq!(services.len(), 5);
+        assert_eq!(services.len(), 6);
         let selected = services
             .get(service)
             .unwrap_or_else(|| panic!("missing {service}"));

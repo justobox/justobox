@@ -93,10 +93,12 @@ under the ignored build directory when dependencies leave the graph, after verif
 
 | Component | Exact source | Terms / obligations |
 | --- | --- | --- |
-| PostgreSQL 18.3 / Debian runtime | `docker.io/library/postgres@sha256:78481659c47e862334611ccdaf7c369c986b3046da9857112f3b309114a65fb4` | PostgreSQL license and bundled component terms; OS packages under the approved exception. Retain image copyright files and applicable source obligations. |
+| PostgreSQL 18.3 / Debian database image | `docker.io/library/postgres@sha256:78481659c47e862334611ccdaf7c369c986b3046da9857112f3b309114a65fb4` | PostgreSQL license and bundled component terms; OS packages under the approved exception. Retain image copyright files and applicable source obligations. |
+| Debian bookworm slim / Rust runtime and web builder base | `docker.io/library/debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e` | Debian OS package terms under the approved exception. Keep installed copyright files and meet corresponding source obligations. |
+| Nginx 1.30.8 / Debian trixie browser edge | `docker.io/library/nginx@sha256:755983e0e0e568e4c86297cc91485d7a6f9fb73e42d8a19cdba3eac9e8b8cfc9` | Nginx BSD-2-Clause and bundled module terms in the image copyright files. Preserve the notices and meet OS package source obligations under the approved exception. Image packaging revision `d6e8ee84e5fa87b7279a3a25b0b6de7d55c24f3e`. |
 | Rust 1.93.1 / Debian builder | `docker.io/library/rust@sha256:c38b1b917cb749e50aea7dd6e87f6e315d62a4bc84e38d63f5eb8b1908db1b9a` | Rust/Cargo MIT or Apache-2.0 (MIT selected), LLVM and bundled toolchain notices; OS/build tools under the exception. Builder is not copied to the runtime. |
 | Clippy 1.93.1 | Rustup component for the builder's pinned 1.93.1 toolchain | MIT or Apache-2.0; MIT selected. Build-only; toolchain licensing notices apply. |
-| Node.js 18.19 and npm (Debian bookworm) in the image build stage | Debian 12 packages, installed only in the `rust` builder stage | Node.js terms (permissive, ISC-style and bundled component notices); npm Artistic License 2.0 plus bundled notices. Build-time only: neither Node.js, npm, nor the installed `tests/ui` npm packages (TypeScript, Playwright, types) are copied into the runtime image or the release archive. |
+| Node.js 18.19 and npm (Debian bookworm) in the image build stage | Debian 12 packages, installed only in the `web-build` stage and inherited by `http-check` | Node.js terms (permissive, ISC-style and bundled component notices); npm Artistic License 2.0 plus bundled notices. Build-time only: neither Node.js, npm, nor the installed `tests/ui` npm packages (TypeScript, Playwright, types) are copied into the runtime image or the release archive. |
 | Host Node.js 18+ with the pinned `tests/ui` npm toolchain | Independently installed Node.js; `tests/ui/package-lock.json` pins typescript 5.9.3, @types/node 24.19.4, playwright 1.58.2 | Node.js permissive terms; TypeScript Apache-2.0; @types/node and Playwright Apache-2.0. Used for type checking, the web asset export, and browser tests only; none of it ships in deployed artifacts. |
 | Host Python 3.14.2 and Ruff 0.14.10 used for verification | Independently installed tools | Python PSF-2.0 plus bundled notices; Ruff MIT. No new Python packages are installed or redistributed. Python 3.11+ and a compatible Ruff are supported host tools. |
 
@@ -107,12 +109,12 @@ license labels. These labels retain Debian's spelling; they are not rewritten as
 guessed SPDX expressions. Full authoritative terms and component-specific AND/OR
 combinations remain at `/usr/share/doc/<package>/copyright` in the pinned images;
 `/usr/share/common-licenses` and toolchain notices are retained unchanged.
-Regenerate with `python3 scripts/review_images.py`. PostgreSQL and Rust inventories
+Regenerate with `python3 scripts/review_images.py`. PostgreSQL, Rust, Debian slim, and Nginx inventories
 are written to `target/third-party/images/`; these generated files are not committed.
 
 PostgreSQL's copyright file includes PostgreSQL, regex/Tcl, BSD, Unicode and
 contrib-specific terms; reviewing the server's headline license alone is insufficient.
-Both image inventories include GPL/LGPL packages (for example Bash, coreutils,
+The image inventories include GPL/LGPL packages (for example Bash, coreutils,
 glibc, and build tools), accepted solely under the approved OS/tools exception.
 Required combined terms apply; alternatives do not authorize removing notices.
 

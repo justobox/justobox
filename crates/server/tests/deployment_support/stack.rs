@@ -272,9 +272,23 @@ impl Stack {
     }
 
     pub fn enable_browser(&mut self) {
-        self.http_port = self.port("app", "8080").to_string();
+        self.http_port = self.port("nginx", "8080").to_string();
         self.browser_origin = format!("http://127.0.0.1:{}", self.http_port);
         self.replace("app");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !self.compose_exit(&[
+            "exec",
+            "-T",
+            "nginx",
+            "curl",
+            "--fail",
+            "--max-time",
+            "4",
+            "http://127.0.0.1:8080/ready",
+        ]) {
+            assert!(Instant::now() < deadline, "Nginx could not reach the replaced app");
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 
     pub fn configure_origin(&mut self, origin: &str) {

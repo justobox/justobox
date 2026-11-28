@@ -25,8 +25,8 @@ compiled with the pinned toolchain here:
   [`crates/server/web`](../../crates/server/web) as `inbox.ts` and `setup.ts`.
   They are compiled into the published web folder by
   [`scripts/export-web.mts`](../../scripts/export-web.mts) at build time; the
-  deployed image and release archive ship that folder, and the server serves
-  only from it.
+  Nginx and Rust images and the native release archive ship that folder. Compose
+  routes browser traffic through Nginx.
 - Browser sources are compiled without Node typings, so accidental use of
   host APIs in browser code fails type checking.
 

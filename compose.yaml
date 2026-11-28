@@ -61,12 +61,33 @@ services:
       JUSTOBOX_DB_PASSWORD_FILE: /run/secrets/runtime
       JUSTOBOX_BROWSER_ORIGIN: ${JUSTOBOX_BROWSER_ORIGIN:-}
       JUSTOBOX_OUTBOUND_SENDER: ${JUSTOBOX_OUTBOUND_SENDER:-}
-    ports: ["127.0.0.1:${JUSTOBOX_HTTP_PORT:-8080}:8080"]
     healthcheck:
       test: [CMD, /usr/local/bin/justobox-server, check]
       interval: 2s
       timeout: 5s
       retries: 30
+
+
+  nginx:
+    build:
+      context: .
+      target: nginx
+    networks: [http]
+    depends_on:
+      app: {condition: service_healthy}
+    ports: ["127.0.0.1:${JUSTOBOX_HTTP_PORT:-8080}:8080"]
+    restart: unless-stopped
+    read_only: true
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, --max-time, "4", "http://127.0.0.1:8080/ready"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 64m
+    pids_limit: 16
 
   smtp:
     <<: *runtime-service

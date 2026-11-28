@@ -13,3 +13,6 @@
 !tests/ui/package.json
 !tests/ui/package-lock.json
 !tests/ui/http.mjs
+
+!deploy
+!deploy/nginx.conf
