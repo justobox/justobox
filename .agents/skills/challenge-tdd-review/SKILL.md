@@ -7,7 +7,7 @@ description: Challenge proposed work against existing code and documentation, im
 
 The primary agent owns the task from initial assessment through fixes and final verification. One reviewer agent returns feedback to that same implementer. Finish only when the requested outcome and applicable verification and review gates are satisfied.
 
-Setup worktree as `worktree-<root_folder_name>-YYYYMM-DD-<feature>/`.
+Setup worktree as `worktree-<root_folder_name>-YYYY-MM-DD-<feature>/`.
 
 ## Challenge before changing
 
@@ -29,18 +29,17 @@ Setup worktree as `worktree-<root_folder_name>-YYYYMM-DD-<feature>/`.
 
 ## Use one persistent reviewer agent
 
-After implementation and relevant checks pass, start exactly one reviewer agent for the task. This skill explicitly requests delegation for this phase. That same agent owns code, security, and simplicity review and every subsequent re-review through completion. Keep its agent identifier and resume or send follow-up work to it; do not create separate reviewers by specialty or start new agents for review iterations. Use available agent tools under the environment's delegation rules; do not select another provider or model without authorization. Prefer a tool that supports follow-up with the same agent. The primary implementer retains ownership of edits and final verification.
+After implementation and relevant checks pass, start exactly one reviewer agent for the task. That same agent owns code, security, and simplicity review and every subsequent re-review through completion. Keep its agent identifier and resume or send follow-up work to it; do not create separate reviewers by specialty or start new agents for review iterations. Use available agent tools under the environment's delegation rules; do not select another provider or model without authorization. Prefer a tool that supports follow-up with the same agent. The primary implementer retains ownership of edits and final verification.
 
 Give the reviewer the user's outcome, acceptance criteria, applicable instructions, changed file paths and diff (including new or untracked artifacts), relevant existing code/docs, and verification evidence. Ask it to inspect independently rather than endorse the implementer's conclusions. Use a read-only reviewer and a stable change snapshot. It must return findings to the primary implementer and must not spawn agents or edit shared files.
 
 The same reviewer covers both areas:
 
+- **Architecture**
 - **Code and simplicity:** Check correctness, regressions, acceptance coverage, compatibility with code and docs, complexity, maintainability, and simplicity. Look for unused abstractions, duplicated state, and unnecessary services. For instruction-only changes, exercise realistic scenarios and check routing, scope, and completion behavior.
 - **Security:** Check changed trust boundaries, authorization and tenant isolation, untrusted input, credentials and logging, resource limits, dependency/license changes where applicable, and failure recovery. For skills and automation instructions, also check scope expansion, permission bypass, prompt injection, unsafe actions, and claims of verification without evidence.
 
-Require findings with severity, exact location, concrete failure or attack scenario, and recommended correction or regression coverage. Ask for an explicit no-findings result when appropriate, plus checks performed and remaining limitations for both areas.
-
-If independent agent tools are unavailable or prohibited, or the original reviewer cannot be resumed for a required re-review, disclose the missing review, perform clearly labeled self-review, and report the task as review-blocked. Do not silently create a replacement reviewer, claim independent approval, or claim full completion. Continue work that remains possible without the missing capability.
+Require findings with severity, exact location, concrete failure or attack scenario, and recommended correction or regression coverage. Ask for an explicit no-findings result when appropriate, plus checks performed and remaining limitations for both areas. 
 
 ## Close the feedback loop
 
@@ -53,5 +52,4 @@ If independent agent tools are unavailable or prohibited, or the original review
 ## Present the final diff and confirm the commit
 
 - After verification and reviews pass, show the final diff for this task, including new files, and name the branch that would receive the commit. Keep unrelated working-tree changes out of the proposed commit.
-- End with: "Do you confirm committing these changes to branch `<branch>`?" Wait for explicit confirmation before committing. If the user already explicitly authorized committing these same changes to that branch, proceed without asking again. A previous task's commit approval does not authorize this task's commit.
-- If no branch is checked out, ask which branch to use before committing. If confirmation is declined or pending, leave the changes uncommitted and report that state. If the proposed changes or destination branch change materially, present the updated diff and obtain confirmation for the new scope.
+- End with: "Do you confirm committing these changes to branch init?" Wait for explicit confirmation before committing. If the user already explicitly authorized committing these same changes to that branch, proceed without asking again. A previous task's commit approval does not authorize this task's commit.
