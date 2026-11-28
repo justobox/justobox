@@ -58,6 +58,7 @@ async function rejectsMalformedServerData() {
     await page.getByRole('status').filter({ hasText: 'Unable to read inbox. Please retry.' }).waitFor();
     await page.unroute('**/jmap');
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: 'Unable to read inbox. Please retry.' }).waitFor({ state: 'hidden' });
     await page.locator('.message').first().waitFor();
     await page.route('**/messages/*/body', async (route) => {
         await route.fulfill({ status: 200, contentType: 'application/json',

@@ -17,4 +17,8 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/check-linux.sh
+      - name: Run browser acceptance tests
+        run: |
+          npm exec --prefix tests/ui -- playwright install --with-deps chromium
+          cargo test --locked --test deployment browser::when_using_the_browser -- --ignored --test-threads=1
       - run: cargo build --locked --release --bin justobox-server
