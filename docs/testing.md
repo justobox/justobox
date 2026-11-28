@@ -19,6 +19,9 @@ cargo test --locked --test deployment -- --ignored --test-threads=2
 cargo test --locked --test compose_configuration -- --ignored
 # Python startup and license/image-review unit tests; no Docker required.
 python3 -m unittest discover -s tests -v
+# Strict type checking for all first-party TypeScript sources, plus
+# verification that the committed compiled output matches them.
+bash scripts/check-web-typescript.sh
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 ruff check scripts tests

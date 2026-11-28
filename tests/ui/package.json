@@ -2,5 +2,13 @@
   "name": "justobox-browser-acceptance",
   "private": true,
   "type": "module",
-  "devDependencies": { "playwright": "1.58.2" }
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit && tsc -p ../../crates/server/web --noEmit",
+    "build": "tsc -p . && tsc -p ../../crates/server/web"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "playwright": "1.58.2",
+    "typescript": "5.9.3"
+  }
 }

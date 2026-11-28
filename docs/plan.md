@@ -45,11 +45,14 @@ dependencies, and notices before adding web assets. The local
 [browser inbox](browser-inbox.md) implements these choices for read-only mail;
 calendar and other product events remain future increments.
 
-- [ ] **Migrate first-party JavaScript to TypeScript.** Convert the browser
+- [x] **Migrate first-party JavaScript to TypeScript.** Convert the browser
   inbox and Playwright UI tests, and require strict type checking for all
   first-party frontend and JavaScript-toolchain sources. Type UI state, API
   payloads, and WebSocket events, and validate untrusted data at runtime. Use
   reviewed Alpine.js as a third-party browser dependency with typed integration.
+  [Sources, validation, and evidence](browser-inbox.md#typescript-sources-and-runtime-validation).
+  Compiled script output stays committed so the Rust build remains Node-free;
+  the static-export item below will replace that with a build-time export.
 - [ ] **Export static frontend assets at build time.** Use Node.js for build,
   type checking, and UI tests. Export HTML, compiled browser JavaScript, and
   CSS before building the Rust server. Have Rust serve those assets and keep

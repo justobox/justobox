@@ -168,6 +168,15 @@ Install with `--ignore-scripts --omit=optional`: optional Darwin `fsevents` 2.3.
 is excluded, rather than running its native install script. If included later,
 review its exact archive and bundled native notices before using it.
 
+The TypeScript migration adds two host-only dev dependencies (and one
+transitive type-declaration dependency) to the same lockfile:
+
+| Component / npm revision | Selected terms / obligations |
+| --- | --- |
+| typescript 5.9.3 | Apache-2.0, with bundled First/Third-party notices; MIT-attributed components retained. Build/type-check tool only, not shipped in any image or release archive. TypeScript 7.0.2 was inspected and set aside: it distributes platform compiler binaries through optional packages that the pinned `--omit=optional` install excludes. |
+| @types/node 24.19.4 | MIT; preserve the DefinitelyTyped copyright and permission notice. Type declarations only; no runtime code is shipped. |
+| undici-types 7.24.6 | MIT; transitive type-declaration dependency of @types/node covering Node's undici. Host-only, no runtime code is shipped. |
+
 Playwright downloads independently distributed test browsers/tools, outside the
 application image: Chromium/Chrome for Testing 145.0.7632.6 (revision 1208),
 FFmpeg revision 1011 and Windows winldd revision 1007 in the recorded Windows run.
