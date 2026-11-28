@@ -14,6 +14,8 @@ Keep instructions and documentation portable. Use relative links for repository 
 
 Follow Unix-style conventions for repository automation. Use Bash scripts, or Python 3 when it improves readability and testability. Prefer Python's standard library and add tests for Python automation. Do not introduce PowerShell scripts; migrate existing ones when changing them. Use LF line endings for shell scripts and mark directly invoked shell scripts executable.
 
+Put CI logic in testable Bash or Python tools that run locally and are called from CI. Keep workflow YAML focused on triggers, permissions, and orchestration.
+
 Keep code and tests within the checked-in complexity limits. Run Clippy with warnings denied for all Rust targets, including tests. Use helpers and reusable fixtures instead of long scenario functions. Write unit tests in acceptance language: name the user-visible condition and expected behavior; express arrange/act/assert intent through domain helpers, keeping setup, transport, and cleanup details in fixtures. Run the configured Python complexity checks for Python automation and tests. Do not suppress limits to accommodate long functions; split responsibilities or simplify them.
 
 For each follow TDD: generate whole minimal covering all test gaps test cases. First write the smallest test at the relevant public boundary. Run it and record the expected failure. Implement enough to pass, rerun it, then simplify with the tests green. Use isolated Compose projects and disposable test volumes for database and end-to-end tests.

@@ -267,3 +267,7 @@ corresponding source/offers where required, and the chosen source-delivery
 mechanism before redistributing a VM/image. Host inventory supports review;
 it is not automatic license clearance. Select Justobox's own license before external
 distribution, as required above.
+
+## Ubuntu release tooling
+
+The release workflow uses [actions/checkout v6.0.2](https://github.com/actions/checkout/tree/de0fac2e4500dabe0009e67214ff5f5447ce83dd) under the [MIT license](https://github.com/actions/checkout/blob/de0fac2e4500dabe0009e67214ff5f5447ce83dd/LICENSE). Preserve its copyright and license notice if redistributing the action. The release archive contains the binary and applicable crate and web notices.

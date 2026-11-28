@@ -1,0 +1,36 @@
+# Ubuntu binary releases
+
+Before pushing a tag for external distribution, select Justobox's own license as
+described in [Licensing](licenses.md).
+
+Push a version tag such as `v0.1.0` on the commit you want to release.
+The workflow builds Justobox on Ubuntu 24.04 for x86-64, runs Clippy and Cargo
+tests, and publishes these assets to the GitHub release for that tag:
+
+- `justobox-server-ubuntu-24.04-x86_64.tar.gz` contains `justobox-server` and third-party
+  notices.
+- `justobox-server-ubuntu-24.04-x86_64.tar.gz.sha256` verifies the archive with
+  `sha256sum --check`.
+
+Run `bash scripts/release-linux.sh` from the repository root on Ubuntu 24.04
+x86-64 to build the same package locally under `target/linux-release/`.
+Use the package only after the script exits successfully. A failed local build can leave an earlier package in that directory.
+The workflow uses GitHub's built-in `GITHUB_TOKEN` to publish.
+
+## SSH credentials for a future dev deployment
+
+The release workflow publishes to GitHub. For an SSH deployment to
+`dev.justobox.com`, create a GitHub Actions environment named `dev` and
+configure:
+
+| Kind | Name | Value |
+| --- | --- | --- |
+| Environment secret | `DEV_SSH_PRIVATE_KEY` | Dedicated Ed25519 deployment private key, including its header and footer |
+| Environment variable | `DEV_SSH_HOST` | `dev.justobox.com` |
+| Environment variable | `DEV_SSH_USER` | Dedicated non-root deployment account on the VPS |
+| Environment variable | `DEV_SSH_KNOWN_HOSTS` | Verified OpenSSH known_hosts entry for `dev.justobox.com` |
+
+Install the deployment key's public half in that account's
+`~/.ssh/authorized_keys`. Obtain the server host public key through the VPS
+console or another trusted channel and keep strict host-key checking enabled
+when wiring the deployment job.
