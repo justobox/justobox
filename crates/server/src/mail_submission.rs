@@ -83,7 +83,14 @@ impl Composition {
     pub fn send(&self, session: &str, key: &str) -> Result<Outcome, BrowserError> {
         let canonical = serde_json::to_vec(self).map_err(|_| BrowserError::Unavailable)?;
         let fingerprint = ring::digest::digest(&ring::digest::SHA256, &canonical);
-        repository::send(self, session, key, fingerprint.as_ref())
+        let outbound_sender = crate::configuration::outbound_sender().ok();
+        repository::send(
+            self,
+            session,
+            key,
+            fingerprint.as_ref(),
+            outbound_sender.as_deref(),
+        )
     }
 
     fn mime(&self, sender: &str, date: &str, message_id: &str) -> String {

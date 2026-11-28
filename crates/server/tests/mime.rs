@@ -1,7 +1,7 @@
 use justobox_server::mime::Content;
 
 fn body(raw: &[u8]) -> serde_json::Value {
-    Content::parse(raw).unwrap().body(1).unwrap()
+    serde_json::to_value(Content::parse(raw).unwrap().body(1).unwrap()).unwrap()
 }
 
 fn multipart(count: usize) -> String {
@@ -71,7 +71,7 @@ fn when_a_plain_body_contains_markup_and_entities_the_html_representation_is_ine
 fn when_a_text_attachment_is_quoted_printable_its_decoded_octets_are_preserved() {
     let raw = b"Content-Type: text/plain; charset=iso-8859-1\r\nContent-Disposition: attachment; filename=legacy.txt\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n=E9=0D=0A";
     let content = Content::parse(raw).unwrap();
-    let metadata = content.body(1).unwrap();
+    let metadata = body(raw);
     let id = metadata["attachments"][0]["id"]
         .as_str()
         .unwrap()

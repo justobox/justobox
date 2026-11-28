@@ -7,6 +7,7 @@ pub mod database;
 pub mod mail_submission;
 pub mod mailbox;
 pub mod mime;
+pub mod payload;
 pub mod smtp;
 pub mod storage;
 pub mod web_assets;

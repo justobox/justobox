@@ -244,24 +244,25 @@ impl Request {
 
 fn account(request: &Request) -> Response {
     match request.identity() {
-        Ok(identity) => Response::json(serde_json::json!({
-            "tenantId":identity.tenant.to_string(), "accountId":identity.account.to_string()
-        })),
+        Ok(identity) => account_response(&identity, AccountDetails {}),
         Err(response) => response,
     }
 }
 
 #[derive(serde::Serialize)]
+struct AccountDetails {}
+
+#[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct SentResponse<T> {
+struct AccountResponse<T> {
     tenant_id: String,
     account_id: String,
     #[serde(flatten)]
     data: T,
 }
 
-fn sent_response(identity: &auth::Identity, data: impl serde::Serialize) -> Response {
-    Response::json(SentResponse {
+fn account_response(identity: &auth::Identity, data: impl serde::Serialize) -> Response {
+    Response::json(AccountResponse {
         tenant_id: identity.tenant.to_string(),
         account_id: identity.account.to_string(),
         data,
@@ -274,7 +275,7 @@ fn sent(request: &Request, before: Option<i64>) -> Response {
         Err(response) => return response,
     };
     match justobox_server::mail_submission::sent::list(identity.tenant, identity.account, before) {
-        Ok(sends) => sent_response(&identity, sends),
+        Ok(sends) => account_response(&identity, sends),
         Err(_) => Response::text(
             "503 Service Unavailable",
             "Unable to load Sent. Please retry.\n",
@@ -291,7 +292,7 @@ fn sent_message(request: &Request, id: &str) -> Response {
         return Response::text("404 Not Found", "Sent message unavailable.\n");
     };
     match justobox_server::mail_submission::sent::read(identity.tenant, identity.account, id) {
-        Ok(Some(message)) => sent_response(&identity, message),
+        Ok(Some(message)) => account_response(&identity, message),
         Ok(None) => Response::text("404 Not Found", "Sent message unavailable.\n"),
         Err(_) => Response::text(
             "503 Service Unavailable",

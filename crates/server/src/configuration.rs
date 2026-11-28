@@ -4,7 +4,7 @@ use rustls::pki_types::ServerName;
 use std::{
     env,
     fs::File,
-    io::Read,
+    io::{self, Read},
     net::{IpAddr, Ipv6Addr, SocketAddr},
     path::PathBuf,
 };
@@ -301,6 +301,49 @@ pub(super) fn dns_resolver() -> Result<SocketAddr, Error> {
         return Err("invalid DNS resolver configuration".into());
     }
     Ok(server)
+}
+
+pub(crate) struct S3 {
+    pub bucket: String,
+    pub endpoint: String,
+    pub region: String,
+    pub access_key: String,
+    pub secret_key: String,
+    pub local: bool,
+}
+
+impl S3 {
+    pub fn load() -> io::Result<Self> {
+        let bucket = s3_required("JUSTOBOX_S3_BUCKET")?;
+        let endpoint = s3_required("JUSTOBOX_S3_ENDPOINT")?;
+        let region = s3_required("JUSTOBOX_S3_REGION")?;
+        let access_key = s3_required("JUSTOBOX_S3_ACCESS_KEY")?;
+        let secret_key = s3_required("JUSTOBOX_S3_SECRET_KEY")?;
+        let local = endpoint == "http://rustfs:9000"
+            || endpoint
+                .strip_prefix("http://127.0.0.1:")
+                .is_some_and(|port| port.parse::<u16>().is_ok());
+        if !local && !endpoint.starts_with("https://") {
+            return Err(io::Error::other(
+                "JUSTOBOX_S3_ENDPOINT must use HTTPS for external storage",
+            ));
+        }
+        Ok(Self {
+            bucket,
+            endpoint,
+            region,
+            access_key,
+            secret_key,
+            local,
+        })
+    }
+}
+
+fn s3_required(name: &str) -> io::Result<String> {
+    env::var(name)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| io::Error::other(format!("Set {name} to configure S3 storage")))
 }
 
 #[cfg(test)]

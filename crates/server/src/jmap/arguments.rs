@@ -1,63 +1,79 @@
-use serde_json::Value;
+use serde::{de::DeserializeOwned, Deserialize};
+use serde_json::value::RawValue;
 
-pub type MethodResult = Result<Value, &'static str>;
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Account {
+    pub account_id: String,
+}
 
-pub fn keys(args: &Value, allowed: &[&str]) -> Result<(), &'static str> {
-    if args
-        .as_object()
-        .is_some_and(|object| object.keys().all(|key| allowed.contains(&key.as_str())))
-    {
-        Ok(())
-    } else {
-        Err("invalidArguments")
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Get {
+    #[serde(rename = "accountId")]
+    _account_id: String,
+    ids: Option<Box<RawValue>>,
+    properties: Option<Box<RawValue>>,
+}
+
+impl Get {
+    pub fn ids(&self) -> Result<Option<Vec<String>>, &'static str> {
+        self.ids.as_deref().map(strings).transpose()
+    }
+
+    pub fn properties(&self, allowed: &[&str]) -> Result<Vec<String>, &'static str> {
+        let Some(properties) = self.properties.as_deref() else {
+            return Ok(allowed.iter().map(|name| name.to_string()).collect());
+        };
+        let names = strings(properties)?;
+        if names.iter().any(|name| !allowed.contains(&name.as_str())) {
+            return Err("invalidArguments");
+        }
+        Ok(names)
     }
 }
 
-pub fn number(args: &Value, name: &str, default: i64, max: i64) -> Result<i64, &'static str> {
-    let value = match args.get(name) {
-        None => default,
-        Some(value) => value.as_i64().ok_or("invalidArguments")?,
-    };
-    if !(0..=max).contains(&value) {
-        return Err("invalidArguments");
-    }
-    Ok(value)
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Query {
+    #[serde(rename = "accountId")]
+    _account_id: String,
+    #[serde(default)]
+    pub position: i64,
+    #[serde(default = "default_limit")]
+    pub limit: i64,
 }
 
-pub fn strings(value: &Value) -> Result<Vec<String>, &'static str> {
-    let values = value.as_array().ok_or("invalidArguments")?;
+impl Query {
+    pub fn validate(self) -> Result<Self, &'static str> {
+        if !(0..=10_000).contains(&self.position) || !(0..=100).contains(&self.limit) {
+            return Err("invalidArguments");
+        }
+        Ok(self)
+    }
+}
+
+fn default_limit() -> i64 {
+    100
+}
+
+pub fn parse<T: DeserializeOwned>(raw: &RawValue) -> Result<T, &'static str> {
+    serde_json::from_str(raw.get()).map_err(|_| "invalidArguments")
+}
+
+fn strings(raw: &RawValue) -> Result<Vec<String>, &'static str> {
+    let values: Vec<&RawValue> = serde_json::from_str(raw.get()).map_err(|_| "invalidArguments")?;
     if values.len() > 100 {
         return Err("requestTooLarge");
     }
     values
         .iter()
         .map(|value| {
-            value
-                .as_str()
-                .filter(|id| id.len() <= 255)
-                .map(String::from)
-                .ok_or("invalidArguments")
-        })
-        .collect()
-}
-
-pub fn properties(args: &Value, allowed: &[&str]) -> Result<Vec<String>, &'static str> {
-    match args.get("properties") {
-        None | Some(Value::Null) => Ok(allowed.iter().map(|s| s.to_string()).collect()),
-        Some(value) => {
-            let names = strings(value)?;
-            if names.iter().any(|name| !allowed.contains(&name.as_str())) {
+            let id: String = parse(value)?;
+            if id.len() > 255 {
                 return Err("invalidArguments");
             }
-            Ok(names)
-        }
-    }
-}
-
-pub fn select(mut object: Value, properties: &[String]) -> Value {
-    object
-        .as_object_mut()
-        .unwrap()
-        .retain(|key, _| key == "id" || properties.contains(key));
-    object
+            Ok(id)
+        })
+        .collect()
 }

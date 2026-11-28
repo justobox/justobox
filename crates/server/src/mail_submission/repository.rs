@@ -7,6 +7,7 @@ pub(super) fn send(
     session: &str,
     key: &str,
     fingerprint: &[u8],
+    outbound_sender: Option<&str>,
 ) -> Result<Outcome, BrowserError> {
     let mut db = database::connect("justobox_runtime", "justobox-browser-send")?;
     let mut tx = db.transaction()?;
@@ -27,7 +28,7 @@ pub(super) fn send(
     if retained >= 10_000 {
         return Err(BrowserError::Unavailable);
     }
-    let (outcome, send_id) = submit_composition(&mut tx, &sender, composition)?;
+    let (outcome, send_id) = submit_composition(&mut tx, &sender, composition, outbound_sender)?;
     tx.execute(
         "INSERT INTO justobox.browser_send_keys(tenant_id,account_id,key,fingerprint,local_count,queued_count,send_id)
          VALUES($1,$2,$3,$4,$5,$6,$7)",
@@ -67,6 +68,7 @@ fn submit_composition(
     tx: &mut Transaction<'_>,
     sender: &BrowserSender,
     composition: &Composition,
+    outbound_sender: Option<&str>,
 ) -> Result<(Outcome, i64), BrowserError> {
     let message = composition.mime(&sender.address, &sender.date, &sender.message_id);
     let (local, remote) = deliver_local(
@@ -79,7 +81,7 @@ fn submit_composition(
         None
     } else {
         reject_missing_local_recipients(tx, &remote)?;
-        if std::env::var("JUSTOBOX_OUTBOUND_SENDER").ok().as_deref() != Some(&sender.address) {
+        if outbound_sender != Some(&sender.address) {
             return Err(BrowserError::OutboundDisabled);
         }
         Some(enqueue(

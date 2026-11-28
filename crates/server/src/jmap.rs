@@ -4,11 +4,43 @@ mod arguments;
 mod methods;
 mod storage;
 
-use justobox_server::auth::Identity;
-use serde_json::{json, Value};
+use justobox_server::{
+    auth::Identity,
+    payload::{validate_json, Object},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 const CORE: &str = "urn:ietf:params:jmap:core";
 const MAIL: &str = "urn:ietf:params:jmap:mail";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Request<'a> {
+    using: Vec<String>,
+    #[serde(borrow)]
+    method_calls: Vec<Call<'a>>,
+}
+
+#[derive(Deserialize)]
+struct Call<'a>(String, #[serde(borrow)] &'a RawValue, String);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Response {
+    method_responses: Vec<MethodResponse>,
+    session_state: &'static str,
+}
+
+#[derive(Serialize)]
+struct MethodResponse(String, Reply, String);
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Reply {
+    Method(methods::Output),
+    Error { r#type: &'static str },
+}
 
 pub(crate) fn state(identity: &Identity) -> Result<String, justobox_server::mailbox::Error> {
     Ok(storage::Snapshot::new(identity)?.state)
@@ -19,48 +51,68 @@ pub enum Failure {
     Unavailable,
 }
 
-pub fn execute(identity: Identity, body: &[u8]) -> Result<Value, Failure> {
-    let request: Value = serde_json::from_slice(body).map_err(|_| Failure::Invalid)?;
-    let calls = validate(&request).ok_or(Failure::Invalid)?;
+fn calls(body: &[u8]) -> Result<Vec<Call<'_>>, Failure> {
+    validate_json(body).map_err(|_| Failure::Invalid)?;
+    let Object(request): Object<Request<'_>> =
+        serde_json::from_slice(body).map_err(|_| Failure::Invalid)?;
+    if !request.using.iter().any(|capability| capability == CORE)
+        || !request.using.iter().any(|capability| capability == MAIL)
+        || request
+            .using
+            .iter()
+            .any(|capability| capability != CORE && capability != MAIL)
+        || request.method_calls.len() > 16
+        || request.method_calls.iter().any(|call| {
+            serde_json::from_str::<Object<serde::de::IgnoredAny>>(call.1.get()).is_err()
+        })
+    {
+        return Err(Failure::Invalid);
+    }
+    Ok(request.method_calls)
+}
+
+pub fn execute(identity: Identity, body: &[u8]) -> Result<Response, Failure> {
+    let calls = calls(body)?;
     let mut store = storage::Snapshot::new(&identity).map_err(|_| Failure::Unavailable)?;
-    let mut responses = Vec::new();
-    for call in calls {
-        let name = call[0].as_str().ok_or(Failure::Invalid)?;
-        let result = methods::invoke(name, &call[1], &identity, &mut store)
+    let mut method_responses = Vec::with_capacity(calls.len());
+    for Call(name, args, id) in calls {
+        let result = methods::invoke(&name, args, &identity, &mut store)
             .map_err(|_| Failure::Unavailable)?;
-        let (method, value) = match result {
-            Ok(value) => (name, value),
-            Err(kind) => ("error", json!({"type": kind})),
+        let (method, reply) = match result {
+            Ok(output) => (name, Reply::Method(output)),
+            Err(kind) => ("error".into(), Reply::Error { r#type: kind }),
         };
-        responses.push(json!([method, value, call[2]]));
+        method_responses.push(MethodResponse(method, reply, id));
     }
-    Ok(json!({"methodResponses": responses, "sessionState": "local-read-v1"}))
-}
-
-fn validate(request: &Value) -> Option<&Vec<Value>> {
-    let object = request.as_object()?;
-    if object
-        .keys()
-        .any(|key| !["using", "methodCalls"].contains(&key.as_str()))
-    {
-        return None;
-    }
-    let using = request.get("using")?.as_array()?;
-    if !using.contains(&json!(CORE))
-        || !using.contains(&json!(MAIL))
-        || using.iter().any(|value| value != CORE && value != MAIL)
-    {
-        return None;
-    }
-    let calls = request.get("methodCalls")?.as_array()?;
-    if calls.len() > 16 || calls.iter().any(|call| !valid_call(call)) {
-        return None;
-    }
-    Some(calls)
-}
-
-fn valid_call(call: &Value) -> bool {
-    call.as_array().is_some_and(|items| {
-        items.len() == 3 && items[0].is_string() && items[1].is_object() && items[2].is_string()
+    Ok(Response {
+        method_responses,
+        session_state: "local-read-v1",
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{calls, Failure};
+
+    #[test]
+    fn malformed_capabilities_and_deferred_arguments_reject_the_entire_request() {
+        let cases = [
+            r#"{"using":[{"urn:ietf:params:jmap:core":null},"urn:ietf:params:jmap:mail"],"methodCalls":[]}"#.to_string(),
+            request(r#"{"ignored":"\uD800"}"#),
+            request(r#"{"ignored":1e999}"#),
+            request(&format!(r#"{{"ignored":{}0{}}}"#, "[".repeat(128), "]".repeat(128))),
+        ];
+        for body in cases {
+            assert!(
+                matches!(calls(body.as_bytes()), Err(Failure::Invalid)),
+                "{body}"
+            );
+        }
+    }
+
+    fn request(arguments: &str) -> String {
+        format!(
+            r#"{{"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail"],"methodCalls":[["Unknown/method",{arguments},"0"]]}}"#
+        )
+    }
 }
