@@ -1,0 +1,96 @@
+use serde_json::Value;
+use std::{path::Path, process::Command};
+
+fn model(options: &[&str], settings: &[(&str, &str)]) -> Value {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut compose = Command::new("docker");
+    for (name, _) in std::env::vars_os() {
+        let key = name.to_string_lossy();
+        if key.starts_with("JUSTOBOX_") || key.starts_with("COMPOSE_") {
+            compose.env_remove(name);
+        }
+    }
+    let output = compose
+        .current_dir(root)
+        .env("COMPOSE_DISABLE_ENV_FILE", "1")
+        .args(["compose", "--file", "compose.yaml"])
+        .args(options)
+        .args(["config", "--format", "json"])
+        .envs(settings.iter().copied())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "Compose could not load the stack");
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+#[ignore = "requires the Docker Compose CLI"]
+fn default_stack_only_selects_foundation_services() {
+    let stack = model(&[], &[]);
+    let services = stack["services"].as_object().unwrap();
+    assert_eq!(services.len(), 4);
+    for name in ["app", "db", "migrate", "smtp"] {
+        assert!(services.contains_key(name), "missing {name}");
+    }
+}
+
+#[test]
+#[ignore = "requires the Docker Compose CLI"]
+fn optional_profiles_only_select_the_requested_mail_service() {
+    for service in ["submission", "outbound", "outbound-dkim"] {
+        let stack = model(&["--profile", service], &[]);
+        let services = stack["services"].as_object().unwrap();
+        assert_eq!(services.len(), 5);
+        let selected = services
+            .get(service)
+            .unwrap_or_else(|| panic!("missing {service}"));
+        let secrets = selected["secrets"].as_array().unwrap();
+        assert_eq!(
+            secrets.iter().any(|secret| secret["source"] == "dkim-key"),
+            service == "outbound-dkim"
+        );
+        if service == "submission" {
+            assert_eq!(selected["ports"][0]["host_ip"], "127.0.0.1");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the Docker Compose CLI"]
+fn outbound_profile_refuses_to_ignore_dkim_settings() {
+    for settings in [
+        &[("JUSTOBOX_DKIM_SELECTOR", "expected-signature")][..],
+        &[("JUSTOBOX_DKIM_KEY_FILE", "./private/expected-key")],
+        &[
+            ("JUSTOBOX_DKIM_SELECTOR", "expected-signature"),
+            ("JUSTOBOX_DKIM_KEY_FILE", "./private/expected-key"),
+        ],
+    ] {
+        let stack = model(&["--profile", "outbound"], settings);
+        let environment = &stack["services"]["outbound"]["environment"];
+        for (key, value) in settings {
+            let expected = if *key == "JUSTOBOX_DKIM_KEY_FILE" {
+                "/run/secrets/dkim-key"
+            } else {
+                value
+            };
+            assert_eq!(environment[key], expected);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the Docker Compose CLI"]
+fn test_override_adds_storage_checks_and_the_fixture_mount() {
+    let stack = model(
+        &["--file", "compose.test.yaml", "--profile", "test"],
+        &[("JUSTOBOX_TEST_INIT_SCRIPT", "./fixture.sh")],
+    );
+    let services = stack["services"].as_object().unwrap();
+    assert!(services.contains_key("mailbox-tests"));
+    assert!(services["db"]["volumes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|volume| { volume["target"] == "/docker-entrypoint-initdb.d/999_test_delay.sh" }));
+}

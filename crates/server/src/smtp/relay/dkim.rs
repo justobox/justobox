@@ -1,5 +1,8 @@
 //! Operator-configured RSA-SHA256 signing for the strict outbound MIME subset.
-use crate::mailbox::Error;
+use crate::{
+    configuration::{self, Dkim},
+    mailbox::Error,
+};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use ring::signature::RsaKeyPair;
 use std::io::Read;
@@ -129,18 +132,9 @@ fn read_key(path: &str) -> Result<RsaKeyPair, Error> {
 }
 
 pub fn configured(sender: &str) -> Result<Option<Signer>, Error> {
-    match (
-        std::env::var_os("JUSTOBOX_DKIM_SELECTOR"),
-        std::env::var_os("JUSTOBOX_DKIM_KEY_FILE"),
-    ) {
-        (None, None) => Ok(None),
-        (Some(selector), Some(path)) => Ok(Some(Signer::load(
-            sender,
-            selector.to_str().ok_or("invalid DKIM selector")?,
-            path.to_str().ok_or("invalid DKIM key path")?,
-        )?)),
-        _ => Err("DKIM selector and key must be supplied together".into()),
-    }
+    Dkim::load()?
+        .map(|settings| Signer::load(sender, &settings.selector, &settings.key))
+        .transpose()
 }
 
 pub fn record() -> Result<(), Error> {
@@ -149,8 +143,7 @@ pub fn record() -> Result<(), Error> {
 }
 
 fn operator_signer() -> Result<Signer, Error> {
-    let result = std::env::var("JUSTOBOX_OUTBOUND_SENDER")
-        .map_err(Into::into)
+    let result = configuration::outbound_sender()
         .and_then(|sender| configured(&sender))
         .and_then(|signer| signer.ok_or_else(|| "DKIM configuration required".into()));
     match result {

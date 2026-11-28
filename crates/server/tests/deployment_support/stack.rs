@@ -92,6 +92,9 @@ impl Stack {
                 "--file",
                 "compose.test.yaml",
             ])
+            .env("COMPOSE_PROFILES", "")
+            .env("COMPOSE_DISABLE_ENV_FILE", "1")
+            .env_remove("COMPOSE_ENV_FILES")
             .env("JUSTOBOX_SECRET_DIR", &self.directory)
             .env(
                 "JUSTOBOX_TEST_INIT_SCRIPT",
@@ -101,15 +104,7 @@ impl Stack {
             .env("JUSTOBOX_BROWSER_ORIGIN", &self.browser_origin)
             .env("JUSTOBOX_SMTP_PORT", "0");
         if self.submission {
-            command.args([
-                "--file",
-                "compose.submission.yaml",
-                "--profile",
-                "submission",
-            ]);
-        }
-        if cfg!(target_os = "linux") {
-            command.args(["--file", "compose.test.linux.yaml"]);
+            command.args(["--profile", "submission"]);
         }
         command.args(args);
         command
@@ -206,15 +201,10 @@ impl Stack {
     }
 
     pub fn cancel_outbound(&self, token: &str, id: &str) -> bool {
-        self.outbound_command(
-            token,
-            "host.docker.internal:1",
-            &[],
-            &["outbound-cancel", id],
-        )
-        .wait()
-        .unwrap()
-        .success()
+        self.outbound_command(token, "127.0.0.1:1", &[], &["outbound-cancel", id])
+            .wait()
+            .unwrap()
+            .success()
     }
 
     fn outbound_command(

@@ -65,7 +65,8 @@ recipient addresses are accepted. See [local SMTP](docs/smtp.md) for setup,
 supported commands, resource limits, and crash/acknowledgement behavior. It is a
 development receiver without authentication or TLS; keep the host binding private.
 
-Set `JUSTOBOX_HTTP_PORT` or `JUSTOBOX_SMTP_PORT` to change the corresponding port.
+See the [configuration reference](docs/configuration.md) for binary settings,
+Compose profiles, and secret files. Set `JUSTOBOX_HTTP_PORT` or `JUSTOBOX_SMTP_PORT` to change the corresponding port.
 Use `--secret-directory /private/path`
 or `JUSTOBOX_SECRET_DIR` to supply an existing credential directory. The files
 `bootstrap`, `migrator`, and `runtime` must each contain 32–1024 bytes without

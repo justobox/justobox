@@ -1,13 +1,11 @@
 use super::{command, wire::Wire, Session};
-use crate::{database, mailbox::Error, workers};
+use crate::{configuration, database, mailbox::Error, workers};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::net::TcpListener;
 
 pub fn run() -> Result<(), Error> {
-    let certificates = super::certificates::Source::from_environment()?;
-    let listener = TcpListener::bind(
-        std::env::var("JUSTOBOX_SUBMISSION_BIND").unwrap_or_else(|_| "127.0.0.1:2465".into()),
-    )?;
+    let certificates = super::certificates::Source::load()?;
+    let listener = TcpListener::bind(configuration::submission_bind()?)?;
     workers::serve(listener, move |stream| {
         let Some(config) = certificates.snapshot() else {
             return;

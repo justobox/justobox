@@ -40,10 +40,12 @@ impl Relay {
     }
     pub fn given(mode: RelayMode) -> Self {
         let listener = TcpListener::bind("0.0.0.0:0").unwrap();
-        let address = format!(
-            "host.docker.internal:{}",
-            listener.local_addr().unwrap().port()
-        );
+        let host = if cfg!(target_os = "linux") {
+            "justobox-test-host"
+        } else {
+            "host.docker.internal"
+        };
+        let address = format!("{host}:{}", listener.local_addr().unwrap().port());
         listener.set_nonblocking(true).unwrap();
         let stop = Arc::new(AtomicBool::new(false));
         let delivered = Arc::new(Mutex::new(Vec::new()));

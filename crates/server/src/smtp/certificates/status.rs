@@ -1,9 +1,9 @@
 //! Private listener observations. Never expose these through public health endpoints.
 use super::{read, write_new, Generation};
-use crate::mailbox::Error;
+use crate::{configuration::CertificateStore, mailbox::Error};
 use rustls::pki_types::UnixTime;
 use serde_json::{json, Value};
-use std::{env, fs, path::Path, sync::Mutex};
+use std::{fs, path::Path, sync::Mutex};
 
 const WARNING_SECONDS: u64 = 30 * 24 * 60 * 60;
 const FRESH_SECONDS: u64 = 5;
@@ -62,9 +62,9 @@ impl Snapshot {
 }
 
 pub fn report() -> Result<(), Error> {
-    let root = env::var_os("JUSTOBOX_TLS_GENERATIONS").ok_or("certificate store missing")?;
+    let root = CertificateStore::root()?;
     // Reuse the store privacy check without requiring access to private key inputs.
-    let root = super::private_root(Path::new(&root))?;
+    let root = super::private_root(&root)?;
     let value: Value = serde_json::from_slice(&read(&root.join("status.json"), 1024, true)?)?;
     let mut output = sanitized(&value)?;
     let state = state(&output, UnixTime::now().as_secs());

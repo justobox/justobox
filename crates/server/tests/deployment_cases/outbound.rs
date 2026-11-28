@@ -203,9 +203,7 @@ mod review {
                 .trim(),
             "delivered"
         );
-        assert!(!accounts
-            .stack
-            .outbound_result(&token, "host.docker.internal:1", &[]));
+        assert!(!accounts.stack.outbound_result(&token, "127.0.0.1:1", &[]));
     }
 
     fn finish_after_expiry(token: &str) -> String {
@@ -242,9 +240,7 @@ mod safety {
         accounts
             .stack
             .sql("UPDATE justobox.outbound_queue SET created_at=now()");
-        accounts
-            .stack
-            .outbound_once(&token, "host.docker.internal:1");
+        accounts.stack.outbound_once(&token, "127.0.0.1:1");
         assert_eq!(
             accounts
                 .stack
@@ -260,9 +256,7 @@ mod safety {
         accounts
             .stack
             .sql("UPDATE justobox.outbound_queue SET created_at=now()-interval '1 minute'");
-        accounts
-            .stack
-            .outbound_once(&token, "host.docker.internal:1");
+        accounts.stack.outbound_once(&token, "127.0.0.1:1");
         assert_eq!(
             accounts
                 .stack
@@ -293,9 +287,7 @@ mod safety {
     fn bare_newlines_in_stored_headers_are_rejected_before_contacting_the_relay() {
         let (accounts, token) = queued();
         accounts.stack.sql("UPDATE justobox.outbound_queue SET raw_message=convert_to(E'From: one@example.test\\r\\nSubject: harmless\\nBcc: hidden@provider.test\\r\\n\\r\\nbody\\r\\n','UTF8')");
-        accounts
-            .stack
-            .outbound_once(&token, "host.docker.internal:1");
+        accounts.stack.outbound_once(&token, "127.0.0.1:1");
         assert_eq!(
             accounts
                 .stack
@@ -313,15 +305,11 @@ mod boundaries {
     #[ignore = "owns an isolated Compose project"]
     fn exhausted_retry_budget_fails_mail_without_leaving_it_permanently_pending() {
         let (accounts, token) = queued();
-        accounts
-            .stack
-            .outbound_once(&token, "host.docker.internal:1");
+        accounts.stack.outbound_once(&token, "127.0.0.1:1");
         accounts
             .stack
             .sql("UPDATE justobox.outbound_deliveries SET attempts=32,next_attempt_at=now()");
-        accounts
-            .stack
-            .outbound_once(&token, "host.docker.internal:1");
+        accounts.stack.outbound_once(&token, "127.0.0.1:1");
         assert_eq!(
             accounts
                 .stack
@@ -531,9 +519,7 @@ fn expired_mail_and_unknown_hosted_recipients_fail_without_contacting_a_relay() 
     let (accounts, token) = queued();
     accounts.stack.sql("UPDATE justobox.outbound_queue SET created_at=now()-interval '49 hours'; INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message,created_at) SELECT tenant_id,account_id,sender,ARRAY['unknown@example.test'],raw_message,now()-interval '1 minute' FROM justobox.outbound_queue");
     for _ in 0..2 {
-        accounts
-            .stack
-            .outbound_once(&token, "host.docker.internal:1");
+        accounts.stack.outbound_once(&token, "127.0.0.1:1");
     }
     assert_eq!(
         accounts
@@ -556,9 +542,7 @@ fn forged_from_duplicate_from_and_bcc_headers_never_leave_the_queue() {
     ] {
         accounts.stack.sql(&format!("INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message) VALUES(1,1,'one@example.test',ARRAY['remote@provider.test'],convert_to(E'{headers}\\r\\n\\r\\nbody\\r\\n','UTF8'))"));
         accounts.stack.sql("UPDATE justobox.outbound_queue SET created_at=now()-interval '1 minute' WHERE completed_at IS NULL");
-        accounts
-            .stack
-            .outbound_once(&token, "host.docker.internal:1");
+        accounts.stack.outbound_once(&token, "127.0.0.1:1");
     }
     assert_eq!(accounts.stack.sql("SELECT count(*) FROM justobox.outbound_deliveries WHERE status='failed' AND last_code=550").trim(),"3");
 }
@@ -568,22 +552,14 @@ fn forged_from_duplicate_from_and_bcc_headers_never_leave_the_queue() {
 fn revoked_expired_foreign_and_suspended_tokens_cannot_dispatch_queued_mail() {
     let (accounts, token) = queued();
     let foreign = accounts.token(2, 1);
-    assert!(!accounts
-        .stack
-        .outbound_result(&foreign, "host.docker.internal:1", &[]));
+    assert!(!accounts.stack.outbound_result(&foreign, "127.0.0.1:1", &[]));
     accounts.change_token(&token, "revoked=true");
-    assert!(!accounts
-        .stack
-        .outbound_result(&token, "host.docker.internal:1", &[]));
+    assert!(!accounts.stack.outbound_result(&token, "127.0.0.1:1", &[]));
     accounts.change_token(&token, "revoked=false,expires_at=now()-interval '1 second'");
-    assert!(!accounts
-        .stack
-        .outbound_result(&token, "host.docker.internal:1", &[]));
+    assert!(!accounts.stack.outbound_result(&token, "127.0.0.1:1", &[]));
     accounts.change_token(&token, "expires_at=now()+interval '1 hour'");
     accounts.active(1, 1, false);
-    assert!(!accounts
-        .stack
-        .outbound_result(&token, "host.docker.internal:1", &[]));
+    assert!(!accounts.stack.outbound_result(&token, "127.0.0.1:1", &[]));
     assert_eq!(
         accounts
             .stack
@@ -598,9 +574,7 @@ fn revoked_expired_foreign_and_suspended_tokens_cannot_dispatch_queued_mail() {
 fn dispatch_cannot_read_or_change_other_accounts_and_tenants() {
     let (accounts, token) = queued();
     accounts.stack.sql("INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message) SELECT 1,2,'two@example.test',recipients,raw_message FROM justobox.outbound_queue; INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message) SELECT 2,1,'other@example.test',recipients,raw_message FROM justobox.outbound_queue LIMIT 1");
-    accounts
-        .stack
-        .outbound_once(&token, "host.docker.internal:1");
+    accounts.stack.outbound_once(&token, "127.0.0.1:1");
     assert_eq!(
         accounts
             .stack
@@ -653,17 +627,13 @@ fn relay_certificate_hostname_mismatch_keeps_mail_pending() {
 #[ignore = "owns an isolated Compose project"]
 fn unavailable_relay_preserves_mail_and_schedules_a_durable_retry() {
     let (accounts, token) = queued();
-    accounts
-        .stack
-        .outbound_once(&token, "host.docker.internal:1");
+    accounts.stack.outbound_once(&token, "127.0.0.1:1");
     let state = accounts
         .stack
         .sql("SELECT status,attempts,next_attempt_at>now() FROM justobox.outbound_deliveries");
     assert_eq!(state.trim(), "pending|1|t");
     accounts.stack.restart("app");
-    accounts
-        .stack
-        .outbound_once(&token, "host.docker.internal:1");
+    accounts.stack.outbound_once(&token, "127.0.0.1:1");
     assert_eq!(
         accounts
             .stack

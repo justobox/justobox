@@ -1,0 +1,245 @@
+//! Environment settings for the commands that use them.
+use crate::mailbox::Error;
+use rustls::pki_types::ServerName;
+use std::{
+    env,
+    fs::File,
+    io::Read,
+    net::{Ipv6Addr, SocketAddr},
+    path::PathBuf,
+};
+use tungstenite::http::uri::Authority;
+
+fn optional(name: &str) -> Result<Option<String>, Error> {
+    match env::var(name) {
+        Ok(value) => Ok(Some(value)),
+        Err(env::VarError::NotPresent) => Ok(None),
+        Err(env::VarError::NotUnicode(_)) => Err(format!("{name} must be UTF-8").into()),
+    }
+}
+
+fn required(name: &str) -> Result<String, Error> {
+    optional(name)?
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| format!("{name} is required").into())
+}
+
+fn path(name: &str) -> Result<PathBuf, Error> {
+    env::var_os(name)
+        .map(PathBuf::from)
+        .filter(|path| !path.as_os_str().is_empty())
+        .ok_or_else(|| format!("{name} is required").into())
+}
+
+pub struct Database {
+    pub host: String,
+    pub port: u16,
+    password_file: PathBuf,
+}
+
+impl Database {
+    pub fn load() -> Result<Self, Error> {
+        let port = optional("JUSTOBOX_DB_PORT")?.map_or(Ok(5432), |value| value.parse())?;
+        if port == 0 {
+            return Err("database port must be nonzero".into());
+        }
+        Ok(Self {
+            host: optional("JUSTOBOX_DB_HOST")?.unwrap_or_else(|| "db".into()),
+            port,
+            password_file: path("JUSTOBOX_DB_PASSWORD_FILE")?,
+        })
+    }
+
+    pub fn password(&self) -> Result<Vec<u8>, Error> {
+        let mut password = Vec::new();
+        File::open(&self.password_file)?
+            .take(1025)
+            .read_to_end(&mut password)?;
+        if password.is_empty() || password.len() > 1024 {
+            return Err("invalid database secret length".into());
+        }
+        Ok(password)
+    }
+}
+
+pub struct Http {
+    pub bind: String,
+    pub origin: Origin,
+}
+
+impl Http {
+    pub fn load() -> Result<Self, Error> {
+        let origin =
+            optional("JUSTOBOX_BROWSER_ORIGIN")?.unwrap_or_else(|| "http://127.0.0.1:8080".into());
+        Ok(Self {
+            bind: optional("JUSTOBOX_BIND")?.unwrap_or_else(|| "0.0.0.0:8080".into()),
+            origin: Origin::parse(origin)?,
+        })
+    }
+}
+
+pub struct Origin(String);
+
+impl Origin {
+    fn parse(value: String) -> Result<Self, Error> {
+        let authority = value
+            .strip_prefix("http://")
+            .or_else(|| value.strip_prefix("https://"))
+            .filter(|authority| !authority.contains('@'))
+            .ok_or("expected an HTTP(S) browser origin")?;
+        let authority = authority.parse::<Authority>()?;
+        let host = authority.host();
+        let suffix = &authority.as_str()[host.len()..];
+        if !valid_origin_host(host) || !valid_origin_port(suffix) {
+            return Err("invalid browser origin host or port".into());
+        }
+        Ok(Self(value))
+    }
+
+    pub fn matches(&self, value: &str) -> bool {
+        self.0 == value
+    }
+
+    pub fn is_secure(&self) -> bool {
+        self.0.starts_with("https://")
+    }
+}
+
+fn valid_origin_host(host: &str) -> bool {
+    if let Some(ip) = host
+        .strip_prefix('[')
+        .and_then(|host| host.strip_suffix(']'))
+    {
+        ip.parse::<Ipv6Addr>().is_ok()
+    } else {
+        !host.is_empty() && !host.contains(['[', ']'])
+    }
+}
+
+fn valid_origin_port(suffix: &str) -> bool {
+    suffix.is_empty()
+        || suffix.strip_prefix(':').is_some_and(|port| {
+            port.bytes().all(|byte| byte.is_ascii_digit()) && port.parse::<u16>().is_ok()
+        })
+}
+
+pub(super) fn smtp_bind() -> Result<String, Error> {
+    Ok(optional("JUSTOBOX_SMTP_BIND")?.unwrap_or_else(|| "0.0.0.0:2525".into()))
+}
+
+pub(super) fn submission_bind() -> Result<String, Error> {
+    Ok(optional("JUSTOBOX_SUBMISSION_BIND")?.unwrap_or_else(|| "127.0.0.1:2465".into()))
+}
+
+pub(super) struct CertificateFiles {
+    pub cert: PathBuf,
+    pub key: PathBuf,
+}
+
+impl CertificateFiles {
+    pub fn load() -> Result<Self, Error> {
+        Ok(Self {
+            cert: path("JUSTOBOX_TLS_CERT_FILE")?,
+            key: path("JUSTOBOX_TLS_KEY_FILE")?,
+        })
+    }
+}
+
+pub(super) struct CertificateStore {
+    pub root: PathBuf,
+    pub hostname: ServerName<'static>,
+    pub trust: PathBuf,
+}
+
+impl CertificateStore {
+    pub fn load(root: PathBuf) -> Result<Self, Error> {
+        Ok(Self {
+            root,
+            hostname: required("JUSTOBOX_TLS_HOSTNAME")?.try_into()?,
+            trust: path("JUSTOBOX_TLS_TRUST_FILE")?,
+        })
+    }
+
+    pub fn optional_root() -> Option<PathBuf> {
+        env::var_os("JUSTOBOX_TLS_GENERATIONS").map(Into::into)
+    }
+
+    pub fn root() -> Result<PathBuf, Error> {
+        path("JUSTOBOX_TLS_GENERATIONS")
+    }
+}
+
+pub(super) fn outbound_sender() -> Result<String, Error> {
+    required("JUSTOBOX_OUTBOUND_SENDER")
+}
+
+pub(super) fn outbound_token_file() -> Result<PathBuf, Error> {
+    path("JUSTOBOX_OUTBOUND_TOKEN_FILE")
+}
+
+pub(super) struct Relay {
+    pub address: String,
+    pub name: ServerName<'static>,
+    pub ca: PathBuf,
+    pub credentials: Option<RelayCredentials>,
+}
+
+pub(super) struct RelayCredentials {
+    pub user: String,
+    pub password: PathBuf,
+}
+
+impl Relay {
+    pub fn load() -> Result<Self, Error> {
+        Ok(Self {
+            address: required("JUSTOBOX_RELAY_ADDRESS")?,
+            name: required("JUSTOBOX_RELAY_NAME")?.try_into()?,
+            ca: path("JUSTOBOX_RELAY_CA_FILE")?,
+            credentials: relay_credentials()?,
+        })
+    }
+}
+
+fn relay_credentials() -> Result<Option<RelayCredentials>, Error> {
+    match (
+        optional("JUSTOBOX_RELAY_USERNAME")?,
+        env::var_os("JUSTOBOX_RELAY_PASSWORD_FILE"),
+    ) {
+        (None, None) => Ok(None),
+        (Some(user), Some(password))
+            if !user.is_empty() && user.len() <= 254 && !user.chars().any(char::is_control) =>
+        {
+            Ok(Some(RelayCredentials {
+                user,
+                password: password.into(),
+            }))
+        }
+        _ => Err("relay username and password file must be supplied together".into()),
+    }
+}
+
+pub(super) struct Dkim {
+    pub selector: String,
+    pub key: String,
+}
+
+impl Dkim {
+    pub fn load() -> Result<Option<Self>, Error> {
+        match (
+            optional("JUSTOBOX_DKIM_SELECTOR")?,
+            optional("JUSTOBOX_DKIM_KEY_FILE")?,
+        ) {
+            (None, None) => Ok(None),
+            (Some(selector), Some(key)) => Ok(Some(Self { selector, key })),
+            _ => Err("DKIM selector and key must be supplied together".into()),
+        }
+    }
+}
+
+pub(super) fn dns_resolver() -> Result<SocketAddr, Error> {
+    let server: SocketAddr = required("JUSTOBOX_DNS_SERVER")?.parse()?;
+    if server.port() == 0 || server.ip().is_unspecified() {
+        return Err("invalid DNS resolver configuration".into());
+    }
+    Ok(server)
+}

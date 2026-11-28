@@ -100,8 +100,12 @@ fn handshake(request: &Request) -> Option<server::Response> {
     server::create_response(&upgrade.body(()).ok()?).ok()
 }
 
-pub(crate) fn upgrade(mut stream: TcpStream, request: &Request) {
-    let response = match prepare(request) {
+pub(crate) fn upgrade(
+    mut stream: TcpStream,
+    request: &Request,
+    origin: &justobox_server::configuration::Origin,
+) {
+    let response = match prepare(request, origin) {
         Ok((token, scope, response)) => {
             let pool = POOL.get().expect("event pool initialized");
             let mut scopes = pool.scopes.lock().expect("socket scopes available");
@@ -136,11 +140,14 @@ fn unavailable() -> Response {
     Response::text("503 Service Unavailable", "unavailable\n")
 }
 
-fn prepare(request: &Request) -> Result<(String, Scope, server::Response), Response> {
+fn prepare(
+    request: &Request,
+    origin: &justobox_server::configuration::Origin,
+) -> Result<(String, Scope, server::Response), Response> {
     let Some(token) = &request.session else {
         return Err(Response::text("401 Unauthorized", "unauthorized\n"));
     };
-    if !crate::browser::same_origin(request) {
+    if !crate::browser::same_origin(request, origin) {
         return Err(crate::browser::forbidden());
     }
     let response =

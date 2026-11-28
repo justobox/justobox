@@ -1,6 +1,0 @@
-# Docker Engine on Linux needs an explicit route to the host-side Rust relay.
-# Docker Desktop supplies host.docker.internal itself; do not override it there.
-services:
-  app:
-    extra_hosts:
-      - host.docker.internal:host-gateway

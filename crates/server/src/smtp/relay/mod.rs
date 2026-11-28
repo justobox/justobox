@@ -5,20 +5,16 @@ mod policy;
 mod queue;
 mod transport;
 
-use crate::{database, mailbox::Error};
+use crate::{configuration, database, mailbox::Error};
 use config::Config;
 use std::time::Duration;
 
 const MAX_AGE_SECONDS: f64 = 48.0 * 60.0 * 60.0;
 const MAX_ATTEMPTS: i32 = 32;
 
-pub fn cancel() -> Result<(), Error> {
-    let id: i64 = std::env::args()
-        .nth(2)
-        .ok_or("queue ID required")?
-        .parse()?;
-    let sender = std::env::var("JUSTOBOX_OUTBOUND_SENDER")?;
-    let token = config::secret(&std::env::var("JUSTOBOX_OUTBOUND_TOKEN_FILE")?, 64)?;
+pub fn cancel(id: i64) -> Result<(), Error> {
+    let sender = configuration::outbound_sender()?;
+    let token = config::secret(&configuration::outbound_token_file()?, 64)?;
     let mut db = database::connect("justobox_runtime", "justobox-outbound-cancel")?;
     let mut tx = db.transaction()?;
     queue::authorize(&mut tx, &token, &sender)?;
@@ -48,7 +44,7 @@ pub fn run(once: bool) -> Result<(), Error> {
 fn dispatch(config: &Config) -> Result<bool, Error> {
     // Resolve configured relay before opening a locking transaction.
     let addresses = config.addresses();
-    let token = config::secret(&std::env::var("JUSTOBOX_OUTBOUND_TOKEN_FILE")?, 64)?;
+    let token = config::secret(&config.token_file, 64)?;
     let mut db = database::connect("justobox_runtime", "justobox-outbound")?;
     let mut tx = db.transaction()?;
     tx.batch_execute("SET LOCAL synchronous_commit=on; SET LOCAL transaction_timeout='45s'; SET LOCAL idle_in_transaction_session_timeout='40s'")?;

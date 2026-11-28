@@ -149,7 +149,7 @@ identity increments.
 For each implementation increment, follow the repository's
 [$challenge-tdd-review](../.agents/skills/challenge-tdd-review/SKILL.md) workflow:
 failing public-boundary checks first, implementation, affected verification,
-and separate code/security reviews with findings resolved. Update this plan's
+and code and security review by one reviewer with findings resolved. Update this plan's
 status and evidence links when an increment is complete.
 
 ## Delivery sequence
@@ -369,23 +369,16 @@ regardless of the selected provider.
 
 ## Configuration and deployment simplification
 
-- [ ] **Centralize environment configuration.** Inventory all application and
-  deployment environment settings and document them in one place, including
-  defaults, required values, secret-file inputs, and command-specific settings.
-  Read, parse, and validate application environment inputs through one Rust
-  configuration module; pass typed settings to consumers instead of reading or
-  validating environment variables throughout the codebase. Preserve validation
-  of changing external data, such as renewed certificates, at its trust boundary.
-  **Complete when:** Every application command uses the shared configuration
-  boundary, with coverage for defaults, invalid values, and missing required
-  settings, and configuration errors do not expose secrets.
-- [ ] **Simplify Docker Compose.** Consolidate the six current Compose files into
-  one file, with two files as the maximum if an isolated test override is needed.
-  Preserve optional service selection, secret handling, resource limits, and
-  disposable test projects and volumes. Update deployment documentation and Rust
-  deployment fixtures together.
-  **Complete when:** Supported deployment and test scenarios work with at most
-  two Compose files and no longer require feature-specific override chains.
+- [x] **Centralize environment configuration.** Commands load typed settings
+  through one Rust module. Database credentials remain bounded and renewable,
+  and certificate files are checked when they are read. The
+  [configuration reference](configuration.md) lists settings, defaults, and
+  required secret-file inputs.
+- [x] **Simplify Docker Compose.** Use `compose.yaml` for the default services
+  and optional submission and relay profiles. Rust deployment fixtures use
+  the same file with `compose.test.yaml` for isolated tests. The
+  [configuration reference](configuration.md#docker-compose-and-provisioning)
+  describes profile selection and relay mode changes.
 
 ## Proposed event log, content storage, and recovery
 

@@ -111,19 +111,22 @@ worker still loads its configured key only at startup.
 
 ## Enable signing
 
-First configure the [relay worker](outbound.md), then include the DKIM override:
+Configure the [relay worker](outbound.md) and export `JUSTOBOX_DKIM_SELECTOR`
+and `JUSTOBOX_DKIM_KEY_FILE`. If the old `outbound` service is running, stop and
+remove it before starting `outbound-dkim` for the same sender. Earlier Compose
+setups used `outbound` for both signed and unsigned relay.
 
 ```bash
-docker compose -f compose.yaml -f compose.outbound.yaml -f compose.dkim.yaml \
-  up --build -d
+docker compose --profile outbound stop outbound
+docker compose --profile outbound rm -f outbound
+docker compose --profile outbound-dkim up --build -d
 ```
 
-The override mounts the key as a read-only Compose secret. Without that override,
-the binary enables DKIM only when both `JUSTOBOX_DKIM_SELECTOR` and
-`JUSTOBOX_DKIM_KEY_FILE` are supplied. Supplying just one, an empty value, an invalid
+Choose one relay profile per sender. The signed profile mounts the key as a
+read-only Compose secret. When running the binary directly, supply both
+`JUSTOBOX_DKIM_SELECTOR` and `JUSTOBOX_DKIM_KEY_FILE` to enable signing. Supplying just one, an empty value, an invalid
 selector, an unreadable/oversized key, an encrypted key or an unsupported key
 stops worker startup. It never silently falls back to unsigned delivery.
-Ordinary development startup still starts no outbound worker.
 
 The worker loads the key and selector at startup; **restart/recreate the worker**
 after configuration or key changes. Every attempt creates a signature on the

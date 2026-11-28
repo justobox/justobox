@@ -314,18 +314,18 @@ pub(crate) fn read_body(
     Ok(body)
 }
 
-pub fn handle(mut stream: TcpStream) {
+pub fn handle(mut stream: TcpStream, origin: &justobox_server::configuration::Origin) {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     let response = match read_headers(&mut stream).and_then(|headers| parse(&headers)) {
         Ok(request) if request.method == "POST" && request.path == "/jmap" => {
-            if request.session.is_some() && !crate::browser::same_origin(&request) {
+            if request.session.is_some() && !crate::browser::same_origin(&request, origin) {
                 crate::browser::forbidden()
             } else {
                 jmap(&mut stream, &request)
             }
         }
         Ok(request) if request.path == "/events" => {
-            crate::events::upgrade(stream, &request);
+            crate::events::upgrade(stream, &request, origin);
             return;
         }
         Ok(request)
@@ -333,7 +333,7 @@ pub fn handle(mut stream: TcpStream) {
                 && ["/session", "/session/logout", "/sessions/revoke"]
                     .contains(&request.path.as_str()) =>
         {
-            crate::browser::post(&mut stream, &request)
+            crate::browser::post(&mut stream, &request, origin)
         }
         Ok(request) => route(&request),
         Err(_) => Response::text("400 Bad Request", "bad request\n"),

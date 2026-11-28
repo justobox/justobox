@@ -15,6 +15,8 @@ new features in a dedicated worktree and branch before editing, as required by
 cargo test --locked
 # Native acceptance runner; owns every Compose project and disposable volume.
 cargo test --locked --test deployment -- --ignored --test-threads=2
+# Check the Compose model without creating containers or volumes.
+cargo test --locked --test compose_configuration -- --ignored
 # Python startup and license/image-review unit tests; no Docker required.
 python3 -m unittest discover -s tests -v
 cargo fmt --check
@@ -35,7 +37,7 @@ setup, assertions, socket clients, lifecycle control, and teardown are Rust.
 
 Each case reserves a unique project name and private credential directory,
 publishes HTTP/SMTP on ephemeral loopback ports, and creates its own database
-volume. The runtime never receives the bootstrap credential. Tests provision
+volume. Its only Compose override is `compose.test.yaml`. The runtime never receives the bootstrap credential. Tests provision
 through `psql` inside their own database container; no host database port is
 published. Rust `Drop` removes the owned project and volume on normal return or
 panic, including failed setup. If Docker teardown fails, it reports the project

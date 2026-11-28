@@ -1,5 +1,5 @@
 //! One-shot operator DNS observation; never enables signing or alters delivery.
-use crate::mailbox::Error;
+use crate::{configuration, mailbox::Error};
 use hickory_resolver::{
     config::{NameServerConfig, ResolverConfig},
     net::runtime::TokioRuntimeProvider,
@@ -16,14 +16,9 @@ const MISSING: &str =
 
 pub fn check() -> Result<(), Error> {
     let signer = super::operator_signer()?;
-    let server: SocketAddr = std::env::var("JUSTOBOX_DNS_SERVER")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .filter(|address: &SocketAddr| address.port() != 0 && !address.ip().is_unspecified())
-        .ok_or_else(|| {
-            eprintln!("DKIM: set JUSTOBOX_DNS_SERVER to a trusted DNS resolver IP:port (for example 1.1.1.1:53).");
-            "invalid DNS resolver configuration"
-        })?;
+    let server = configuration::dns_resolver().inspect_err(|_| {
+        eprintln!("DKIM: set JUSTOBOX_DNS_SERVER to a trusted DNS resolver IP:port (for example 1.1.1.1:53).");
+    })?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;

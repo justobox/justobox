@@ -1,4 +1,7 @@
-use crate::mailbox::Error;
+use crate::{
+    configuration::{CertificateFiles, CertificateStore},
+    mailbox::Error,
+};
 use rustls::{
     client::{verify_server_cert_signed_by_trust_anchor, verify_server_name},
     pki_types::{CertificateDer, ServerName, UnixTime},
@@ -6,7 +9,6 @@ use rustls::{
     RootCertStore, ServerConfig,
 };
 use std::{
-    env,
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -144,11 +146,9 @@ fn private_root(root: &Path) -> Result<PathBuf, Error> {
 }
 
 impl Store {
-    fn open(root: PathBuf) -> Result<Self, Error> {
-        let canonical = private_root(&root)?;
-        let hostname = ServerName::try_from(env::var("JUSTOBOX_TLS_HOSTNAME")?)?;
-        let path = env::var_os("JUSTOBOX_TLS_TRUST_FILE").ok_or("TLS trust path missing")?;
-        let pem = read(Path::new(&path), 1024 * 1024, false)?;
+    fn open(settings: CertificateStore) -> Result<Self, Error> {
+        let canonical = private_root(&settings.root)?;
+        let pem = read(&settings.trust, 1024 * 1024, false)?;
         let mut anchors = RootCertStore::empty();
         for cert in rustls_pemfile::certs(&mut &pem[..]) {
             anchors.add(cert?)?;
@@ -158,7 +158,7 @@ impl Store {
         }
         Ok(Self {
             root: canonical,
-            hostname,
+            hostname: settings.hostname,
             anchors: Arc::new(anchors),
         })
     }
@@ -200,12 +200,12 @@ pub(super) enum Source {
 }
 
 impl Source {
-    pub(super) fn from_environment() -> Result<Self, Error> {
-        let Some(root) = env::var_os("JUSTOBOX_TLS_GENERATIONS") else {
+    pub(super) fn load() -> Result<Self, Error> {
+        let Some(root) = CertificateStore::optional_root() else {
             let (cert, key) = inputs()?;
             return Ok(Self::Manual(Generation::load(&cert, &key)?.config));
         };
-        let store = Store::open(root.into())?;
+        let store = Store::open(CertificateStore::load(root)?)?;
         let mut active = store.active()?;
         let current = Arc::new(Mutex::new(store.generation(&active)?));
         let mut status = status::Snapshot::new(&active, &current)?;
@@ -248,25 +248,14 @@ impl Source {
 }
 
 fn inputs() -> Result<(Vec<u8>, Vec<u8>), Error> {
-    let cert = read(
-        Path::new(&env::var_os("JUSTOBOX_TLS_CERT_FILE").ok_or("TLS certificate path missing")?),
-        PEM_LIMIT,
-        false,
-    )?;
-    let key = read(
-        Path::new(&env::var_os("JUSTOBOX_TLS_KEY_FILE").ok_or("TLS key path missing")?),
-        PEM_LIMIT,
-        false,
-    )?;
+    let files = CertificateFiles::load()?;
+    let cert = read(&files.cert, PEM_LIMIT, false)?;
+    let key = read(&files.key, PEM_LIMIT, false)?;
     Ok((cert, key))
 }
 
 pub fn install() -> Result<(), Error> {
-    let store = Store::open(
-        env::var_os("JUSTOBOX_TLS_GENERATIONS")
-            .ok_or("TLS generation store missing")?
-            .into(),
-    )?;
+    let store = Store::open(CertificateStore::load(CertificateStore::root()?)?)?;
     let (cert, key) = inputs()?;
     Generation::managed(&cert, &key, &store.hostname, Arc::clone(&store.anchors))?;
     let mut random = [0; 16];

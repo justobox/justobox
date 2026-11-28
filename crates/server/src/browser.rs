@@ -1,6 +1,7 @@
 use crate::http::{read_body, Request, Response};
 use justobox_server::{
     browser_auth::{self, LoginFailure},
+    configuration::Origin,
     mailbox::Error,
 };
 use serde_json::{json, Value};
@@ -26,15 +27,11 @@ pub(crate) fn asset(path: &str) -> Option<Response> {
     Some(Response::asset(body, kind))
 }
 
-pub(crate) fn origin() -> String {
-    std::env::var("JUSTOBOX_BROWSER_ORIGIN").unwrap_or_else(|_| "http://127.0.0.1:8080".into())
-}
-
-pub(crate) fn same_origin(request: &Request) -> bool {
+pub(crate) fn same_origin(request: &Request, origin: &Origin) -> bool {
     request
         .fields
         .get("origin")
-        .is_some_and(|value| value == &origin() && value != "null")
+        .is_some_and(|value| origin.matches(value))
 }
 
 pub(crate) fn forbidden() -> Response {
@@ -72,18 +69,14 @@ pub(crate) fn session_cookie(header: Option<&str>) -> Result<Option<String>, Err
     Ok(found)
 }
 
-fn cookie(token: &str, clear: bool) -> String {
+fn cookie(token: &str, clear: bool, origin: &Origin) -> String {
     let age = if clear { 0 } else { 180 * 24 * 60 * 60 };
-    let secure = if origin().starts_with("https://") {
-        "; Secure"
-    } else {
-        ""
-    };
+    let secure = if origin.is_secure() { "; Secure" } else { "" };
     format!("justobox_session={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}")
 }
 
-pub(crate) fn post(stream: &mut TcpStream, request: &Request) -> Response {
-    if !same_origin(request) {
+pub(crate) fn post(stream: &mut TcpStream, request: &Request, origin: &Origin) -> Response {
+    if !same_origin(request, origin) {
         return forbidden();
     }
     if request.length > 4096 {
@@ -110,12 +103,12 @@ pub(crate) fn post(stream: &mut TcpStream, request: &Request) -> Response {
         return unavailable();
     };
     if request.path == "/session" {
-        return login(&body, &agent, &address.ip().to_string());
+        return login(&body, &agent, &address.ip().to_string(), origin);
     }
-    revoke(request, &body, &agent, &address.ip().to_string())
+    revoke(request, &body, &agent, &address.ip().to_string(), origin)
 }
 
-fn login(body: &Value, agent: &str, ip: &str) -> Response {
+fn login(body: &Value, agent: &str, ip: &str, origin: &Origin) -> Response {
     let Some(object) = body.as_object().filter(|obj| obj.len() == 2) else {
         return bad_request();
     };
@@ -132,7 +125,7 @@ fn login(body: &Value, agent: &str, ip: &str) -> Response {
         return bad_request();
     };
     match browser_auth::login(username, password, agent, ip) {
-        Ok(token) => Response::json(json!({"signedIn":true})).cookie(cookie(&token, false)),
+        Ok(token) => Response::json(json!({"signedIn":true})).cookie(cookie(&token, false, origin)),
         Err(LoginFailure::Invalid) => unauthorized(),
         Err(LoginFailure::Throttled) => {
             Response::text("429 Too Many Requests", "try again later\n")
@@ -141,7 +134,7 @@ fn login(body: &Value, agent: &str, ip: &str) -> Response {
     }
 }
 
-fn revoke(request: &Request, body: &Value, agent: &str, ip: &str) -> Response {
+fn revoke(request: &Request, body: &Value, agent: &str, ip: &str, origin: &Origin) -> Response {
     let Some(token) = &request.session else {
         return unauthorized();
     };
@@ -169,7 +162,9 @@ fn revoke(request: &Request, body: &Value, agent: &str, ip: &str) -> Response {
         Some(id)
     };
     match browser_auth::revoke(token, target, logout, agent, ip) {
-        Ok(_) if logout => Response::json(json!({"signedOut":true})).cookie(cookie("", true)),
+        Ok(_) if logout => {
+            Response::json(json!({"signedOut":true})).cookie(cookie("", true, origin))
+        }
         Ok(true) => Response::json(json!({"revoked":true})),
         Ok(false) => Response::text("404 Not Found", "not found\n"),
         Err(_) => unavailable(),

@@ -3,12 +3,11 @@
 This opt-in stage 3 increment dispatches submitted external mail through one
 operator-configured **implicit TLS** SMTP relay. The relay handles Internet
 routing, DNS authentication and downstream delivery. Direct MX delivery, managed
-DKIM rotation, scheduled certificate issuance and independent-provider acceptance
-remain future work. Ordinary startup does not start a delivery worker.
+DKIM rotation and independent-provider acceptance remain future work. Ordinary startup does not start a delivery worker.
 
 [Optional DKIM signing](dkim.md) adds sender-aligned signatures and DNS record
 output using an operator-supplied key. Use the documented `dkim-check` command
-to verify DNS publication. Include `compose.dkim.yaml` to enable signing.
+to verify DNS publication. Select the `outbound-dkim` profile to enable signing.
 
 ## Configuration
 
@@ -38,7 +37,7 @@ export JUSTOBOX_RELAY_NAME=smtp.provider.example
 export JUSTOBOX_RELAY_CA_FILE=/private/relay-ca.pem
 export JUSTOBOX_RELAY_USERNAME=provider-login
 export JUSTOBOX_RELAY_PASSWORD_FILE=/private/relay-password
-docker compose -f compose.yaml -f compose.outbound.yaml up --build -d
+docker compose --profile outbound up --build -d
 ```
 
 Secret files must be readable by container UID 10001; keep their host permissions
@@ -82,8 +81,10 @@ New queue entries wait at least 30 seconds before their first external attempt.
 An operator can cancel pending recipients using the same sender token:
 
 ```bash
-docker compose -f compose.yaml -f compose.outbound.yaml run --rm --no-deps outbound outbound-cancel 123
+docker compose run --rm --no-deps outbound outbound-cancel 123
 ```
+
+For a signed worker, use `outbound-dkim` in place of `outbound` in the command.
 
 The command reports cancellation immediately and refuses unavailable, terminal
 or other-account queue IDs. Cancellation and dispatch serialize on the account:

@@ -1,3 +1,22 @@
+# Optional mail services are enabled by their named profiles.
+x-runtime: &runtime-service
+  build: .
+  secrets: [runtime]
+  networks: [database, http]
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  mem_limit: 128m
+  pids_limit: 32
+
+x-outbound: &outbound-service
+  <<: *runtime-service
+  command: [outbound]
+  secrets: [runtime, outbound-token, relay-ca, relay-password]
+
 services:
   db:
     image: postgres:18@sha256:78481659c47e862334611ccdaf7c369c986b3046da9857112f3b309114a65fb4
@@ -36,48 +55,74 @@ services:
     pids_limit: 32
 
   app:
-    build: .
+    <<: *runtime-service
     environment:
       JUSTOBOX_DB_PASSWORD_FILE: /run/secrets/runtime
       JUSTOBOX_BROWSER_ORIGIN: ${JUSTOBOX_BROWSER_ORIGIN:-http://127.0.0.1:8080}
-    secrets: [runtime]
     ports: ["127.0.0.1:${JUSTOBOX_HTTP_PORT:-8080}:8080"]
-    networks: [database, http]
-    depends_on:
-      migrate: {condition: service_completed_successfully}
     healthcheck:
       test: [CMD, /usr/local/bin/justobox-server, check]
       interval: 2s
       timeout: 5s
       retries: 30
-    restart: unless-stopped
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    mem_limit: 128m
-    pids_limit: 32
 
   smtp:
-    build: .
+    <<: *runtime-service
     command: [smtp]
     environment:
       JUSTOBOX_DB_PASSWORD_FILE: /run/secrets/runtime
-    secrets: [runtime]
     ports: ["127.0.0.1:${JUSTOBOX_SMTP_PORT:-2525}:2525"]
-    networks: [database, http]
-    depends_on:
-      migrate: {condition: service_completed_successfully}
     healthcheck:
       test: [CMD, /usr/local/bin/justobox-server, smtp-check]
       interval: 2s
       timeout: 5s
       retries: 30
-    restart: unless-stopped
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
     mem_limit: 192m
-    pids_limit: 32
+
+  submission:
+    <<: *runtime-service
+    profiles: [submission]
+    command: [submission]
+    environment:
+      JUSTOBOX_DB_PASSWORD_FILE: /run/secrets/runtime
+      JUSTOBOX_TLS_CERT_FILE: /run/secrets/submission_cert
+      JUSTOBOX_TLS_KEY_FILE: /run/secrets/submission_key
+      JUSTOBOX_SUBMISSION_BIND: 0.0.0.0:2465
+    secrets: [runtime, submission_cert, submission_key]
+    ports: ["127.0.0.1:${JUSTOBOX_SUBMISSION_PORT:-2465}:2465"]
+
+  outbound:
+    <<: *outbound-service
+    profiles: [outbound]
+    environment:
+      - JUSTOBOX_DB_PASSWORD_FILE=/run/secrets/runtime
+      - JUSTOBOX_OUTBOUND_TOKEN_FILE=/run/secrets/outbound-token
+      - JUSTOBOX_OUTBOUND_SENDER=${JUSTOBOX_OUTBOUND_SENDER:-}
+      - JUSTOBOX_RELAY_ADDRESS=${JUSTOBOX_RELAY_ADDRESS:-}
+      - JUSTOBOX_RELAY_NAME=${JUSTOBOX_RELAY_NAME:-}
+      - JUSTOBOX_RELAY_CA_FILE=/run/secrets/relay-ca
+      - JUSTOBOX_RELAY_USERNAME=${JUSTOBOX_RELAY_USERNAME:-}
+      - JUSTOBOX_RELAY_PASSWORD_FILE=/run/secrets/relay-password
+      # Guard against starting this service with signing settings. Only
+      # outbound-dkim mounts the key at the container path supplied here.
+      - JUSTOBOX_DKIM_SELECTOR
+      - JUSTOBOX_DKIM_KEY_FILE${JUSTOBOX_DKIM_KEY_FILE+=/run/secrets/dkim-key}
+
+  outbound-dkim:
+    <<: *outbound-service
+    profiles: [outbound-dkim]
+    environment:
+      JUSTOBOX_DB_PASSWORD_FILE: /run/secrets/runtime
+      JUSTOBOX_OUTBOUND_TOKEN_FILE: /run/secrets/outbound-token
+      JUSTOBOX_OUTBOUND_SENDER: ${JUSTOBOX_OUTBOUND_SENDER:-}
+      JUSTOBOX_RELAY_ADDRESS: ${JUSTOBOX_RELAY_ADDRESS:-}
+      JUSTOBOX_RELAY_NAME: ${JUSTOBOX_RELAY_NAME:-}
+      JUSTOBOX_RELAY_CA_FILE: /run/secrets/relay-ca
+      JUSTOBOX_RELAY_USERNAME: ${JUSTOBOX_RELAY_USERNAME:-}
+      JUSTOBOX_RELAY_PASSWORD_FILE: /run/secrets/relay-password
+      JUSTOBOX_DKIM_SELECTOR: ${JUSTOBOX_DKIM_SELECTOR:-}
+      JUSTOBOX_DKIM_KEY_FILE: /run/secrets/dkim-key
+    secrets: [runtime, outbound-token, relay-ca, relay-password, dkim-key]
 
 networks:
   database:
@@ -94,3 +139,17 @@ secrets:
     file: ${JUSTOBOX_SECRET_DIR:-./.secrets}/migrator
   runtime:
     file: ${JUSTOBOX_SECRET_DIR:-./.secrets}/runtime
+  # Interpolation also reads inactive profiles. Missing optional paths only
+  # fail creation of the service that actually mounts the secret.
+  submission_cert:
+    file: ${JUSTOBOX_TLS_CERT_FILE:-./.secrets/unconfigured/submission-cert}
+  submission_key:
+    file: ${JUSTOBOX_TLS_KEY_FILE:-./.secrets/unconfigured/submission-key}
+  outbound-token:
+    file: ${JUSTOBOX_OUTBOUND_TOKEN_FILE:-./.secrets/unconfigured/outbound-token}
+  relay-ca:
+    file: ${JUSTOBOX_RELAY_CA_FILE:-./.secrets/unconfigured/relay-ca}
+  relay-password:
+    file: ${JUSTOBOX_RELAY_PASSWORD_FILE:-./.secrets/unconfigured/relay-password}
+  dkim-key:
+    file: ${JUSTOBOX_DKIM_KEY_FILE:-./.secrets/unconfigured/dkim-key}

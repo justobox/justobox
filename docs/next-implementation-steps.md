@@ -1,12 +1,14 @@
 # Next three implementation increments: Internet mail operations
 
-This is a proposed implementation design, based on the current checkout, not
-acceptance evidence or authorization to deploy. Continue stage 3 of the
-[implementation plan](plan.md) before calendar, drive, SSO, or processing rules.
+This records the original stage 3 design and subsequent implementation progress.
+For current certificate tooling and remaining staging verification, see
+[managed certificate progress](#managed-certificate-implementation-progress).
+Continue stage 3 of the [implementation plan](plan.md) before calendar, drive,
+SSO, or processing rules.
 
 ## Baseline and design assessment
 
-The existing Rust/PostgreSQL architecture already provides atomic submission,
+At the time of this design, the Rust/PostgreSQL architecture provided atomic submission,
 per-recipient relay retries, cancellation before dispatch, optional DKIM signing,
 and a bounded DNS publication check. Reuse these boundaries; do not add a broker,
 blob store, second delivery queue, or direct MX transport for these increments.
@@ -15,8 +17,8 @@ Evidence and implementation entry points:
 
 - [Submission contract](submission.md) and
   [listener](../crates/server/src/smtp/submission.rs): implicit TLS and bearer AUTH;
-  certificates are read once at startup. Current reads allocate the file before
-  checking its size, so the certificate work must also bound reads themselves.
+  the initial listener read certificates only at startup and allocated files
+  before checking their size. The managed implementation now bounds those reads.
 - [Relay contract](outbound.md) and
   [relay modules](../crates/server/src/smtp/relay): account-specific workers,
   durable retries, verified relay TLS, and possible duplicate delivery after a
@@ -27,9 +29,7 @@ Evidence and implementation entry points:
 - [Deployment harness](../crates/server/tests/deployment.rs): Rust protocol and
   database fixtures with isolated Compose projects and disposable volumes.
 
-The relay introduction still lists DKIM DNS verification as future work, while
-`dkim-check` now exists. Correct that stale statement when updating relay docs.
-A DNS match is one resolver observation, not global propagation or provider
+The relay documentation links to the `dkim-check` command. A DNS match is one resolver observation, not global propagation or provider
 acceptance. Likewise, outbound relay success does not establish Internet inbound
 readiness: the local receiver must remain private until its public ingress,
 transport policy, abuse controls, and domain routing are designed and tested.

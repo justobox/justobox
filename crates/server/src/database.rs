@@ -1,23 +1,16 @@
-use crate::mailbox::Error;
+use crate::{configuration::Database, mailbox::Error};
 use postgres::{Client, Config, NoTls};
-use std::{env, time::Duration};
+use std::time::Duration;
 
 pub fn connect(role: &str, application: &str) -> Result<Client, Error> {
-    let password = std::fs::read(env::var("JUSTOBOX_DB_PASSWORD_FILE")?)?;
-    if password.is_empty() || password.len() > 1024 {
-        return Err("invalid secret length".into());
-    }
+    let settings = Database::load()?;
     let mut config = Config::new();
     config
-        .host(&env::var("JUSTOBOX_DB_HOST").unwrap_or_else(|_| "db".into()))
-        .port(
-            env::var("JUSTOBOX_DB_PORT")
-                .unwrap_or_else(|_| "5432".into())
-                .parse()?,
-        )
+        .host(&settings.host)
+        .port(settings.port)
         .dbname("justobox")
         .user(role)
-        .password(password)
+        .password(settings.password()?)
         .application_name(application)
         .connect_timeout(Duration::from_secs(2))
         .options("-c statement_timeout=2000 -c lock_timeout=2000 -c search_path=pg_catalog");

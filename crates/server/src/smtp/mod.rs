@@ -240,13 +240,9 @@ fn handle(stream: TcpStream) {
 }
 
 pub fn run() -> Result<(), Error> {
-    let password = std::fs::read(std::env::var("JUSTOBOX_DB_PASSWORD_FILE")?)?;
-    if password.is_empty() || password.len() > 1024 {
-        return Err("invalid secret length".into());
-    }
-    let listener = TcpListener::bind(
-        std::env::var("JUSTOBOX_SMTP_BIND").unwrap_or_else(|_| "0.0.0.0:2525".into()),
-    )?;
+    use crate::configuration;
+    configuration::Database::load()?.password()?;
+    let listener = TcpListener::bind(configuration::smtp_bind()?)?;
     workers::serve(listener, handle)?;
     Ok(())
 }

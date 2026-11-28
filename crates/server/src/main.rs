@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use justobox_server::{browser_auth, database, smtp, workers};
+use justobox_server::{browser_auth, configuration, database, smtp, workers};
 use std::env;
 use std::net::TcpListener;
 mod browser;
@@ -38,45 +38,46 @@ fn ready() -> bool {
     row.get::<_, i32>(0) == 7 && row.get::<_, String>(1) == "justobox_runtime"
 }
 
+fn password_hash() -> Result<(), Error> {
+    use std::io::Read;
+    let mut password = Vec::new();
+    std::io::stdin().take(1025).read_to_end(&mut password)?;
+    println!("{}", browser_auth::hash_password(&password)?);
+    Ok(())
+}
+
 fn run() -> Result<(), Error> {
-    match env::args().nth(1).as_deref() {
-        Some("migrate") => return migrate(),
-        Some("password-hash") => {
-            use std::io::Read;
-            let mut password = Vec::new();
-            std::io::stdin().take(1025).read_to_end(&mut password)?;
-            println!("{}", browser_auth::hash_password(&password)?);
-            return Ok(());
+    let mut args = env::args().skip(1);
+    match args.next().as_deref() {
+        None => serve_http(),
+        Some("migrate") => migrate(),
+        Some("password-hash") => password_hash(),
+        Some("smtp") => smtp::run(),
+        Some("submission") => smtp::run_submission(),
+        Some("certificate-install") => smtp::certificates::install(),
+        Some("certificate-status") => smtp::certificates::status::report(),
+        Some("outbound") => smtp::relay::run(false),
+        Some("outbound-once") => smtp::relay::run(true),
+        Some("outbound-cancel") => {
+            smtp::relay::cancel(args.next().ok_or("queue ID required")?.parse()?)
         }
-        Some("smtp") => return smtp::run(),
-        Some("submission") => return smtp::run_submission(),
-        Some("certificate-install") => return smtp::certificates::install(),
-        Some("certificate-status") => return smtp::certificates::status::report(),
-        Some("outbound") => return smtp::relay::run(false),
-        Some("outbound-once") => return smtp::relay::run(true),
-        Some("outbound-cancel") => return smtp::relay::cancel(),
-        Some("dkim-record") => return smtp::relay::dkim::record(),
-        Some("dkim-check") => return smtp::relay::dkim::dns::check(),
-        Some("smtp-check") => return smtp::check(),
-        Some("check") => {
-            return if ready() {
-                Ok(())
-            } else {
-                Err("unavailable".into())
-            }
-        }
-        Some(_) => return Err("unknown command".into()),
-        None => (),
+        Some("dkim-record") => smtp::relay::dkim::record(),
+        Some("dkim-check") => smtp::relay::dkim::dns::check(),
+        Some("smtp-check") => smtp::check(),
+        Some("check") => ready().then_some(()).ok_or_else(|| "unavailable".into()),
+        Some(_) => Err("unknown command".into()),
     }
+}
+
+fn serve_http() -> Result<(), Error> {
     // Fail fast for missing credentials, while allowing the database to be offline.
-    let password = std::fs::read(env::var("JUSTOBOX_DB_PASSWORD_FILE")?)?;
-    if password.is_empty() || password.len() > 1024 {
-        return Err("invalid secret length".into());
-    }
-    let listener =
-        TcpListener::bind(env::var("JUSTOBOX_BIND").unwrap_or_else(|_| "0.0.0.0:8080".into()))?;
+    configuration::Database::load()?.password()?;
+    let settings = configuration::Http::load()?;
+    let listener = TcpListener::bind(&settings.bind)?;
     events::initialize();
-    workers::serve(listener, http::handle)?;
+    workers::serve(listener, move |stream| {
+        http::handle(stream, &settings.origin)
+    })?;
     Ok(())
 }
 

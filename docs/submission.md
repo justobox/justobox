@@ -4,8 +4,8 @@ This stage 3 increment accepts authenticated mail over implicit TLS and commits
 local deliveries and external queue entries atomically. It does **not** contact
 external providers itself. Queued mail remains pending unless an operator enables
 the separate [TLS relay worker](outbound.md), which tracks per-recipient outcomes
-and retries. Direct Internet delivery, DNS authentication management, queue
-recovery exports and automatic certificate renewal remain future work. Do not
+and retries. Direct Internet delivery, DNS authentication management, and queue recovery
+exports remain future work. Managed renewal is covered in the [ACME runbook](acme-renewal.md). Do not
 expose this development stack to the Internet yet.
 
 ## Run locally
@@ -18,7 +18,7 @@ public test keys in `crates/server/tests/submission_support`.
 ```bash
 export JUSTOBOX_TLS_CERT_FILE=/path/to/fullchain.pem
 export JUSTOBOX_TLS_KEY_FILE=/path/to/private-key.pem
-docker compose -f compose.yaml -f compose.submission.yaml --profile submission up --build -d
+docker compose --profile submission up --build -d
 ```
 
 Submission binds loopback port 2465. Clients use implicit TLS (SMTP SSL), not
