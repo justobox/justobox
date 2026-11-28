@@ -1,0 +1,61 @@
+---
+- name: Install the checksum-pinned NGINX repository signing key
+  ansible.builtin.get_url:
+    url: https://nginx.org/keys/nginx_signing.key
+    dest: /etc/apt/keyrings/nginx.asc
+    checksum: "sha256:{{ julim_nginx_key_sha256 }}"
+    mode: '0644'
+
+- name: Configure the official repository for this distribution
+  ansible.builtin.deb822_repository:
+    name: nginx
+    types: [deb]
+    uris: "https://nginx.org/packages/{{ 'mainline/' if julim_nginx_channel == 'mainline' else '' }}{{ ansible_distribution | lower }}"
+    suites: ["{{ ansible_distribution_release }}"]
+    components: [nginx]
+    signed_by: /etc/apt/keyrings/nginx.asc
+
+- name: Prefer official NGINX packages
+  ansible.builtin.template:
+    src: nginx.pref.j2
+    dest: /etc/apt/preferences.d/julim-nginx
+    mode: '0644'
+
+- name: Install the approved NGINX package
+  ansible.builtin.apt:
+    name: "nginx={{ julim_nginx_version }}"
+    update_cache: true
+    state: present
+
+- name: Determine whether HTTPS can be enabled already
+  ansible.builtin.stat:
+    path: /var/lib/julim-web-acme/config/live/web/fullchain.pem
+  register: web_certificate
+
+- name: Prepare NGINX firewall dependency directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/nginx.service.d
+    state: directory
+    mode: '0755'
+
+- name: Require a loaded firewall before starting NGINX
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/nginx.service.d/julim-firewall.conf
+    content: "[Unit]\nRequires=julim-firewall.service\nAfter=julim-firewall.service\n"
+    mode: '0644'
+
+- name: Install the dedicated NGINX configuration
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: /etc/nginx/nginx.conf
+    mode: '0644'
+    validate: /usr/sbin/nginx -t -c %s
+  vars:
+    nginx_tls: "{{ web_certificate.stat.exists }}"
+
+- name: Start NGINX with challenge routing before certificate issuance
+  ansible.builtin.systemd_service:
+    name: nginx
+    daemon_reload: true
+    enabled: true
+    state: restarted

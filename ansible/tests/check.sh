@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${JULIM_VALIDATION_DISPOSABLE:-}" != 1 || ! -f /.dockerenv ]]; then
+    echo 'Run only in a disposable Docker container with JULIM_VALIDATION_DISPOSABLE=1 and NET_ADMIN.' >&2
+    exit 1
+fi
+cd "$(dirname "$0")/../.."
+playbook="${ANSIBLE_PLAYBOOK:-ansible-playbook}"
+log="$(mktemp)"
+cleanup() {
+    nft delete table inet fixture_foreign 2>/dev/null || true
+    rm -f -- "$log"
+}
+trap cleanup EXIT
+
+preflight() {
+    "$playbook" ansible/tests/preflight.yml -e @ansible/tests/fixture.yml "$@"
+}
+
+reject() {
+    if preflight -e "$1" >"$log" 2>&1; then
+        echo 'Unsafe inventory unexpectedly passed preflight' >&2
+        cat "$log" >&2
+        exit 1
+    fi
+    grep -q "$2" "$log"
+}
+
+preflight
+preflight -e '{"ansible_distribution":"Ubuntu","ansible_distribution_version":"24.04"}'
+preflight -e '{"julim_allow_public_access":true,"julim_client_networks":["0.0.0.0/0","::/0"]}'
+reject '{"julim_client_networks":["0.0.0.0/0"]}' 'Public client networks require'
+reject '{"julim_admin_networks":["not-a-network"]}' 'does not appear to be an IPv4 or IPv6 network'
+reject '{"julim_web_hostname":"bad;hostname"}' 'Supply supported OS'
+reject '{"julim_runtime_password":"short"}' 'censored'
+reject '{"julim_migrator_password":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' 'censored'
+reject '{"julim_binary_sha256":"missing"}' 'Supply supported OS'
+reject '{"ansible_distribution":"Ubuntu","ansible_distribution_version":"22.04"}' 'Supply supported OS'
+"$playbook" -i ansible/inventory.example.yml ansible/site.yml --syntax-check
+"$playbook" ansible/tests/firewall_preflight.yml
+nft add table inet fixture_foreign
+if "$playbook" ansible/tests/firewall_preflight.yml >"$log" 2>&1; then
+    echo 'Existing foreign firewall unexpectedly accepted' >&2
+    exit 1
+fi
+grep -q 'Existing firewall policies require operator reconciliation' "$log"
+nft delete table inet fixture_foreign
+"$playbook" ansible/tests/validate.yml
+"$playbook" ansible/tests/lifecycle.yml
+bash scripts/test-certbot-deploy.sh

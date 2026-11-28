@@ -1,0 +1,11 @@
+---
+- name: Exercise exclusive firewall ownership in a disposable container
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Require explicit disposable validation
+      ansible.builtin.assert:
+        that: lookup('env', 'JULIM_VALIDATION_DISPOSABLE') == '1'
+    - name: Inspect firewall ownership
+      ansible.builtin.import_tasks: ../tasks/firewall_preflight.yml

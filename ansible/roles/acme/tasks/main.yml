@@ -1,0 +1,50 @@
+---
+- name: Install the existing validated Julim certificate hook
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../scripts/certbot-deploy.sh"
+    dest: /usr/local/lib/julim/certbot-deploy
+    mode: '0755'
+
+- name: Install renewal deployment wrappers
+  ansible.builtin.template:
+    src: "{{ item }}-deploy.j2"
+    dest: "/usr/local/lib/julim/{{ item }}-deploy"
+    mode: '0755'
+  loop: [web, mail]
+
+- name: Issue certificates and configure isolated renewal timers
+  ansible.builtin.include_tasks: certificate.yml
+  loop: "{{ julim_certificates }}"
+  loop_control:
+    loop_var: certificate
+
+- name: Enable HTTPS after initial certificate installation
+  ansible.builtin.template:
+    src: "{{ role_path }}/../nginx/templates/nginx.conf.j2"
+    dest: /etc/nginx/nginx.conf
+    mode: '0644'
+    validate: /usr/sbin/nginx -t -c %s
+  vars:
+    nginx_tls: true
+  register: nginx_https
+
+- name: Reload NGINX after enabling HTTPS
+  ansible.builtin.systemd_service:
+    name: nginx
+    state: reloaded
+  when: nginx_https.changed
+
+- name: Install loaded-certificate monitoring units
+  ansible.builtin.template:
+    src: "status.{{ item }}.j2"
+    dest: "/etc/systemd/system/julim-certificate-status.{{ item }}"
+    mode: '0644'
+  loop: [service, timer]
+  register: status_units
+
+- name: Enable hourly loaded-certificate checks
+  ansible.builtin.systemd_service:
+    name: julim-certificate-status.timer
+    daemon_reload: "{{ status_units.changed }}"
+    enabled: true
+    state: started

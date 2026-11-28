@@ -1,0 +1,65 @@
+---
+- name: Issue the initial certificate using the isolated webroot
+  become_user: "{{ certificate.user }}"
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/certbot
+      - certonly
+      - --non-interactive
+      - --agree-tos
+      - --email
+      - "{{ julim_acme_email }}"
+      - --server
+      - "{{ julim_acme_directory }}"
+      - --config-dir
+      - "{{ certificate.state }}/config"
+      - --work-dir
+      - "{{ certificate.state }}/work"
+      - --logs-dir
+      - "{{ certificate.state }}/log"
+      - --cert-name
+      - "{{ certificate.name }}"
+      - --webroot
+      - -w
+      - "/var/www/julim-acme/{{ certificate.name }}"
+      - -d
+      - "{{ certificate.hostname }}"
+      - --no-directory-hooks
+      - --deploy-hook
+      - "{{ certificate.hook }}"
+    creates: "{{ certificate.state }}/config/live/{{ certificate.name }}/fullchain.pem"
+
+- name: Validate the lineage before activating services
+  ansible.builtin.include_tasks:
+    file: check_certificate.yml
+    apply:
+      become_user: "{{ certificate.user }}"
+
+- name: Recover a previously failed certificate deployment without reissuing
+  become_user: "{{ certificate.user }}"
+  ansible.builtin.command:
+    argv: ["{{ certificate.hook }}"]
+  environment:
+    RENEWED_LINEAGE: "{{ certificate.state }}/config/live/{{ certificate.name }}"
+  changed_when: false
+
+- name: Install the certificate renewal service
+  ansible.builtin.template:
+    src: renew.service.j2
+    dest: "/etc/systemd/system/julim-acme-{{ certificate.name }}.service"
+    mode: '0644'
+  register: renewal_service
+
+- name: Install the certificate renewal timer
+  ansible.builtin.template:
+    src: renew.timer.j2
+    dest: "/etc/systemd/system/julim-acme-{{ certificate.name }}.timer"
+    mode: '0644'
+  register: renewal_timer
+
+- name: Schedule renewal twice daily with jitter
+  ansible.builtin.systemd_service:
+    name: "julim-acme-{{ certificate.name }}.timer"
+    daemon_reload: "{{ renewal_service.changed or renewal_timer.changed }}"
+    enabled: true
+    state: started

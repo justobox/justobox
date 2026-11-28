@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+case "$1" in
+    show)
+        printf '%s\n' LoadState=loaded ActiveState=active UnitFileState=enabled
+        ;;
+    is-enabled)
+        echo enabled
+        ;;
+    daemon-reload)
+        ;;
+    start|restart|reload)
+        printf '%s %s\n' "$1" "$2" >> "$JULIM_SYSTEMCTL_LOG"
+        ;;
+    *)
+        echo "Unexpected fixture systemctl command: $1" >&2
+        exit 1
+        ;;
+esac

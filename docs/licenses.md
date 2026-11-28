@@ -218,6 +218,52 @@ JNI workspace grants and requires Unicode-only and combined MIT/Apache notices.
 The supported operator workflow selects [Certbot 5.10.0](https://github.com/certbot/certbot/releases/tag/v5.10.0)
 with the built-in webroot authenticator. The [tagged license](https://github.com/certbot/certbot/blob/v5.10.0/LICENSE.txt)
 specifies Apache-2.0 and records MIT-attributed nginx plugin code. Julim
-does not bundle or install Certbot, its Python dependencies, or a Certbot
-image. Any redistribution must review the exact distribution and retain
+does not bundle Certbot, its Python dependencies, or a Certbot image. The optional
+Ansible deployment below installs the distribution-maintained Certbot package.
+Any redistribution must review the exact distribution and retain
 applicable license, copyright and NOTICE text and mark modified files.
+
+## Ansible server provisioning
+
+The [optional Ansible workflow](../ansible/README.md) installs independently
+distributed OS packages/tools under the approved exception. It adds no Julim
+crate dependency or copied upstream application code. Its controller requirements
+are pinned in [requirements.txt](../ansible/requirements.txt). The exact installed
+wheel license files and metadata were inspected during local verification:
+
+| Component / PyPI revision | Selected terms / obligations |
+| --- | --- |
+| ansible-core 2.19.4 | GPL-3.0-or-later, solely as an independent automation tool under the exception. Preserve COPYING, supplemental Apache/BSD/MIT/PSF notices, and corresponding-source obligations on redistribution. |
+| Jinja2 3.1.6; MarkupSafe 3.0.4 | BSD-3-Clause; preserve copyright, conditions and disclaimer. |
+| PyYAML 6.0.4 | MIT; preserve copyright and permission notice. |
+| packaging 26.4 | BSD-2-Clause selected independently of Apache-2.0; preserve copyright, conditions and disclaimer. |
+| resolvelib 1.2.1 | ISC; preserve copyright and permission notice/disclaimer. |
+| cryptography 50.0.2 | BSD-3-Clause selected independently of Apache-2.0; preserve its notices. Binary-wheel bundled components require an additional inventory before redistribution. |
+| cffi 2.1.1 | MIT-0 primary grant; retain the complete license file and review bundled libffi/system components before redistribution. |
+| pycparser 3.12 | BSD-3-Clause; preserve copyright, conditions and disclaimer. |
+
+These are operator/controller tools from the exact PyPI releases, not shipped
+with the Julim executable. Python/venv, pip/setuptools, OpenSSL, systemd,
+nftables, ACL utilities, CA certificates and distribution PostgreSQL/Certbot
+packages remain independently distributed OS/tools. Local validation used the
+already recorded Rust/Debian image, with distribution NGINX for syntax checks;
+it did not redistribute those tools or install a selected RustFS release.
+
+Deployment requires operator-supplied immutable RustFS and Julim executable
+checksums and exact-release license/build review references. Before selecting a
+RustFS binary, review its full direct/transitive graph and bundled assets against
+this repository's non-GPL application policy; a headline project license is not
+enough. No RustFS release or artifact is preapproved here. NGINX's exact package
+and signing-key checksum are likewise inventory inputs. NGINX uses its BSD-like
+license; review the chosen package's complete notices and any modules before use.
+Preserve upstream provenance and attribution with distributed binaries.
+
+Each provisioned host records exact binary/source package versions, hashes of
+installed copyright files, and artifact review references under
+`/var/lib/julim-deployment`. OS package terms remain authoritative in
+`/usr/share/doc/<package>/copyright` and `/usr/share/common-licenses`.
+Review the selected revisions before deployment and preserve these notices,
+corresponding source/offers where required, and the chosen source-delivery
+mechanism before redistributing a VM/image. Host inventory supports review;
+it is not automatic license clearance. Select Julim's own license before external
+distribution, as required above.

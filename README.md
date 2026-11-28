@@ -12,6 +12,9 @@ per-recipient retries and [optional DKIM signing](docs/dkim.md) with DNS record
 output, a bounded publication check and operator rotation guidance. Internet
 deployment acceptance remains incomplete.
 
+[Ansible provisioning](ansible/README.md) prepares dedicated Debian/Ubuntu VMs
+with supplied binaries, PostgreSQL, NGINX, Certbot, systemd and host firewall rules.
+
 All product code is intended to be open source except the separate email
 antifraud service, which may use standard free or SaaS integrations. See
 [scope and tentative pricing](docs/plan.md#open-source-scope-and-tentative-pricing)

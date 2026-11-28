@@ -1,0 +1,39 @@
+---
+- name: Inspect existing firewall tables
+  ansible.builtin.command: nft list tables
+  register: nft_tables
+  changed_when: false
+  check_mode: false
+
+- name: Refuse to take over an existing firewall
+  ansible.builtin.assert:
+    that:
+      - nft_tables.stdout_lines | difference(['table inet julim']) | length == 0
+    fail_msg: Use a dedicated server; reconcile existing firewall managers before provisioning.
+
+- name: Disable the distribution firewall loader without flushing active rules
+  ansible.builtin.systemd_service:
+    name: nftables
+    enabled: false
+
+- name: Install validated IPv4 and IPv6 ingress policy
+  ansible.builtin.template:
+    src: julim.nft.j2
+    dest: /etc/julim/firewall.nft
+    owner: root
+    group: root
+    mode: '0600'
+    validate: /usr/sbin/nft --check --file %s
+
+- name: Install firewall persistence unit
+  ansible.builtin.template:
+    src: julim-firewall.service.j2
+    dest: /etc/systemd/system/julim-firewall.service
+    mode: '0644'
+
+- name: Enable firewall on boot and load it now
+  ansible.builtin.systemd_service:
+    name: julim-firewall
+    daemon_reload: true
+    enabled: true
+    state: reloaded

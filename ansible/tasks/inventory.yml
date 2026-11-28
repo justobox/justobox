@@ -1,0 +1,39 @@
+---
+- name: Create the private deployment provenance directory
+  ansible.builtin.file:
+    path: /var/lib/julim-deployment
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Collect exact installed binary and source package versions
+  ansible.builtin.command:
+    expand_argument_vars: false
+    argv: [dpkg-query, -W, '--showformat=${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n']
+  register: deployment_packages
+  changed_when: false
+
+- name: Record installed package provenance
+  ansible.builtin.copy:
+    content: "{{ deployment_packages.stdout }}\n"
+    dest: /var/lib/julim-deployment/packages.tsv
+    mode: '0600'
+
+- name: Hash retained package copyright notices
+  ansible.builtin.command:
+    argv: [find, /usr/share/doc, -name, copyright, -type, f, -exec, sha256sum, '{}', '+']
+  register: deployment_notices
+  changed_when: false
+
+- name: Record package notice hashes
+  ansible.builtin.copy:
+    content: "{{ deployment_notices.stdout_lines | sort | join('\n') }}\n"
+    dest: /var/lib/julim-deployment/copyright.sha256
+    mode: '0600'
+
+- name: Record selected artifact checksums and license reviews
+  ansible.builtin.copy:
+    content: "{{ {'julim': {'sha256': julim_binary_sha256, 'review': julim_binary_review}, 'rustfs': {'url': julim_rustfs_url, 'sha256': julim_rustfs_sha256, 'review': julim_rustfs_review}, 'nginx': {'version': julim_nginx_version, 'key_sha256': julim_nginx_key_sha256}} | to_nice_json }}\n"
+    dest: /var/lib/julim-deployment/artifacts.json
+    mode: '0600'

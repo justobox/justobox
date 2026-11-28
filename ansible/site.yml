@@ -1,0 +1,44 @@
+---
+- name: Provision a dedicated Debian or Ubuntu Julim server
+  hosts: julim
+  become: true
+  pre_tasks:
+    - name: Validate inventory before changing the server
+      ansible.builtin.import_tasks: tasks/validate.yml
+      tags: [always]
+    - name: Check firewall ownership before changing the server
+      ansible.builtin.import_tasks: tasks/firewall_preflight.yml
+  roles:
+    - baseline
+    - firewall
+    - postgres
+    - rustfs
+    - julim
+    - nginx
+    - acme
+  post_tasks:
+    - name: Record exact deployment components and retained notices
+      ansible.builtin.import_tasks: tasks/inventory.yml
+
+    - name: Start Julim listeners after certificates and migrations are installed
+      ansible.builtin.systemd_service:
+        name: "julim-{{ item.name }}"
+        daemon_reload: true
+        enabled: true
+        state: restarted
+      loop: "{{ julim_listeners }}"
+
+    - name: Check local HTTP readiness
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8080/ready
+      register: readiness
+      retries: 10
+      delay: 2
+      until: readiness.status == 200
+
+    - name: Check the certificate loaded by submission
+      become_user: julim
+      ansible.builtin.command: /usr/local/lib/julim/julim-server certificate-status
+      environment:
+        JULIM_TLS_GENERATIONS: /var/lib/julim/tls
+      changed_when: false

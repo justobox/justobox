@@ -1,0 +1,28 @@
+---
+- name: Refuse an existing lineage for a different hostname
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -in
+      - "{{ certificate.state }}/config/live/{{ certificate.name }}/fullchain.pem"
+      - -noout
+      - -checkhost
+      - "{{ certificate.hostname }}"
+  environment:
+    LC_ALL: C
+  register: certificate_identity
+  changed_when: false
+  failed_when: "certificate_identity.rc != 0 or ('Hostname ' + certificate.hostname + ' does match certificate') not in certificate_identity.stdout"
+
+- name: Refuse an expired certificate before activating services
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -in
+      - "{{ certificate.state }}/config/live/{{ certificate.name }}/fullchain.pem"
+      - -noout
+      - -checkend
+      - '0'
+  changed_when: false

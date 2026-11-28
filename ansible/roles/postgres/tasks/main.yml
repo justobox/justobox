@@ -1,0 +1,52 @@
+---
+- name: Start distribution-managed PostgreSQL
+  ansible.builtin.systemd_service:
+    name: postgresql
+    enabled: true
+    state: started
+
+- name: Read PostgreSQL policy
+  become_user: postgres
+  ansible.builtin.command:
+    argv: [psql, -X, -A, -t, -v, ON_ERROR_STOP=1, -c, "SELECT current_setting('server_version_num')::int >= 150000 AND current_setting('listen_addresses') IN ('localhost', '127.0.0.1', '::1');"]
+  register: postgres_policy
+  changed_when: false
+
+- name: Require a supported private PostgreSQL cluster
+  ansible.builtin.assert:
+    that: postgres_policy.stdout | trim == 't'
+    fail_msg: PostgreSQL must be version 15+ on the default port and listen only on loopback; configure through OS policy.
+
+- name: Bootstrap restricted database roles without rotating existing passwords
+  become_user: postgres
+  ansible.builtin.command:
+    argv: [psql, -X, -v, ON_ERROR_STOP=1, -d, postgres]
+    stdin: "{{ lookup('file', 'bootstrap.sql') }}"
+  environment:
+    JULIM_MIGRATOR_PASSWORD: "{{ julim_migrator_password }}"
+    JULIM_RUNTIME_PASSWORD: "{{ julim_runtime_password }}"
+  register: postgres_bootstrap
+  changed_when: "'CREATE' in postgres_bootstrap.stdout"
+  no_log: true
+
+- name: Verify supplied credentials before replacing any application password files
+  ansible.builtin.command:
+    argv: [psql, -X, -w, -A, -t, -h, '127.0.0.1', -U, "{{ item.name }}", -d, julim, -v, ON_ERROR_STOP=1, -c, 'SELECT 1']
+  environment:
+    PGPASSWORD: "{{ item.password }}"
+    PGCONNECT_TIMEOUT: '5'
+  loop:
+    - {name: julim_runtime, password: "{{ julim_runtime_password }}"}
+    - {name: julim_migrator, password: "{{ julim_migrator_password }}"}
+  changed_when: false
+  no_log: true
+
+- name: Require PostgreSQL to reject an incorrect runtime password
+  ansible.builtin.command:
+    argv: [psql, -X, -w, -h, '127.0.0.1', -U, julim_runtime, -d, julim, -c, 'SELECT 1']
+  environment:
+    PGPASSWORD: invalid-password-probe
+    PGCONNECT_TIMEOUT: '5'
+  register: rejected_password
+  failed_when: rejected_password.rc == 0
+  changed_when: false

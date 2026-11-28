@@ -1,0 +1,22 @@
+# Ansible owns only this table. Loading is one atomic nft transaction.
+add table inet julim
+flush table inet julim
+table inet julim {
+    chain input {
+        type filter hook input priority 0; policy drop;
+        ct state established,related accept
+        ct state invalid drop
+        iifname "lo" accept
+        meta l4proto { icmp, ipv6-icmp } accept
+        udp sport 67 udp dport 68 accept
+        udp sport 547 udp dport 546 accept
+{% for network in julim_admin_networks %}
+        {{ 'ip6' if ':' in network else 'ip' }} saddr {{ network }} tcp dport {{ julim_ssh_port | int }} accept
+{% endfor %}
+        # HTTP-01 validation must be reachable by the certificate authority.
+        tcp dport 80 accept
+{% for network in julim_client_networks %}
+        {{ 'ip6' if ':' in network else 'ip' }} saddr {{ network }} tcp dport { 25, 443, 465 } accept
+{% endfor %}
+    }
+}

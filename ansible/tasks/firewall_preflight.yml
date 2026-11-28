@@ -1,0 +1,38 @@
+---
+- name: Discover conflicting firewall managers
+  ansible.builtin.service_facts:
+
+- name: Refuse an active or enabled competing firewall manager
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.services.get(item, {}).get('state', '') != 'running'
+      - ansible_facts.services.get(item, {}).get('status', '') != 'enabled'
+    fail_msg: Reconcile and disable competing firewall managers on this dedicated server first.
+  loop: [ufw.service, firewalld.service, netfilter-persistent.service]
+
+- name: Check for installed firewall inspection tools
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: [/usr/sbin/nft, /usr/sbin/iptables-legacy-save, /usr/sbin/ip6tables-legacy-save]
+  register: firewall_tools
+
+- name: Inspect existing policies without changing them
+  ansible.builtin.command:
+    argv: "{{ [item.item, 'list', 'tables'] if item.item == '/usr/sbin/nft' else [item.item] }}"
+  loop: "{{ firewall_tools.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.stat.exists
+  register: existing_firewalls
+  changed_when: false
+  check_mode: false
+
+- name: Require exclusive ownership of host input filtering
+  ansible.builtin.assert:
+    that:
+      - "(item.stdout_lines | difference(['table inet julim']) | length == 0) if item.item.item == '/usr/sbin/nft' else (item.stdout_lines | select('match', '^\\*') | list | length == 0)"
+    fail_msg: Existing firewall policies require operator reconciliation; no rules were changed.
+  loop: "{{ existing_firewalls.results }}"
+  loop_control:
+    label: "{{ item.item.item }}"
+  when: item.stdout is defined

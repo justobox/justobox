@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${RENEWED_LINEAGE:-}" != /var/lib/julim-web-acme/config/live/web ]]; then
+    echo 'Unexpected web certificate lineage' >&2
+    exit 1
+fi
+/usr/sbin/nginx -t
+/usr/bin/systemctl reload nginx

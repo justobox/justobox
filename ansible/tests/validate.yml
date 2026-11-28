@@ -1,0 +1,152 @@
+---
+- name: Validate generated deployment artifacts without provisioning a server
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../group_vars/all.yml
+  tasks:
+    - name: Require explicit disposable-container validation
+      ansible.builtin.assert:
+        that: lookup('env', 'JULIM_VALIDATION_DISPOSABLE') == '1'
+
+    - name: Select a nonstandard SSH port and dual-stack client networks
+      ansible.builtin.set_fact:
+        julim_web_hostname: inbox.example.test
+        julim_mail_hostname: mail.example.test
+        julim_ssh_port: 2222
+        julim_client_networks: ["192.0.2.0/24", "2001:db8::/32"]
+
+    - name: Render firewall configuration
+      ansible.builtin.template:
+        src: ../roles/firewall/templates/julim.nft.j2
+        dest: /tmp/julim-validation.nft
+        mode: '0600'
+
+    - name: Apply firewall in the disposable validation container only
+      ansible.builtin.command: nft -f /tmp/julim-validation.nft
+      changed_when: false
+
+    - name: Read effective firewall rules
+      ansible.builtin.command: nft --json list table inet julim
+      register: firewall
+      changed_when: false
+
+    - name: Require default deny and only supported service ports
+      ansible.builtin.assert:
+        that:
+          - "'\"policy\": \"drop\"' in firewall.stdout"
+          - "'2222' in firewall.stdout"
+          - "'465' in firewall.stdout"
+          - "'443' in firewall.stdout"
+          - "'587' not in firewall.stdout"
+          - "'5432' not in firewall.stdout"
+          - "'9000' not in firewall.stdout"
+          - "'2001:db8::' in firewall.stdout"
+
+    - name: Render managed submission service
+      ansible.builtin.set_fact:
+        submission_unit: "{{ lookup('template', '../roles/julim/templates/listener.service.j2', template_vars={'listener': {'name': 'submission', 'command': 'submission', 'port': 465}}) }}"
+
+    - name: Require unprivileged listeners with bounded capabilities and private TLS storage
+      ansible.builtin.assert:
+        that:
+          - "'User=julim' in submission_unit"
+          - "'AmbientCapabilities=CAP_NET_BIND_SERVICE' in submission_unit"
+          - "'ExecStart=/usr/local/lib/julim/julim-server submission' in submission_unit"
+          - "'EnvironmentFile=/etc/julim/submission.env' in submission_unit"
+          - "'ProtectSystem=strict' in submission_unit"
+
+    - name: Render renewal service for the mail certificate
+      ansible.builtin.set_fact:
+        renewal_unit: "{{ lookup('template', '../roles/acme/templates/renew.service.j2', template_vars={'certificate': {'name': 'mail', 'user': 'julim', 'hostname': julim_mail_hostname, 'state': '/var/lib/julim/acme', 'hook': '/usr/local/lib/julim/mail-deploy'}}) }}"
+
+    - name: Require isolated Certbot state and explicit deployment hook
+      ansible.builtin.assert:
+        that:
+          - "'User=julim' in renewal_unit"
+          - "'--no-directory-hooks' in renewal_unit"
+          - "'--deploy-hook /usr/local/lib/julim/mail-deploy' in renewal_unit"
+          - "'--config-dir /var/lib/julim/acme/config' in renewal_unit"
+          - "'--force-renewal' not in renewal_unit"
+
+    - name: Create the official package's service identity in the fixture
+      ansible.builtin.user:
+        name: nginx
+        system: true
+        create_home: false
+
+    - name: Validate initial HTTP challenge routing through NGINX itself
+      ansible.builtin.template:
+        src: ../roles/nginx/templates/nginx.conf.j2
+        dest: /tmp/julim-nginx.conf
+        mode: '0600'
+        validate: /usr/sbin/nginx -t -c %s
+      vars:
+        nginx_tls: false
+
+    - name: Prepare a private TLS fixture directory
+      ansible.builtin.file:
+        path: /var/lib/julim-web-acme/config/live/web
+        state: directory
+        mode: '0700'
+
+    - name: Generate a disposable certificate for configuration validation
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - req
+          - -x509
+          - -newkey
+          - rsa:2048
+          - -nodes
+          - -subj
+          - /CN=inbox.example.test
+          - -addext
+          - subjectAltName=DNS:inbox.example.test
+          - -days
+          - '1'
+          - -keyout
+          - /var/lib/julim-web-acme/config/live/web/privkey.pem
+          - -out
+          - /var/lib/julim-web-acme/config/live/web/fullchain.pem
+        creates: /var/lib/julim-web-acme/config/live/web/fullchain.pem
+
+    - name: Validate HTTPS and WebSocket proxy configuration through NGINX itself
+      ansible.builtin.template:
+        src: ../roles/nginx/templates/nginx.conf.j2
+        dest: /tmp/julim-nginx-tls.conf
+        mode: '0600'
+        validate: /usr/sbin/nginx -t -c %s
+      vars:
+        nginx_tls: true
+
+    - name: Accept the certificate for its configured hostname
+      ansible.builtin.include_tasks: ../roles/acme/tasks/check_certificate.yml
+      vars:
+        certificate:
+          name: web
+          hostname: inbox.example.test
+          state: /var/lib/julim-web-acme
+
+    - name: Start the hostname-change failure scenario
+      ansible.builtin.set_fact:
+        hostname_change_rejected: false
+
+    - name: Refuse to reuse a lineage after changing its hostname
+      block:
+        - name: Check the existing certificate against a different requested hostname
+          ansible.builtin.include_tasks: ../roles/acme/tasks/check_certificate.yml
+          vars:
+            certificate:
+              name: web
+              hostname: changed.example.test
+              state: /var/lib/julim-web-acme
+      rescue:
+        - name: Record the expected hostname rejection
+          ansible.builtin.set_fact:
+            hostname_change_rejected: true
+
+    - name: Require a hostname mismatch to stop deployment
+      ansible.builtin.assert:
+        that: hostname_change_rejected

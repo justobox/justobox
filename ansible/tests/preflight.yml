@@ -1,0 +1,10 @@
+---
+- name: Exercise the deployment preflight without installing anything
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../group_vars/all.yml
+  tasks:
+    - name: Validate the supplied inventory
+      ansible.builtin.import_tasks: ../tasks/validate.yml

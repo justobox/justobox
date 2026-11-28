@@ -1,0 +1,41 @@
+---
+# Release artifacts and secrets are deliberately supplied by inventory/Vault.
+julim_web_hostname: ''
+julim_mail_hostname: ''
+julim_acme_email: ''
+julim_acme_directory: https://acme-v02.api.letsencrypt.org/directory
+julim_ssh_port: "{{ ansible_port | default(22) }}"
+julim_admin_networks: ['0.0.0.0/0', '::/0']
+julim_client_networks: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7']
+julim_allow_public_access: false
+julim_nginx_channel: stable
+julim_nginx_version: ''
+julim_nginx_key_sha256: ''
+julim_binary_source: ''
+julim_binary_sha256: ''
+julim_binary_review: ''
+julim_rustfs_url: ''
+julim_rustfs_sha256: ''
+julim_rustfs_review: ''
+julim_rustfs_data: /var/lib/rustfs/data
+julim_tls_trust_file: /etc/ssl/certs/ca-certificates.crt
+julim_runtime_password: ''
+julim_migrator_password: ''
+julim_rustfs_access_key: ''
+julim_rustfs_secret_key: ''
+julim_certbot_package: certbot
+julim_listeners:
+  - {name: http, command: '', port: 8080}
+  - {name: smtp, command: smtp, port: 25}
+  - {name: submission, command: submission, port: 465}
+julim_certificates:
+  - name: web
+    user: root
+    hostname: "{{ julim_web_hostname }}"
+    state: /var/lib/julim-web-acme
+    hook: /usr/local/lib/julim/web-deploy
+  - name: mail
+    user: julim
+    hostname: "{{ julim_mail_hostname }}"
+    state: /var/lib/julim/acme
+    hook: /usr/local/lib/julim/mail-deploy

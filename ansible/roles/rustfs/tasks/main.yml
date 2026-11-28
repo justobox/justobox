@@ -1,0 +1,40 @@
+---
+- name: Install the reviewed standalone RustFS binary
+  ansible.builtin.get_url:
+    url: "{{ julim_rustfs_url }}"
+    dest: /usr/local/lib/julim/rustfs
+    checksum: "sha256:{{ julim_rustfs_sha256 }}"
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Configure private RustFS API and console
+  ansible.builtin.template:
+    src: rustfs.env.j2
+    dest: /etc/julim/rustfs.env
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+
+- name: Install RustFS service
+  ansible.builtin.template:
+    src: rustfs.service.j2
+    dest: /etc/systemd/system/rustfs.service
+    mode: '0644'
+
+- name: Start private RustFS service
+  ansible.builtin.systemd_service:
+    name: rustfs
+    daemon_reload: true
+    enabled: true
+    state: restarted
+
+- name: Wait for private object storage readiness
+  ansible.builtin.uri:
+    url: http://127.0.0.1:9000/health/ready
+    status_code: 200
+  register: rustfs_ready
+  retries: 30
+  delay: 2
+  until: rustfs_ready.status == 200

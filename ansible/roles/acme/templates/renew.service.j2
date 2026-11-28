@@ -1,0 +1,21 @@
+[Unit]
+Description=Renew Julim {{ certificate.name }} certificate
+Wants=network-online.target
+After=network-online.target nginx.service
+
+[Service]
+Type=oneshot
+User={{ certificate.user }}
+Environment=PATH=/usr/local/lib/julim:/usr/bin:/bin
+ExecStart=/usr/bin/certbot renew --non-interactive --cert-name {{ certificate.name }} --no-directory-hooks --server {{ julim_acme_directory }} --config-dir {{ certificate.state }}/config --work-dir {{ certificate.state }}/work --logs-dir {{ certificate.state }}/log --deploy-hook {{ certificate.hook }}
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths={{ certificate.state }} /var/www/julim-acme/{{ certificate.name }} {{ '/var/lib/julim/tls' if certificate.name == 'mail' else '/var/log/nginx' }}
+CapabilityBoundingSet={{ 'CAP_DAC_OVERRIDE' if certificate.user == 'root' else '' }}
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=512M
+TasksMax=128
+TimeoutStartSec=15min

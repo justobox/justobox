@@ -1,0 +1,25 @@
+[Unit]
+Description=RustFS private object storage
+After=network.target
+
+[Service]
+User=rustfs
+Group=rustfs
+EnvironmentFile=/etc/julim/rustfs.env
+ExecStart=/usr/local/lib/julim/rustfs {{ julim_rustfs_data }}
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/rustfs
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TasksMax=512
+MemoryMax=2G
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

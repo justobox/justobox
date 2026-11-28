@@ -3,6 +3,7 @@
 /.secrets/
 /.test-secrets-*/
 /.env
+/.venv-ansible/
 __pycache__/
 .ruff_cache/
 /tests/ui/node_modules/

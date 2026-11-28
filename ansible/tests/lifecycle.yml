@@ -1,0 +1,62 @@
+---
+- name: Retry provisioning after files changed in an interrupted earlier run
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../group_vars/all.yml
+  vars:
+    julim_binary_install: {changed: false}
+    julim_credentials_install: {changed: false}
+    julim_env_install: {changed: false}
+    julim_units_install: {changed: false}
+    rustfs_unit: {changed: false}
+    firewall_unit: {changed: false}
+  environment:
+    PATH: "{{ playbook_dir }}:/usr/sbin:/usr/bin:/sbin:/bin"
+    JULIM_SYSTEMCTL_LOG: /tmp/julim-systemctl.log
+  tasks:
+    - name: Require explicit disposable validation
+      ansible.builtin.assert:
+        that: lookup('env', 'JULIM_VALIDATION_DISPOSABLE') == '1'
+
+    - name: Clear service manager call history
+      ansible.builtin.copy:
+        content: ''
+        dest: /tmp/julim-systemctl.log
+        mode: '0600'
+
+    - name: Extract the actual production activation tasks
+      ansible.builtin.copy:
+        dest: /tmp/julim-activation-tasks.yml
+        content: "{{ activation_tasks | to_nice_yaml }}"
+        mode: '0600'
+      vars:
+        site: "{{ lookup('file', '../site.yml') | from_yaml | first }}"
+        rustfs: "{{ lookup('file', '../roles/rustfs/tasks/main.yml') | from_yaml }}"
+        firewall: "{{ lookup('file', '../roles/firewall/tasks/main.yml') | from_yaml }}"
+        activation_tasks:
+          - "{{ site.post_tasks | selectattr('name', 'equalto', 'Start Julim listeners after certificates and migrations are installed') | first }}"
+          - "{{ rustfs | selectattr('name', 'equalto', 'Start private RustFS service') | first }}"
+          - "{{ firewall | selectattr('name', 'equalto', 'Enable firewall on boot and load it now') | first }}"
+
+    - name: Complete activation twice with no newly changed files
+      ansible.builtin.include_tasks: /tmp/julim-activation-tasks.yml
+      loop: [first-retry, second-retry]
+      loop_control:
+        loop_var: retry_attempt
+
+    - name: Read actions requested from the service manager
+      ansible.builtin.slurp:
+        src: /tmp/julim-systemctl.log
+      register: service_actions
+
+    - name: Require both retries to activate installed files and restore kernel rules
+      ansible.builtin.assert:
+        that:
+          - "(service_actions.content | b64decode).splitlines() | select('equalto', 'restart julim-http') | list | length == 2"
+          - "(service_actions.content | b64decode).splitlines() | select('equalto', 'restart julim-smtp') | list | length == 2"
+          - "(service_actions.content | b64decode).splitlines() | select('equalto', 'restart julim-submission') | list | length == 2"
+          - "(service_actions.content | b64decode).splitlines() | select('equalto', 'restart rustfs') | list | length == 2"
+          - "(service_actions.content | b64decode).splitlines() | select('equalto', 'reload julim-firewall') | list | length == 2"
+        fail_msg: "{{ service_actions.content | b64decode }}"
