@@ -1,9 +1,11 @@
 use crate::fixture::{
-    reissue_link, register_account, setup_token, wire, HttpResponse, Stack, PASSWORD,
+    reissue_link, register_account, register_with_password, setup_token, wire, HttpResponse,
+    SmtpConversation, Stack, PASSWORD,
 };
 use serde_json::{json, Value};
 
 const EMAIL: &str = "first@example.test";
+const REPLACEMENT: &str = "replacement-pass-phrase-321";
 
 #[test]
 #[ignore = "owns an isolated disposable Compose project"]
@@ -68,6 +70,164 @@ fn when_a_setup_link_expires_the_operator_can_issue_a_new_link() {
     assert_eq!(register_account(&stack, EMAIL, &fresh).json()["username"], EMAIL);
 }
 
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
+fn when_setup_is_closed_setup_link_names_the_administrator_and_offers_a_reset() {
+    let mut stack = Stack::start();
+    given_administrator(&mut stack);
+    let output = stack.compose(&["run", "--rm", "--no-deps", "migrate", "setup-link"]);
+    assert!(!output.contains("/setup#"));
+    assert!(output.contains("First-run setup is closed"));
+    assert!(output.contains(EMAIL));
+    assert!(output.contains("setup-link --reset"));
+}
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
+fn when_the_administrator_password_is_forgotten_a_reset_link_restores_access_without_data_loss() {
+    let mut stack = Stack::start();
+    let cookie = given_administrator_with_mail_and_session(&mut stack);
+    assert_reset_replaces_its_predecessor_and_redeems_once(&stack);
+    assert_new_password_replaces_old_access_and_data_survives(&stack, &cookie);
+    assert_reset_writes_require_a_claim(&stack);
+}
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
+fn when_accounts_exist_without_an_administrator_identity_setup_link_and_reset_refuse() {
+    let stack = Stack::start();
+    stack.sql(
+        "INSERT INTO justobox.accounts (tenant_id, account_id, address)
+         VALUES (1, 1, 'legacy@example.test')",
+    );
+    let output = stack.compose(&["run", "--rm", "--no-deps", "migrate", "setup-link"]);
+    assert!(output.contains("First-run setup is closed"));
+    assert!(output.contains("no instance administrator with a password identity"));
+    assert!(!output.contains("/setup#"));
+    assert!(!output.contains("legacy@example.test"));
+    let reset = stack.compose(&["run", "--rm", "--no-deps", "migrate", "setup-link", "--reset"]);
+    assert!(reset.contains("nothing to reset"));
+    assert!(!reset.contains("/setup#"));
+}
+
+fn given_administrator(stack: &mut Stack) {
+    stack.enable_browser();
+    let token = reissue_link(stack);
+    assert_eq!(register_account(stack, EMAIL, &token).status, 200);
+}
+
+fn given_administrator_with_mail_and_session(stack: &mut Stack) -> String {
+    given_administrator(stack);
+    // Mail delivered before the reset must survive it.
+    let mut conversation = SmtpConversation::connect(stack);
+    assert!(conversation.envelope(EMAIL.as_bytes()).starts_with(b"250"));
+    let message = include_bytes!("../deployment_support/smtp-message.eml");
+    assert!(conversation.send(message).starts_with(b"250"));
+    let session = post(
+        stack,
+        "/session",
+        json!({"username": EMAIL, "password": PASSWORD}),
+    );
+    assert_eq!(session.status, 200);
+    let cookie = session
+        .headers
+        .lines()
+        .find_map(|line| line.strip_prefix("Set-Cookie: justobox_session="))
+        .expect("sign-in issues a session cookie")
+        .to_owned();
+    assert_eq!(browser_state(stack, &cookie).status, 200);
+    cookie
+}
+
+fn issue_reset_link(stack: &Stack) -> String {
+    let output = stack.compose(&["run", "--rm", "--no-deps", "migrate", "setup-link", "--reset"]);
+    assert!(output.contains(EMAIL));
+    setup_token(&output, stack.browser_origin())
+}
+
+fn assert_reset_replaces_its_predecessor_and_redeems_once(stack: &Stack) {
+    // Issuing a reset link replaces any outstanding link.
+    let stale = issue_reset_link(stack);
+    let fresh = issue_reset_link(stack);
+    assert_eq!(register_with_password(stack, EMAIL, &stale, REPLACEMENT).status, 403);
+    // A mistyped administrator address is rejected without consuming the link.
+    assert_eq!(
+        register_with_password(stack, "wrong@example.test", &fresh, REPLACEMENT).status,
+        403
+    );
+    assert_eq!(register_with_password(stack, EMAIL, &fresh, REPLACEMENT).status, 200);
+    // The link is consumed by its successful use.
+    assert_eq!(
+        register_with_password(stack, EMAIL, &fresh, REPLACEMENT).status,
+        403
+    );
+}
+
+fn assert_reset_writes_require_a_claim(stack: &Stack) {
+    let privileges = stack.sql(
+        "SELECT has_any_column_privilege('justobox_runtime', 'justobox.admin_reset_claim', 'INSERT,UPDATE'),
+                has_column_privilege('justobox_runtime', 'justobox.admin_credential', 'identity_id', 'UPDATE'),
+                has_table_privilege('justobox_runtime', 'justobox.admin_credential', 'SELECT'),
+                has_table_privilege('justobox_runtime', 'justobox.admin_reset_grant', 'SELECT')",
+    );
+    assert_eq!(privileges.trim(), "f|f|f|f");
+    // Without a claim bound to a live reset link, no credential row is visible.
+    let unclaimed = stack.sql(
+        "\\set ON_ERROR_STOP off
+         BEGIN;
+         SET LOCAL ROLE justobox_runtime;
+         UPDATE justobox.admin_credential SET password_hash = 'rejected';
+         ROLLBACK;",
+    );
+    assert!(unclaimed.lines().any(|line| line == "UPDATE 0"));
+    // Direct claims cannot be recorded; only the gated grant view may insert.
+    let direct = stack.sql(
+        "\\set ON_ERROR_STOP off
+         BEGIN;
+         SET LOCAL ROLE justobox_runtime;
+         INSERT INTO justobox.admin_reset_claim (claimed_by, token_hash)
+         VALUES (pg_current_xact_id(), sha256(convert_to('unused', 'UTF8')));
+         \\echo :SQLSTATE
+         ROLLBACK;",
+    );
+    assert!(direct.lines().any(|line| line == "42501"));
+    assert_eq!(
+        stack
+            .sql("SELECT count(*) FROM justobox.admin_reset_claim")
+            .trim(),
+        "1"
+    );
+}
+
+fn assert_new_password_replaces_old_access_and_data_survives(stack: &Stack, cookie: &str) {
+    assert_eq!(
+        post(
+            stack,
+            "/session",
+            json!({"username": EMAIL, "password": PASSWORD})
+        )
+        .status,
+        401
+    );
+    assert_eq!(
+        post(
+            stack,
+            "/session",
+            json!({"username": EMAIL, "password": REPLACEMENT})
+        )
+        .status,
+        200
+    );
+    assert_eq!(browser_state(stack, cookie).status, 401);
+    assert_eq!(
+        stack
+            .sql("SELECT count(*) FROM justobox.messages WHERE tenant_id = 1 AND account_id = 1")
+            .trim(),
+        "1"
+    );
+    assert_eq!(stack.sql("SELECT count(*) FROM justobox.accounts").trim(), "1");
+}
+
 fn assert_registration_requires_a_claim(stack: &Stack) {
     let privileges = stack.sql(
         "SELECT bool_or(has_any_column_privilege('justobox_runtime', relation, 'INSERT,UPDATE'))
@@ -92,5 +252,10 @@ fn post(stack: &Stack, path: &str, body: Value) -> HttpResponse {
         "POST {path} HTTP/1.1\r\nOrigin: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
         stack.browser_origin(), body.to_string().len()
     );
+    wire(stack, request.as_bytes())
+}
+
+fn browser_state(stack: &Stack, cookie: &str) -> HttpResponse {
+    let request = format!("GET /sessions HTTP/1.1\r\nCookie: justobox_session={cookie}\r\n\r\n");
     wire(stack, request.as_bytes())
 }

@@ -19,7 +19,16 @@ pub fn setup_token(log: &str, origin: &str) -> String {
 }
 
 pub fn register_account(stack: &Stack, email: &str, token: &str) -> HttpResponse {
-    let body = json!({"token": token, "email": email, "password": PASSWORD});
+    register_with_password(stack, email, token, PASSWORD)
+}
+
+pub fn register_with_password(
+    stack: &Stack,
+    email: &str,
+    token: &str,
+    password: &str,
+) -> HttpResponse {
+    let body = json!({"token": token, "email": email, "password": password});
     let request = format!(
         "POST /setup HTTP/1.1\r\nOrigin: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
         stack.browser_origin(),

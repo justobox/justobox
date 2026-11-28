@@ -21,13 +21,56 @@ pub(crate) struct RegisteredAccount {
 
 pub fn announce(db: &mut Client) -> Result<(), crate::Error> {
     let origin = Origin::load()?;
-    if !origin.allows_setup() {
-        eprintln!("First-run setup requires HTTPS or a loopback browser origin.");
-        return Ok(());
+    match repository::setup_state(db)? {
+        repository::SetupState::Closed {
+            administrators: Some(administrators),
+        } => {
+            // Email addresses only; password material never leaves the database.
+            println!("First-run setup is closed; instance administrator: {administrators}.");
+            println!(
+                "Forgot the administrator password? Run 'setup-link --reset' to issue a reset link."
+            );
+        }
+        repository::SetupState::Closed { administrators: None } => {
+            println!("First-run setup is closed; no instance administrator with a password identity is configured.");
+            println!("Recover access by replacing the password hash as documented in docs/browser-inbox.md.");
+        }
+        repository::SetupState::Open => {
+            if !origin.allows_setup() {
+                eprintln!("First-run setup requires HTTPS or a loopback browser origin.");
+                return Ok(());
+            }
+            let token = browser_auth::random_token()?;
+            if repository::issue_link(db, &token)? {
+                println!("Create the first Justobox administrator (link expires in 30 minutes)\n{}/setup#{token}", origin.as_str());
+            }
+        }
     }
-    let token = browser_auth::random_token()?;
-    if repository::issue_link(db, &token)? {
-        println!("Create the first Justobox administrator (link expires in 30 minutes)\n{}/setup#{token}", origin.as_str());
+    Ok(())
+}
+
+pub fn announce_reset(db: &mut Client) -> Result<(), crate::Error> {
+    let origin = Origin::load()?;
+    match repository::setup_state(db)? {
+        repository::SetupState::Closed {
+            administrators: Some(administrators),
+        } => {
+            if !origin.allows_setup() {
+                eprintln!("Administrator password reset requires HTTPS or a loopback browser origin.");
+                return Ok(());
+            }
+            let token = browser_auth::random_token()?;
+            repository::issue_reset_link(db, &token)?;
+            println!("Reset the password for the instance administrator: {administrators}");
+            println!("Open the link and submit the administrator email with a new password (expires in 30 minutes):");
+            println!("{}/setup#{token}", origin.as_str());
+        }
+        repository::SetupState::Closed { administrators: None } => {
+            println!("No instance administrator with a password identity is configured; there is nothing to reset.");
+        }
+        repository::SetupState::Open => {
+            println!("No account exists yet; run 'setup-link' to create the first administrator.");
+        }
     }
     Ok(())
 }
@@ -54,17 +97,24 @@ pub(crate) fn register(body: Registration) -> Result<RegisteredAccount, Registra
     {
         return Err(InvalidCredentials);
     }
-    if !create_admin(&token, &email, password.as_bytes()).map_err(|_| Unavailable)? {
+    let mut db = repository::connect().map_err(|_| Unavailable)?;
+    if repository::link_is_reset(&mut db, &token).map_err(|_| Unavailable)? {
+        let hash = browser_auth::hash_password(password.as_bytes()).map_err(|_| Unavailable)?;
+        return repository::redeem_reset(&mut db, &token, &email, &hash)
+            .map_err(|_| Unavailable)?
+            .then_some(RegisteredAccount { username: email })
+            .ok_or(InvalidLink);
+    }
+    if !create_admin(&mut db, &token, &email, password.as_bytes()).map_err(|_| Unavailable)? {
         return Err(InvalidLink);
     }
     Ok(RegisteredAccount { username: email })
 }
 
-fn create_admin(token: &str, email: &str, password: &[u8]) -> Result<bool, crate::Error> {
-    let mut db = repository::connect()?;
-    if !repository::link_is_valid(&mut db, token)? {
+fn create_admin(db: &mut Client, token: &str, email: &str, password: &[u8]) -> Result<bool, crate::Error> {
+    if !repository::link_is_valid(db, token)? {
         return Ok(false);
     }
     let hash = browser_auth::hash_password(password)?;
-    repository::redeem_link(&mut db, token, email, &hash)
+    repository::redeem_link(db, token, email, &hash)
 }

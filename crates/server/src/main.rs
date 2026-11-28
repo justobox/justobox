@@ -23,6 +23,7 @@ fn migrate() -> Result<(), Error> {
     transaction.batch_execute(include_str!("../../../migrations/006_outbound.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/007_relay_scheduling.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/008_first_run_setup.sql"))?;
+    transaction.batch_execute(include_str!("../../../migrations/009_admin_reset.sql"))?;
     transaction.commit()?;
     setup::announce(&mut db)
 }
@@ -32,12 +33,12 @@ fn ready() -> bool {
         return false;
     };
     let Ok(row) = db.query_one(
-        "SELECT version, current_user::text FROM justobox.schema_version WHERE version = 8 AND (SELECT count(*) FROM justobox.schema_version WHERE version BETWEEN 3 AND 8)=6",
+        "SELECT version, current_user::text FROM justobox.schema_version WHERE version = 9 AND (SELECT count(*) FROM justobox.schema_version WHERE version BETWEEN 3 AND 9)=7",
         &[],
     ) else {
         return false;
     };
-    row.get::<_, i32>(0) == 8 && row.get::<_, String>(1) == "justobox_runtime"
+    row.get::<_, i32>(0) == 9 && row.get::<_, String>(1) == "justobox_runtime"
 }
 
 fn password_hash() -> Result<(), Error> {
@@ -53,10 +54,14 @@ fn run() -> Result<(), Error> {
     match args.next().as_deref() {
         None => serve_http(),
         Some("migrate") => migrate(),
-        Some("setup-link") => setup::announce(&mut database::connect(
-            "justobox_migrator",
-            "justobox-setup",
-        )?),
+        Some("setup-link") => {
+            let mut db = database::connect("justobox_migrator", "justobox-setup")?;
+            match args.next().as_deref() {
+                None => setup::announce(&mut db),
+                Some("--reset") => setup::announce_reset(&mut db),
+                Some(_) => Err("unknown command".into()),
+            }
+        }
         Some("password-hash") => password_hash(),
         Some("smtp") => smtp::run(),
         Some("submission") => smtp::run_submission(),

@@ -9,7 +9,7 @@ mod http;
 mod smtp;
 mod stack;
 mod first_run;
-pub use first_run::{reissue_link, register_account, setup_token};
+pub use first_run::{reissue_link, register_account, register_with_password, setup_token};
 pub use accounts::Accounts;
 pub use http::{wire, HttpResponse};
 pub use smtp::{SmtpConversation, SmtpMailbox};

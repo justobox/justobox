@@ -42,7 +42,21 @@ on the setup page. Keep the link and logs private. The link expires after
 invalidates the previous one. For a native deployment, run `justobox-server setup-link`
 with the migrator's database settings and the same `JUSTOBOX_BROWSER_ORIGIN` as
 its HTTP listener. Ansible omits the link from its deployment output. Setup
-closes permanently after registration.
+closes permanently after registration; afterwards `setup-link` reports that it
+is closed and names the administrator email (email addresses only, never
+password material). If the administrator password is lost, `docker compose
+run --rm --no-deps migrate setup-link --reset` (or `justobox-server setup-link
+--reset`) prints the administrator email and a reset link that expires in
+30 minutes. Redeeming it submits the administrator email with a new password;
+a mistyped address is rejected without consuming the link, issuing a new reset
+link replaces any outstanding link, the link is usable
+once, data is preserved, and every previous session stops with the old
+password. Issuing a reset link needs
+the migrator's database credentials, so keep them private. It is the
+recommended recovery path: faster and safer than editing password hashes
+directly. Instances whose administrator was provisioned without a password
+identity cannot use it; recover those by replacing the password hash as
+described below.
 The inbox currently provides mailbox access and device controls. Instance
 administration is performed through operator tools.
 
@@ -54,8 +68,9 @@ submit it in the request body.
 
 An operator provisions subsequent accounts and password identities. Usernames are exact,
 case-sensitive ASCII strings of 1–254 bytes; using the account's full email
-address avoids ambiguous names across organizations. There is no public signup,
-password reset endpoint, or default password. For this local milestone,
+address avoids ambiguous names across organizations. There is no public signup
+or default password. For the instance administrator, the supported recovery
+path is `setup-link --reset` above. Other identities have no reset endpoint;
 operators recover access by replacing the password hash, which invalidates all
 sessions for that identity. Keep operator access and database backups protected.
 

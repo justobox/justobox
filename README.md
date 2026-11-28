@@ -41,7 +41,7 @@ and waits for the application to become healthy. Existing credentials are reused
 On Windows, invoke the available Python executable if it is named differently.
 No local Rust installation or Python packages are required to start the stack.
 
-Readiness is at <http://127.0.0.1:8080/ready>; it returns `schema_version=8` with
+Readiness is at <http://127.0.0.1:8080/ready>; it returns `schema_version=9` with
 HTTP 200 after reading PostgreSQL as `justobox_runtime`, or HTTP 503 on failure.
 `/live` reports process liveness independently of PostgreSQL. Both are small
 operational endpoints, bound to host loopback.
@@ -58,7 +58,12 @@ On a fresh database, run `docker compose logs migrate` to find the one-time
 administrator setup link. Open it, enter your email and password, then sign in
 at <http://127.0.0.1:8080/>. The setup link expires after 30 minutes. If setup
 is incomplete, run `docker compose run --rm --no-deps migrate setup-link`
-to generate a new link. Keep the link and migration logs
+to generate a new link. After the administrator exists, the same command
+reports that setup is closed and shows the administrator email. Forgot the
+administrator password? Run `docker compose run --rm --no-deps migrate
+setup-link --reset` to issue a link that sets a new password for that
+administrator; data is preserved and the link is usable once. Keep the links
+and migration logs
 private. See [account provisioning and recovery](docs/browser-inbox.md#local-provisioning-and-recovery)
 for existing installations.
 Sessions last up to 180 days, with a 30-day inactivity limit and revocation controls.
