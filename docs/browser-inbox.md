@@ -1,4 +1,4 @@
-﻿# Password login and local browser inbox
+# Password login and local browser inbox
 
 This increment implements local username/password sign-in, persistent browser
 sessions, a read-only Alpine.js inbox, attachment downloads, live resync hints,
@@ -33,7 +33,26 @@ SSO nor 2FA is implemented or advertised as supported by this increment.
 
 ## Local provisioning and recovery
 
-An operator provisions accounts and password identities. Usernames are exact,
+On an empty database, the server's migration command prints a one-time administrator
+setup link (`docker compose logs migrate` with Compose). Use it to create the
+first mailbox account and password identity, then sign in with the email shown
+on the setup page. Keep the link and logs private. The link expires after
+30 minutes and requires HTTPS or a loopback HTTP origin. While setup is incomplete,
+`docker compose run --rm --no-deps migrate setup-link` prints a fresh link and
+invalidates the previous one. For a native deployment, run `justobox-server setup-link`
+with the migrator's database settings and the same `JUSTOBOX_BROWSER_ORIGIN` as
+its HTTP listener. Ansible omits the link from its deployment output. Setup
+closes permanently after registration.
+The inbox currently provides mailbox access and device controls. Instance
+administration is performed through operator tools.
+
+Future tenant invitations can use the same pattern for emailed and manually
+shared links. Limit issuance to tenant admins, bind the token to the tenant,
+recipient, and role, store only its hash and expiration, and consume it in the
+same transaction that creates access. Keep the token in the URL fragment and
+submit it in the request body.
+
+An operator provisions subsequent accounts and password identities. Usernames are exact,
 case-sensitive ASCII strings of 1–254 bytes; using the account's full email
 address avoids ambiguous names across organizations. There is no public signup,
 password reset endpoint, or default password. For this local milestone,

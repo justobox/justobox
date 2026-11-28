@@ -8,6 +8,7 @@ mod content;
 mod events;
 mod http;
 mod jmap;
+mod setup;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -21,8 +22,9 @@ fn migrate() -> Result<(), Error> {
     transaction.batch_execute(include_str!("../../../migrations/005_submission.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/006_outbound.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/007_relay_scheduling.sql"))?;
+    transaction.batch_execute(include_str!("../../../migrations/008_first_run_setup.sql"))?;
     transaction.commit()?;
-    Ok(())
+    setup::announce(&mut db)
 }
 
 fn ready() -> bool {
@@ -30,12 +32,12 @@ fn ready() -> bool {
         return false;
     };
     let Ok(row) = db.query_one(
-        "SELECT version, current_user::text FROM justobox.schema_version WHERE version = 7 AND (SELECT count(*) FROM justobox.schema_version WHERE version BETWEEN 3 AND 7)=5",
+        "SELECT version, current_user::text FROM justobox.schema_version WHERE version = 8 AND (SELECT count(*) FROM justobox.schema_version WHERE version BETWEEN 3 AND 8)=6",
         &[],
     ) else {
         return false;
     };
-    row.get::<_, i32>(0) == 7 && row.get::<_, String>(1) == "justobox_runtime"
+    row.get::<_, i32>(0) == 8 && row.get::<_, String>(1) == "justobox_runtime"
 }
 
 fn password_hash() -> Result<(), Error> {
@@ -51,6 +53,10 @@ fn run() -> Result<(), Error> {
     match args.next().as_deref() {
         None => serve_http(),
         Some("migrate") => migrate(),
+        Some("setup-link") => setup::announce(&mut database::connect(
+            "justobox_migrator",
+            "justobox-setup",
+        )?),
         Some("password-hash") => password_hash(),
         Some("smtp") => smtp::run(),
         Some("submission") => smtp::run_submission(),

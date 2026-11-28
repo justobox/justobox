@@ -37,7 +37,7 @@ document.addEventListener('alpine:init', () => {
         headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body) });
       if (!response.ok) {
-        if (response.status === 401 && epoch === this.epoch && path !== '/session') {
+        if (response.status === 401 && epoch === this.epoch && this.account) {
           this.clearAccount(); this.status = 'Session ended. Sign in again.';
         }
         const message = response.status === 401 ? 'Sign-in required or credentials incorrect.' :

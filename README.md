@@ -41,7 +41,7 @@ and waits for the application to become healthy. Existing credentials are reused
 On Windows, invoke the available Python executable if it is named differently.
 No local Rust installation or Python packages are required to start the stack.
 
-Readiness is at <http://127.0.0.1:8080/ready>; it returns `schema_version=7` with
+Readiness is at <http://127.0.0.1:8080/ready>; it returns `schema_version=8` with
 HTTP 200 after reading PostgreSQL as `justobox_runtime`, or HTTP 503 on failure.
 `/live` reports process liveness independently of PostgreSQL. Both are small
 operational endpoints, bound to host loopback.
@@ -54,8 +54,13 @@ for request examples and limits; general JMAP client compatibility remains work.
 Authenticated message bodies and attachment downloads use the separate local
 [content endpoints](docs/mime.md), with conservative HTML handling and parsing limits.
 
-Open <http://127.0.0.1:8080/> for the inbox after an operator
-[provisions a password identity](docs/browser-inbox.md#local-provisioning-and-recovery).
+On a fresh database, run `docker compose logs migrate` to find the one-time
+administrator setup link. Open it, enter your email and password, then sign in
+at <http://127.0.0.1:8080/>. The setup link expires after 30 minutes. If setup
+is incomplete, run `docker compose run --rm --no-deps migrate setup-link`
+to generate a new link. Keep the link and migration logs
+private. See [account provisioning and recovery](docs/browser-inbox.md#local-provisioning-and-recovery)
+for existing installations.
 Sessions last up to 180 days, with a 30-day inactivity limit and revocation controls.
 Set `JUSTOBOX_BROWSER_ORIGIN` to the exact browser origin when changing host or port.
 SSO and two-factor authentication are planned extensions; neither is available yet.
@@ -85,8 +90,9 @@ network; PostgreSQL has no published port. The bootstrap superuser creates
 roles and the schema only when the volume is empty. The one-shot migration
 container has the migration credential. The application receives only its
 runtime credential and can read the schema marker but cannot change it. The
-runtime can also look up active recipients and insert/read mailbox messages;
-it cannot provision accounts, edit messages, read/manage credential hashes, or
+runtime can also look up active recipients and insert/read mailbox messages.
+It can create the first account through the one-time setup function. It cannot
+provision subsequent accounts, edit messages, read/manage credential hashes, or
 change the schema. A restricted database function verifies account credentials.
 Changing secret files does not rotate existing PostgreSQL passwords: perform
 an explicit database password rotation and replace the corresponding secret.

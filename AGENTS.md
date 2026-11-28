@@ -1,5 +1,26 @@
 # Repository instructions
 
+Implement application logic, workflows, and transaction orchestration in Rust.
+Use PostgreSQL for schema, constraints, and parameterized data operations.
+Use stored functions or PL/pgSQL only for a critical database boundary that
+Rust and ordinary SQL cannot enforce without weakening guarantees or granting
+broader privileges.
+Document the specific reason beside each exception.
+
+Define structured request, response, and persisted payload schemas with typed
+Rust structs or enums and Serde. Deserialize directly into those types and
+serialize from them. Do not hand-parse structured payloads using generic JSON
+values, string operations, or ad hoc field extraction.
+
+Keep business rules and workflow decisions separate from persistence. Put SQL,
+database transactions, and row mapping in repository modules. Call typed
+repository operations from the business layer and keep transport handling at
+the boundary.
+
+Prioritize a clear, low-friction user experience in every change. Check what a
+new user sees on first run, whether the next action is obvious, and whether
+errors give the user a concrete way to recover.
+
 For every request, read and apply the repository's [$challenge-tdd-review skill](.agents/skills/challenge-tdd-review/SKILL.md). For implementation requests, use exactly one reviewer agent for code and security review, reuse that same agent for every re-review, return feedback to the primary implementer, and resolve findings before finishing. Do not spawn additional review agents for specialties or iterations. For questions and planning, apply its proportional assessment steps.
 
 After final verification and reviews, show the task's final diff and ask for confirmation to commit to the named branch, unless the user has already explicitly authorized that commit. Keep unrelated changes out of the commit.

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Set up Justobox</title>
+  <link rel="stylesheet" href="/assets/inbox.css">
+  <script type="module" src="/assets/setup.js"></script>
+</head>
+<body>
+<main>
+  <header><h1>Set up Justobox</h1></header>
+  <section class="login">
+    <h2>Create the administrator account</h2>
+    <p id="status" role="status" aria-live="polite"></p>
+    <form id="setup" method="post" hidden>
+      <label>Email <input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+      <label>Password <input name="password" id="password" type="password" autocomplete="new-password" maxlength="1024" aria-describedby="password-help" required></label>
+      <p id="password-help">Use 12–1,024 bytes (at least 12 characters for most passwords).</p>
+      <p><button id="visibility" type="button" aria-controls="password">Show password</button></p>
+      <button type="submit">Create account</button>
+    </form>
+    <p><a href="/">Back to sign in</a></p>
+  </section>
+</main>
+</body>
+</html>

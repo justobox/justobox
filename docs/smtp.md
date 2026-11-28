@@ -17,14 +17,24 @@ authenticate the message sender. Internet operation remains stage 3.
 
 ## Try a delivery
 
-Start the stack with `python3 scripts/start.py`. Provision a disposable local
-account explicitly as an administrator (choose unused identifiers and an address):
+Start the stack with `python3 scripts/start.py` and follow
+[first-run setup](browser-inbox.md#local-provisioning-and-recovery). Use your
+administrator email as the local recipient. To provision a separate test
+recipient manually, choose unused account identifiers and an address. When
+provisioning on an empty database, acquire the setup advisory lock in the same
+transaction so manual creation and first-run registration cannot race.
 
 ```bash
-docker compose exec db psql -U justobox_bootstrap -d justobox -v ON_ERROR_STOP=1 -c "INSERT INTO justobox.accounts (tenant_id, account_id, address) VALUES (1, 1, 'me@example.test')"
+docker compose exec -T db psql -U justobox_bootstrap -d justobox -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+SELECT pg_advisory_xact_lock(783684, 1);
+INSERT INTO justobox.accounts (tenant_id, account_id, address)
+VALUES (1, 2, 'me@example.test');
+COMMIT;
+SQL
 ```
 
-Then send with Python's standard library:
+Use the Python standard library to send mail to your account address.
 
 ```python
 from email.message import EmailMessage
@@ -41,10 +51,10 @@ with smtplib.SMTP("127.0.0.1", 2525) as smtp:
     smtp.send_message(message)
 ```
 
-There is no inbox UI or read API yet. Tests verify accepted raw messages using
-the tenant-scoped runtime database role; operators can inspect the local database
-with their administrator access. Message bytes include encoded MIME attachments,
-with SMTP dot transparency removed and original CRLF framing preserved.
+Sign in to the [local inbox](browser-inbox.md) to read the message and download
+its attachment. Tests verify accepted raw messages using the tenant-scoped
+runtime role. Message bytes preserve MIME attachments and CRLF framing after
+SMTP dot transparency is removed.
 
 ## Protocol and resource boundaries
 

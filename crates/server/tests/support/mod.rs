@@ -16,6 +16,10 @@ pub struct Service {
 
 impl Service {
     pub fn given_database_is_unavailable() -> Self {
+        Self::given_origin("http://127.0.0.1:8080")
+    }
+
+    pub fn given_origin(origin: &str) -> Self {
         let _startup = STARTUP.lock().unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
@@ -27,6 +31,7 @@ impl Service {
         ));
         std::fs::write(&secret, "test-password-never-log").unwrap();
         let child = Command::new(env!("CARGO_BIN_EXE_justobox-server"))
+            .env("JUSTOBOX_BROWSER_ORIGIN", origin)
             .env("JUSTOBOX_BIND", address.to_string())
             .env("JUSTOBOX_DB_HOST", "127.0.0.1")
             .env("JUSTOBOX_DB_PORT", "1")

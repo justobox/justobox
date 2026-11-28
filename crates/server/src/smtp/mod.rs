@@ -2,6 +2,7 @@ mod command;
 pub mod relay;
 mod submission;
 mod wire;
+pub use command::address as normalize_address;
 pub use submission::run as run_submission;
 
 use crate::{

@@ -94,3 +94,23 @@ fn test_override_adds_storage_checks_and_the_fixture_mount() {
         .iter()
         .any(|volume| { volume["target"] == "/docker-entrypoint-initdb.d/999_test_delay.sh" }));
 }
+
+#[test]
+#[ignore = "requires the Docker Compose CLI"]
+fn migration_and_app_share_the_operator_origin_and_leave_the_default_to_rust() {
+    let default = model(&[], &[]);
+    let custom = model(
+        &[],
+        &[("JUSTOBOX_BROWSER_ORIGIN", "https://mail.example.test")],
+    );
+    for service in ["migrate", "app"] {
+        assert_eq!(
+            default["services"][service]["environment"]["JUSTOBOX_BROWSER_ORIGIN"],
+            ""
+        );
+        assert_eq!(
+            custom["services"][service]["environment"]["JUSTOBOX_BROWSER_ORIGIN"],
+            "https://mail.example.test"
+        );
+    }
+}

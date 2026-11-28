@@ -13,6 +13,14 @@ pub(crate) fn asset(path: &str) -> Option<Response> {
             include_str!("../web/index.html"),
             "text/html; charset=utf-8",
         ),
+        "/setup" => (
+            include_str!("../web/setup.html"),
+            "text/html; charset=utf-8",
+        ),
+        "/assets/setup.js" => (
+            include_str!("../web/setup.js"),
+            "text/javascript; charset=utf-8",
+        ),
         "/assets/inbox.js" => (
             include_str!("../web/inbox.js"),
             "text/javascript; charset=utf-8",
@@ -76,7 +84,7 @@ fn cookie(token: &str, clear: bool, origin: &Origin) -> String {
 }
 
 pub(crate) fn post(stream: &mut TcpStream, request: &Request, origin: &Origin) -> Response {
-    if !same_origin(request, origin) {
+    if !same_origin(request, origin) || (request.path == "/setup" && !origin.allows_setup()) {
         return forbidden();
     }
     if request.length > 4096 {
@@ -88,6 +96,9 @@ pub(crate) fn post(stream: &mut TcpStream, request: &Request, origin: &Origin) -
     let Ok(body) = read_body(stream, request.length) else {
         return bad_request();
     };
+    if request.path == "/setup" {
+        return register(&body);
+    }
     let Ok(body) = serde_json::from_slice::<Value>(&body) else {
         return bad_request();
     };
@@ -106,6 +117,22 @@ pub(crate) fn post(stream: &mut TcpStream, request: &Request, origin: &Origin) -
         return login(&body, &agent, &address.ip().to_string(), origin);
     }
     revoke(request, &body, &agent, &address.ip().to_string(), origin)
+}
+
+fn register(body: &[u8]) -> Response {
+    use crate::setup::RegistrationFailure;
+    let Ok(registration) = serde_json::from_slice(body) else {
+        return bad_request();
+    };
+    match crate::setup::register(registration) {
+        Ok(account) => Response::json(account),
+        Err(RegistrationFailure::InvalidCredentials) => Response::text(
+            "400 Bad Request",
+            "Enter a valid email and a password of 12 to 1,024 bytes.\n",
+        ),
+        Err(RegistrationFailure::InvalidLink) => forbidden(),
+        Err(RegistrationFailure::Unavailable) => unavailable(),
+    }
 }
 
 fn login(body: &Value, agent: &str, ip: &str, origin: &Origin) -> Response {

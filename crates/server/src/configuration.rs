@@ -5,7 +5,7 @@ use std::{
     env,
     fs::File,
     io::Read,
-    net::{Ipv6Addr, SocketAddr},
+    net::{IpAddr, Ipv6Addr, SocketAddr},
     path::PathBuf,
 };
 use tungstenite::http::uri::Authority;
@@ -69,11 +69,9 @@ pub struct Http {
 
 impl Http {
     pub fn load() -> Result<Self, Error> {
-        let origin =
-            optional("JUSTOBOX_BROWSER_ORIGIN")?.unwrap_or_else(|| "http://127.0.0.1:8080".into());
         Ok(Self {
             bind: optional("JUSTOBOX_BIND")?.unwrap_or_else(|| "0.0.0.0:8080".into()),
-            origin: Origin::parse(origin)?,
+            origin: Origin::load()?,
         })
     }
 }
@@ -81,6 +79,14 @@ impl Http {
 pub struct Origin(String);
 
 impl Origin {
+    pub fn load() -> Result<Self, Error> {
+        Self::parse(
+            optional("JUSTOBOX_BROWSER_ORIGIN")?
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| "http://127.0.0.1:8080".into()),
+        )
+    }
+
     fn parse(value: String) -> Result<Self, Error> {
         let authority = value
             .strip_prefix("http://")
@@ -96,8 +102,31 @@ impl Origin {
         Ok(Self(value))
     }
 
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
     pub fn matches(&self, value: &str) -> bool {
         self.0 == value
+    }
+
+    pub fn allows_setup(&self) -> bool {
+        if self.is_secure() {
+            return true;
+        }
+        let Some(authority) = self
+            .0
+            .strip_prefix("http://")
+            .and_then(|value| value.parse::<Authority>().ok())
+        else {
+            return false;
+        };
+        let host = authority.host();
+        host.eq_ignore_ascii_case("localhost")
+            || host
+                .trim_matches(['[', ']'])
+                .parse::<IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
     }
 
     pub fn is_secure(&self) -> bool {

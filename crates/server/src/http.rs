@@ -24,10 +24,13 @@ pub(crate) struct Response {
 }
 
 impl Response {
-    pub(crate) fn json(body: serde_json::Value) -> Self {
+    pub(crate) fn json(body: impl serde::Serialize) -> Self {
+        let Ok(body) = serde_json::to_vec(&body) else {
+            return Self::text("500 Internal Server Error", "serialization failed\n");
+        };
         Self {
             status: "200 OK",
-            body: body.to_string().into_bytes(),
+            body,
             content_type: "application/json",
             attachment: false,
             cookie: None,
@@ -169,8 +172,14 @@ fn parse(headers: &str) -> Result<Request, Error> {
     parse_fields(&mut request, lines)?;
     if request.length > 0
         && !(request.method == "POST"
-            && ["/jmap", "/session", "/session/logout", "/sessions/revoke"]
-                .contains(&request.path.as_str()))
+            && [
+                "/jmap",
+                "/session",
+                "/session/logout",
+                "/sessions/revoke",
+                "/setup",
+            ]
+            .contains(&request.path.as_str()))
     {
         return Err("unexpected body".into());
     }
@@ -257,7 +266,7 @@ fn route(request: &Request) -> Response {
     }
     match request.path.as_str() {
         "/live" => Response::text("200 OK", "alive\n"),
-        "/ready" if crate::ready() => Response::text("200 OK", "schema_version=7\n"),
+        "/ready" if crate::ready() => Response::text("200 OK", "schema_version=8\n"),
         "/ready" => Response::text("503 Service Unavailable", "unavailable\n"),
         "/account" => account(request),
         path if path.starts_with("/messages/") => match request.identity() {
@@ -330,7 +339,7 @@ pub fn handle(mut stream: TcpStream, origin: &justobox_server::configuration::Or
         }
         Ok(request)
             if request.method == "POST"
-                && ["/session", "/session/logout", "/sessions/revoke"]
+                && ["/session", "/session/logout", "/sessions/revoke", "/setup"]
                     .contains(&request.path.as_str()) =>
         {
             crate::browser::post(&mut stream, &request, origin)

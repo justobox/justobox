@@ -53,6 +53,11 @@ files into the image. No existing crate versions changed.
 | itoa 1.0.19 | [dtolnay/itoa](https://github.com/dtolnay/itoa/tree/9339ca99a43c550b5ee36e2afe524d1c90413461) | MIT OR Apache-2.0 / MIT |
 | zmij 1.0.23 | [dtolnay/zmij](https://github.com/dtolnay/zmij/tree/7b7cc48b58028e8af7be87e94c0c1c8936f1a57c) | MIT / MIT |
 
+The first-run setup uses the already locked Serde 1.0.229 directly for typed
+request and response schemas. The [published source revision](https://github.com/serde-rs/serde/tree/7fc3b4c30c94f73a96ebd1553f2b090d928fc3a8)
+declares MIT OR Apache-2.0. MIT is selected and its copyright and permission
+notice is preserved by the existing image notice generation.
+
 The MIME increment adds the exact crates below without updating existing locked
 versions. Archive license files, release revisions, nested notices, and attribution
 were checked against declarations. MIT is selected independently except for

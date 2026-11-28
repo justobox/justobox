@@ -21,3 +21,6 @@ mod recovery;
 mod smtp;
 #[path = "deployment_cases/submission.rs"]
 mod submission;
+
+#[path = "deployment_cases/setup.rs"]
+mod setup;

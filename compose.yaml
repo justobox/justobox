@@ -44,6 +44,7 @@ services:
     command: [migrate]
     environment:
       JUSTOBOX_DB_PASSWORD_FILE: /run/secrets/migrator
+      JUSTOBOX_BROWSER_ORIGIN: ${JUSTOBOX_BROWSER_ORIGIN:-}
     secrets: [migrator]
     networks: [database]
     depends_on:
@@ -58,7 +59,7 @@ services:
     <<: *runtime-service
     environment:
       JUSTOBOX_DB_PASSWORD_FILE: /run/secrets/runtime
-      JUSTOBOX_BROWSER_ORIGIN: ${JUSTOBOX_BROWSER_ORIGIN:-http://127.0.0.1:8080}
+      JUSTOBOX_BROWSER_ORIGIN: ${JUSTOBOX_BROWSER_ORIGIN:-}
     ports: ["127.0.0.1:${JUSTOBOX_HTTP_PORT:-8080}:8080"]
     healthcheck:
       test: [CMD, /usr/local/bin/justobox-server, check]
