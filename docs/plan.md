@@ -394,6 +394,21 @@ regardless of the selected provider.
   the same file with `compose.test.yaml` for isolated tests. The
   [configuration reference](configuration.md#docker-compose-and-provisioning)
   describes profile selection and relay mode changes.
+- [ ] **Split the app off the database base image.** The app container reuses
+  the pinned `postgres:18` image only for historical convenience; the server
+  has no technical dependency on it. Rebuild the runtime stage on a dedicated
+  minimal base (the same reviewed Debian release or smaller), and update
+  `scripts/review_images.py` and the license inventory to cover the added
+  base as routine bookkeeping — not as a reason to avoid the split.
+- [ ] **Serve the browser through a pinned nginx reverse-proxy image.** Split
+  the browser tier into its own pinned nginx image: it ships the exported
+  `web/` folder, terminates TLS, and reverse-proxies API, session, and
+  WebSocket (`/events`) traffic to the Rust server container, matching what
+  the Ansible nginx role already does for native deployments. Node.js and npm
+  remain build-time tools; the proxy image ships assets, not the toolchain.
+  Keep response headers and the strict CSP identical behind the proxy, update
+  the Compose services, health checks, and profiles for the new tier, and
+  record the added image in the pinned inventory together with its notices.
 
 ## Proposed event log, content storage, and recovery
 
