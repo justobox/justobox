@@ -45,6 +45,18 @@ dependencies, and notices before adding web assets. The local
 [browser inbox](browser-inbox.md) implements these choices for read-only mail;
 calendar and other product events remain future increments.
 
+- [ ] **Migrate first-party JavaScript to TypeScript.** Convert the browser
+  inbox and Playwright UI tests, and require strict type checking for all
+  first-party frontend and JavaScript-toolchain sources. Type UI state, API
+  payloads, and WebSocket events, and validate untrusted data at runtime. Use
+  reviewed Alpine.js as a third-party browser dependency with typed integration.
+- [ ] **Export static frontend assets at build time.** Use Node.js for build,
+  type checking, and UI tests. Export HTML, compiled browser JavaScript, and
+  CSS before building the Rust server. Have Rust serve those assets and keep
+  Node.js, npm, and build dependencies out of deployed packages and images.
+  Verify that a clean build exports the assets and that the existing inbox
+  UI tests pass against a deployed artifact running without Node.js.
+
 **Confirmation modal dialogs are forbidden in the product UX.** Make actions
 reversible and provide immediate feedback with an accessible Undo control.
 Support application undo with **Cmd+Z / Ctrl+Z** across state-changing actions,
