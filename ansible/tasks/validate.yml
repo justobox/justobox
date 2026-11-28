@@ -19,6 +19,8 @@
       - justobox_binary_source | length > 0
       - justobox_binary_sha256 is match('^[a-f0-9]{64}$')
       - justobox_binary_review | length > 0
+      - justobox_web_source | length > 0
+      - justobox_web_review | length > 0
       - justobox_rustfs_url is match('^https://[^\s]+$')
       - "'/latest/' not in justobox_rustfs_url"
       - justobox_rustfs_sha256 is match('^[a-f0-9]{64}$')

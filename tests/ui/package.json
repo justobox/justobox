@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc -p . --noEmit && tsc -p ../../crates/server/web --noEmit",
-    "build": "tsc -p . && tsc -p ../../crates/server/web"
+    "typecheck": "tsc -p . --noEmit && tsc -p ../../crates/server/web --noEmit && tsc -p ../../scripts --noEmit",
+    "build": "tsc -p . && tsc -p ../../scripts"
   },
   "devDependencies": {
     "@types/node": "24.19.4",

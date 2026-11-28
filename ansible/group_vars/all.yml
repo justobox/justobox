@@ -14,6 +14,13 @@ justobox_nginx_key_sha256: ''
 justobox_binary_source: ''
 justobox_binary_sha256: ''
 justobox_binary_review: ''
+# Controller-side path to the web/ folder of the verified release archive
+# (verify the archive with its published .sha256 first). The listener links it
+# through JUSTOBOX_WEB_DIR; the folder is the server's only source of browser
+# assets. Record the review that verified the archive in
+# justobox_web_review.
+justobox_web_source: ''
+justobox_web_review: ''
 justobox_rustfs_url: ''
 justobox_rustfs_sha256: ''
 justobox_rustfs_review: ''

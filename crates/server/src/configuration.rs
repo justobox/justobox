@@ -76,6 +76,28 @@ impl Http {
     }
 }
 
+/// The published web folder that provides the browser assets.
+pub struct Web {
+    pub dir: PathBuf,
+}
+
+impl Web {
+    pub fn load() -> Result<Self, Error> {
+        let dir = env::var_os("JUSTOBOX_WEB_DIR")
+            .filter(|value| !value.as_os_str().is_empty())
+            .map_or_else(default_dir, PathBuf::from);
+        Ok(Self { dir })
+    }
+}
+
+fn default_dir() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .as_deref()
+        .and_then(std::path::Path::parent)
+        .map_or_else(|| PathBuf::from("web"), |dir| dir.join("web"))
+}
+
 pub struct Origin(String);
 
 impl Origin {

@@ -17,7 +17,7 @@ pub(crate) struct Request {
 pub(crate) struct Response {
     status: &'static str,
     body: Vec<u8>,
-    content_type: &'static str,
+    content_type: String,
     attachment: bool,
     cookie: Option<String>,
     application: bool,
@@ -31,7 +31,7 @@ impl Response {
         Self {
             status: "200 OK",
             body,
-            content_type: "application/json",
+            content_type: "application/json".into(),
             attachment: false,
             cookie: None,
             application: false,
@@ -41,7 +41,7 @@ impl Response {
         Self {
             status,
             body: body.as_bytes().into(),
-            content_type: "text/plain",
+            content_type: "text/plain".into(),
             attachment: false,
             cookie: None,
             application: false,
@@ -52,18 +52,18 @@ impl Response {
         Self {
             status: "200 OK",
             body,
-            content_type: "application/octet-stream",
+            content_type: "application/octet-stream".into(),
             attachment: true,
             cookie: None,
             application: false,
         }
     }
 
-    pub(crate) fn asset(body: &str, content_type: &'static str) -> Self {
+    pub(crate) fn asset(body: &str, content_type: &str) -> Self {
         Self {
             status: "200 OK",
             body: body.as_bytes().into(),
-            content_type,
+            content_type: content_type.into(),
             attachment: false,
             cookie: None,
             application: true,
@@ -250,12 +250,12 @@ fn account(request: &Request) -> Response {
     }
 }
 
-fn route(request: &Request) -> Response {
+fn route(request: &Request, assets: &justobox_server::web_assets::Assets) -> Response {
     if request.method != "GET" {
         return Response::text("405 Method Not Allowed", "method not allowed\n");
     }
-    if let Some(asset) = crate::browser::asset(&request.path) {
-        return asset;
+    if let Some(asset) = assets.find(&request.path) {
+        return Response::asset(&asset.body, &asset.content_type);
     }
     match request.path.as_str() {
         "/live" => Response::text("200 OK", "alive\n"),
@@ -316,7 +316,11 @@ pub(crate) fn read_body(
     Ok(body)
 }
 
-pub fn handle(mut stream: TcpStream, origin: &justobox_server::configuration::Origin) {
+pub fn handle(
+    mut stream: TcpStream,
+    origin: &justobox_server::configuration::Origin,
+    assets: &justobox_server::web_assets::Assets,
+) {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     let response = match read_headers(&mut stream).and_then(|headers| parse(&headers)) {
         Ok(request) if request.method == "POST" && request.path == "/jmap" => {
@@ -333,7 +337,7 @@ pub fn handle(mut stream: TcpStream, origin: &justobox_server::configuration::Or
         Ok(request) if request.method == "POST" && crate::browser::accepts_post(&request.path) => {
             crate::browser::post(&mut stream, &request, origin)
         }
-        Ok(request) => route(&request),
+        Ok(request) => route(&request, assets),
         Err(_) => Response::text("400 Bad Request", "bad request\n"),
     };
     response.write(&mut stream);

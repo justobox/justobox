@@ -34,7 +34,15 @@ Go challenging and re-asking on sub-optimal, contradictory behaviour.
 
 Start every new feature in a dedicated Git worktree and feature branch before editing. Inspect existing worktrees and choose the correct base; preserve unrelated work. Keep implementation, tests, reviews, and the final diff in that worktree. Do not commit or merge without the applicable authorization.
 
-Keep application behavior and acceptance tests, protocol clients, domain fixtures, and database fixtures in the implementation language (Rust for Justobox). Keep Python tests for Python automation. A deployment script may start tools, but must not become a parallel application test framework. Preserve coverage when migrating existing tests.
+Keep unit tests and functional tests in the implementation language (Rust for
+Justobox), including protocol clients, domain fixtures, and database fixtures.
+Acceptance tests for the HTTP API and the web surface run in the pinned
+Node.js toolchain under `tests/ui`: browser UI through Playwright and
+wire-level HTTP through `tests/ui/http.mts`. Their compiled output stays
+committed so host and CI runners can start them directly with Node. Keep
+Python tests for Python automation. A deployment script may start tools, but
+must not become a parallel application test framework. Preserve coverage when
+migrating existing tests.
 
 Keep instructions and documentation portable. Use relative links for repository files and skill names for installed skills; do not hard-code usernames, drive letters, or machine-specific absolute paths. Prefer Unix-style paths with forward slashes. Resolve local paths from the current environment when needed.
 

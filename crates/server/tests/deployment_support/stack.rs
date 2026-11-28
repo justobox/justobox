@@ -135,6 +135,11 @@ impl Stack {
         checked(output)
     }
 
+    /// Runs a Compose command whose failure is part of the case under test.
+    pub fn compose_exit(&self, args: &[&str]) -> bool {
+        self.command(args).output().unwrap().status.success()
+    }
+
     pub fn input(&self, args: &[&str], input: &[u8]) -> String {
         let mut child = self
             .command(args)

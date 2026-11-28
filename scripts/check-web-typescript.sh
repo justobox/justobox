@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Strict type check for first-party TypeScript sources and verification that the
-# committed compiled output still matches those sources. Run from the repository
-# root. Requires Node.js 18+ and the pinned test toolchain (tests/ui/package-lock.json).
+# committed compiled runners still match those sources. The deployed web assets
+# are compiled fresh by scripts/export-web.mjs, so only runner scripts that are
+# invoked directly keep committed compiled output. Run from the repository root.
+# Requires Node.js 18+ and the pinned test toolchain (tests/ui/package-lock.json).
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -23,7 +25,7 @@ npm run --silent typecheck
 out="$(mktemp -d)"
 trap 'rm -rf -- "$out"' EXIT
 npx tsc -p . --outDir "$out/runner" >/dev/null
-npx tsc -p ../../crates/server/web --outDir "$out/web" >/dev/null
+npx tsc -p ../../scripts --outDir "$out/scripts" >/dev/null
 
 status=0
 compare() {
@@ -34,8 +36,8 @@ compare() {
   fi
 }
 compare "$out/runner/inbox.mjs" "$ui/inbox.mjs"
-compare "$out/web/inbox.js" "$root/crates/server/web/inbox.js"
-compare "$out/web/setup.js" "$root/crates/server/web/setup.js"
+compare "$out/runner/http.mjs" "$ui/http.mjs"
+compare "$out/scripts/export-web.mjs" "$root/scripts/export-web.mjs"
 if [ "$status" -eq 0 ]; then
   echo "TypeScript sources type-check and the committed output is current."
 fi

@@ -1,4 +1,4 @@
-use crate::fixture::{reissue_link, register_account, Stack};
+use crate::fixture::{register_account, reissue_link, Stack};
 use std::time::{Duration, Instant};
 
 const EMAIL: &str = "startup@example.test";
@@ -45,6 +45,32 @@ fn when_the_database_is_offline_at_startup_the_listener_is_still_announced() {
     assert_startup(&await_listener(&stack), false);
     stack.compose(&["start", "db"]);
     stack.wait_ready(200);
+}
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
+fn when_the_web_folder_is_missing_startup_names_the_export_command_and_exits() {
+    let stack = Stack::start();
+    let started = stack.compose_exit(&[
+        "run",
+        "--no-deps",
+        "-e",
+        "JUSTOBOX_WEB_DIR=/absent-web",
+        "app",
+    ]);
+    assert!(
+        !started,
+        "the app must refuse to start when the web folder is missing"
+    );
+    let logs = app_logs(&stack);
+    assert!(
+        logs.contains("node scripts/export-web.mjs"),
+        "startup must name the export command for recovery: {logs}"
+    );
+    assert!(
+        logs.contains("/absent-web"),
+        "startup must name the configured folder for recovery: {logs}"
+    );
 }
 
 fn assert_startup(logs: &str, pending_setup: bool) {

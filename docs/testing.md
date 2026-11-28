@@ -1,9 +1,11 @@
 # Tests and fixtures
 
-Application behavior, acceptance cases, wire clients, and domain/database/
-deployment fixtures live in Rust. The explicitly requested
-[Playwright UI runner](../tests/ui/README.md) is the scoped browser-test exception;
-Rust still owns its deployment and mail fixtures. Python tests exercise Python automation only.
+Unit and functional tests live in Rust with their protocol clients and
+domain/database/deployment fixtures. Acceptance tests for the HTTP API and the
+web surface run in the pinned [Node toolchain](../tests/ui/README.md), which is
+the requested browser-test exception grown into the API acceptance runner; Rust
+still owns the Compose deployment and mail fixtures. Python tests exercise
+Python automation only.
 This applies to new features as well as extensions to existing coverage. Start
 new features in a dedicated worktree and branch before editing, as required by
 [repository instructions](../AGENTS.md) and `$challenge-tdd-review`.
@@ -22,6 +24,11 @@ python3 -m unittest discover -s tests -v
 # Strict type checking for all first-party TypeScript sources, plus
 # verification that the committed compiled output matches them.
 bash scripts/check-web-typescript.sh
+# Publish the browser asset folder and verify its manifest and files.
+bash scripts/test-export-web.sh
+# Wire-level HTTP acceptance against a locally built server binary.
+cargo build --locked --bin justobox-server
+node tests/ui/http.mjs
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 ruff check scripts tests
@@ -51,9 +58,10 @@ A secondary restore stack owns a separate empty volume.
 The original 10 Rust storage tests still run inside the isolated builder service
 from `compose.test.yaml`, supplied by the Rust recovery fixture. They remain
 ignored in local `cargo test` because their database is intentionally private.
-The 117 host deployment cases are also explicitly ignored in ordinary builds;
-the command above runs them. Docker builds compile and lint all targets, then
-run the 17 local HTTP tests, four local readiness-fixture boundary tests, one
+The 126 host deployment cases are also explicitly ignored in ordinary builds;
+the command above runs them. Docker builds compile and lint all targets, run
+the 25 Node HTTP acceptance cases against the built server binary, and run
+the four local readiness-fixture boundary tests, one
 injected-disconnection fixture case, seven MIME cases and four local TLS submission
 cases, plus eight local DKIM signing/record cases. No fixture requires a live deployment. The [relay increment](outbound.md#verification)
 records outbound acceptance coverage and review status.

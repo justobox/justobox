@@ -21,6 +21,15 @@
     group: root
     mode: '0755'
 
+- name: Install the supplied web assets the browser listener serves
+  ansible.builtin.copy:
+    src: "{{ justobox_web_source }}"
+    dest: /usr/local/lib/justobox/web
+    owner: root
+    group: root
+    mode: '0644'
+    directory_mode: '0755'
+
 - name: Install separate runtime and migration credentials
   ansible.builtin.copy:
     content: "{{ item.secret }}"

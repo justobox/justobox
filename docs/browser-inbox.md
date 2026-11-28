@@ -317,15 +317,15 @@ scenario list.
 
 - The full extended Playwright case passed after the correction: all eight
   scenarios, including the new malformed-payload rejection, run against the
-  compiled TypeScript assets embedded by the Rust server.
+  TypeScript assets served by the Rust server from the published web folder.
 - `npm run typecheck` and `npm run build` in `tests/ui` pass for both strict
   configurations: the browser sources compile without Node typings and the
-  Node runner compiles against them. Compiled output is committed at the
-  served paths; regenerate it with the build command after source edits.
-  `scripts/check-web-typescript.sh` type-checks both projects and fails when
-  the committed output no longer matches the sources; its drift failure was
-  exercised by corrupting a compiled file before rerunning it green, and it is
-  now part of `scripts/check-linux.sh`.
+  Node runner compiles against them. The deployed scripts are compiled fresh
+  into the published web folder by `scripts/export-web.mjs`; the directly
+  invoked runners keep their committed compiled output, and
+  `scripts/check-web-typescript.sh` fails when that output no longer matches
+  its sources; its drift failure was exercised by corrupting a compiled file
+  before rerunning it green, and it is now part of `scripts/check-linux.sh`.
 - `cargo test --locked` passes all active local checks, formatting and
   all-target Clippy with warnings denied pass, and the 205-crate license gate
   is unchanged because no Rust dependency was added. The two npm dev-dependency

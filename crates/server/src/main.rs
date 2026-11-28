@@ -84,13 +84,23 @@ fn serve_http() -> Result<(), Error> {
     // Fail fast for missing credentials, while allowing the database to be offline.
     configuration::Database::load()?.password()?;
     let settings = configuration::Http::load()?;
+    let assets = load_web_assets()?;
     let listener = TcpListener::bind(&settings.bind)?;
     announce_startup(&settings);
     events::initialize();
     workers::serve(listener, move |stream| {
-        http::handle(stream, &settings.origin)
+        http::handle(stream, &settings.origin, &assets)
     })?;
     Ok(())
+}
+
+fn load_web_assets() -> Result<justobox_server::web_assets::Assets, Error> {
+    let web = configuration::Web::load()?;
+    // The published folder is the single asset source; startup exits when it is absent.
+    justobox_server::web_assets::load(&web.dir).map_err(|error| {
+        eprintln!("justobox-http: {error}");
+        error
+    })
 }
 
 fn announce_startup(settings: &configuration::Http) {
