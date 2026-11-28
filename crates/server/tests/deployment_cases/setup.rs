@@ -67,7 +67,9 @@ fn when_a_setup_link_expires_the_operator_can_issue_a_new_link() {
         "0"
     );
     stack.sql("ALTER TABLE justobox.password_credentials DROP CONSTRAINT fixture_reject");
-    assert_eq!(register_account(&stack, EMAIL, &fresh).json()["username"], EMAIL);
+    let account = register_account(&stack, EMAIL, &fresh).json();
+    assert_eq!(account["username"], EMAIL);
+    assert_eq!(account["outcome"], "created");
 }
 
 #[test]
@@ -155,7 +157,9 @@ fn assert_reset_replaces_its_predecessor_and_redeems_once(stack: &Stack) {
         register_with_password(stack, "wrong@example.test", &fresh, REPLACEMENT).status,
         403
     );
-    assert_eq!(register_with_password(stack, EMAIL, &fresh, REPLACEMENT).status, 200);
+    let reset = register_with_password(stack, EMAIL, &fresh, REPLACEMENT);
+    assert_eq!(reset.status, 200);
+    assert_eq!(reset.json()["outcome"], "password_reset");
     // The link is consumed by its successful use.
     assert_eq!(
         register_with_password(stack, EMAIL, &fresh, REPLACEMENT).status,

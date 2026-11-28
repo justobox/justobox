@@ -5,23 +5,68 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Set up Justobox</title>
   <link rel="stylesheet" href="/assets/inbox.css">
-  <script type="module" src="/assets/setup.js"></script>
+  <script defer src="/assets/setup.js"></script>
+  <script defer src="/assets/alpine.js"></script>
 </head>
 <body>
-<main>
+<main x-data="setup">
   <header><h1>Set up Justobox</h1></header>
-  <section class="login">
+  <section class="login" id="account-setup" x-bind:hidden="showDns">
     <h2>Create the administrator account</h2>
-    <p id="status" role="status" aria-live="polite"></p>
-    <form id="setup" method="post" hidden>
+    <p id="status" role="status" aria-live="polite" x-text="accountStatus"></p>
+    <form id="setup" method="post" hidden x-bind:hidden="!accountReady" x-on:submit.prevent="submitAccount($event)">
       <label>Email <input name="email" type="email" autocomplete="username" maxlength="254" required></label>
-      <label>Password <input name="password" id="password" type="password" autocomplete="new-password" maxlength="1024" aria-describedby="password-help" required></label>
+      <label>Password <input name="password" id="password" type="password" x-bind:type="passwordVisible ? 'text' : 'password'" autocomplete="new-password" maxlength="1024" aria-describedby="password-help" required></label>
       <p id="password-help">Use 12–1,024 bytes (at least 12 characters for most passwords).</p>
-      <p><button id="visibility" type="button" aria-controls="password">Show password</button></p>
-      <button type="submit">Create account</button>
+      <p><button id="visibility" type="button" aria-controls="password" x-on:click="togglePassword" x-text="passwordVisible ? 'Hide password' : 'Show password'">Show password</button></p>
+      <button type="submit" x-bind:disabled="accountBusy">Create account</button>
     </form>
-    <p><a href="/">Back to sign in</a></p>
   </section>
+  <section class="login dns-setup" id="dns-setup" hidden x-bind:hidden="!showDns" aria-labelledby="dns-heading">
+    <h2 id="dns-heading">Set up DNS for your mail domain</h2>
+    <form id="dns-form" method="post" action="/setup/dns" x-on:submit.prevent="loadDns" x-on:input="clearDns">
+      <label>Mail domain <input id="mail-domain" name="domain" type="text" x-model="domain" x-bind:readonly="dnsBusy" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="example.org" aria-describedby="domain-help" required></label>
+      <p id="domain-help">Enter the part after @ in the addresses you want to use, such as <code>example.org</code>. For internationalized domains, use the ASCII (Punycode) form.</p>
+      <button type="submit" x-bind:disabled="dnsBusy">Show DNS records</button>
+    </form>
+    <p id="dns-status" role="status" x-text="dnsStatus"></p>
+    <template x-if="records">
+      <div id="dns-records">
+        <h3 id="records-heading" tabindex="-1">DNS records for <span x-text="records.domain"></span></h3>
+        <p>Add the records in the dashboard of the provider hosting your DNS zone. The names below are fully qualified. If your provider appends the zone name, enter the name relative to that zone. Use <code>@</code> for the zone root when supported. Use the provider’s default TTL.</p>
+        <h4>Receiving mail</h4>
+        <p>Keep your current MX records until the replacement mail gateway is ready to accept mail for this domain on public TCP port 25. The default Justobox SMTP receiver is for local development and should stay private. If a mail provider receives mail for you, use its MX targets and priorities.</p>
+        <dl>
+          <dt>IPv4 (A)</dt>
+          <dd>For a public gateway you operate, point <code x-text="records.mailHost"></code> to the gateway’s public IPv4 address.</dd>
+          <dt>IPv6 (AAAA)</dt>
+          <dd>Point <code x-text="records.mailHost"></code> to the gateway’s public IPv6 address if it accepts SMTP over IPv6.</dd>
+          <dt>MX</dt>
+          <dd>For a single ready gateway you operate, set the name to <code x-text="records.domain"></code>, the target to <code x-text="records.mailHost"></code>, and the priority to <code>10</code>. The target needs an A or AAAA record.</dd>
+        </dl>
+        <h4>Authenticating outgoing mail</h4>
+        <dl>
+          <dt>SPF (TXT)</dt>
+          <dd>Use your outbound relay’s SPF instructions. Set the TXT name to the envelope sender domain, which may be <code x-text="records.domain"></code> or a separate return-path domain your relay specifies. Keep one <code>v=spf1</code> TXT record per domain and merge any new authorized senders into it. For a sending IP you operate, an example is <code>v=spf1 ip4:192.0.2.10 ~all</code>. Replace that example IP with the actual public sending address and use <code>ip6:</code> for IPv6.</dd>
+          <dt>DKIM (TXT or CNAME)</dt>
+          <dd>
+            <p>If your relay signs mail, publish the TXT or CNAME records it supplies.</p>
+            <p>For Justobox signing, generate a dedicated 2048-bit RSA private key on the server with <code>openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out dkim.pem</code> in a private directory. Configure <code>JUSTOBOX_OUTBOUND_SENDER</code> for this domain, set <code>JUSTOBOX_DKIM_SELECTOR</code> to a selector you choose, and set <code>JUSTOBOX_DKIM_KEY_FILE</code> to the protected key file.</p>
+            <p>Run <code>justobox-server dkim-record</code> and publish the generated public TXT record at <code x-text="records.dkimOwner"></code> with your selector filled in. In a DNS form, join the quoted chunks into one TXT value without the quotes or parentheses. Keep the private key on the server. Verify publication with <code>justobox-server dkim-check</code> using your trusted resolver in <code>JUSTOBOX_DNS_SERVER</code>.</p>
+            <p>On Compose, generate the record with <code>docker compose --profile outbound-dkim run --rm --no-deps outbound-dkim dkim-record</code>. For the check, use <code>dkim-check</code> in place of <code>dkim-record</code> and pass <code>-e JUSTOBOX_DNS_SERVER</code> before the service name to forward the resolver setting.</p>
+            <p>After verification, enable the configured <code>outbound-dkim</code> Compose service or restart the standalone outbound worker with the signing settings. Run one worker per sender.</p>
+          </dd>
+          <dt>DMARC (TXT)</dt>
+          <dd>Check this domain and its parent domains for an existing DMARC policy. Keep policies that apply, including inherited ones. If no policy applies, start with <code>v=DMARC1; p=none</code> at <code x-text="records.dmarcOwner"></code>. You can add a <code>rua</code> address you control to receive aggregate reports. Before enforcing a policy, verify that legitimate mail passes SPF or DKIM with a domain aligned to the From address.</dd>
+          <dt>Reverse DNS (PTR)</dt>
+          <dd>If you manage the public sending IP, ask its hosting provider to point its PTR record to the SMTP hostname. That hostname should resolve back to the same IP. Your relay operates reverse DNS for its own sending IPs.</dd>
+        </dl>
+        <h4>Check your records</h4>
+        <p>After DNS caches expire, check the records you added with a DNS lookup or your provider’s checker, including any CNAME or PTR records. Send a test message to an external mailbox and check its authentication results. If you changed incoming routing, send a message back from the external mailbox.</p>
+      </div>
+    </template>
+  </section>
+  <p><a href="/">Back to sign in</a></p>
 </main>
 </body>
 </html>

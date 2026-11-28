@@ -55,8 +55,13 @@ Authenticated message bodies and attachment downloads use the separate local
 [content endpoints](docs/mime.md), with conservative HTML handling and parsing limits.
 
 On a fresh database, run `docker compose logs migrate` to find the one-time
-administrator setup link. Open it, enter your email and password, then sign in
-at <http://127.0.0.1:8080/>. The setup link expires after 30 minutes. If setup
+administrator setup link. Open it and enter your email and password. The next
+step asks which mail domain to use and shows how to publish address, MX, SPF,
+DKIM, DMARC and reverse DNS records at your DNS and hosting providers. You can
+sign in at <http://127.0.0.1:8080/> at any time or revisit the DNS guide at
+<http://127.0.0.1:8080/setup#dns>. For outgoing mail, see
+[SMTP relay delivery](docs/outbound.md) and [DKIM signing](docs/dkim.md).
+The setup link expires after 30 minutes. If setup
 is incomplete, run `docker compose run --rm --no-deps migrate setup-link`
 to generate a new link. After the administrator exists, the same command
 reports that setup is closed and shows the administrator email. Forgot the

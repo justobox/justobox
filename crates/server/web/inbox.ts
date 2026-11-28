@@ -30,12 +30,6 @@ interface FieldMap {
   [field: string]: unknown;
 }
 
-/** The reviewed CSP Alpine bundle is a third-party dependency; only the
- *  `data` registration call the inbox needs is declared here. */
-declare const Alpine: {
-  data<T>(name: string, factory: () => T): void;
-};
-
 function isObject(value: unknown): value is FieldMap {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

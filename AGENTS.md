@@ -21,6 +21,11 @@ Prioritize a clear, low-friction user experience in every change. Check what a
 new user sees on first run, whether the next action is obvious, and whether
 errors give the user a concrete way to recover.
 
+Use the locally vendored Alpine CSP bundle for browser event bindings and
+state-driven rendering. Keep component state and request handling in typed
+TypeScript. Bind events and render state with Alpine directives, and render
+untrusted text with `x-text`.
+
 For every request, read and apply the repository's [$challenge-tdd-review skill](.agents/skills/challenge-tdd-review/SKILL.md). For implementation requests, use exactly one reviewer agent for code and security review, reuse that same agent for every re-review, return feedback to the primary implementer, and resolve findings before finishing. Do not spawn additional review agents for specialties or iterations. For questions and planning, apply its proportional assessment steps.
 
 After final verification and reviews, show the task's final diff and ask for confirmation to commit to the named branch, unless the user has already explicitly authorized that commit. Keep unrelated changes out of the commit.

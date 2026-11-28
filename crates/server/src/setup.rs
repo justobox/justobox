@@ -17,6 +17,48 @@ pub(crate) enum Registration {
 #[derive(Serialize)]
 pub(crate) struct RegisteredAccount {
     username: String,
+    outcome: SetupOutcome,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum SetupOutcome {
+    Created,
+    PasswordReset,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(crate) enum DnsRequest {
+    Domain { domain: String },
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DnsRecords {
+    domain: String,
+    mail_host: String,
+    dkim_owner: String,
+    dmarc_owner: String,
+}
+
+pub(crate) fn dns_records(request: DnsRequest) -> Option<DnsRecords> {
+    let DnsRequest::Domain { domain } = request;
+    let domain = domain.trim();
+    let domain = domain.strip_suffix('.').unwrap_or(domain);
+    let (_, last_label) = domain.rsplit_once('.')?;
+    // Allow room for at least a one-character selector and the DKIM prefix.
+    if domain.len() > 240 || !last_label.bytes().any(|byte| byte.is_ascii_alphabetic()) {
+        return None;
+    }
+    let address = normalize_address(&format!("x@{domain}"))?;
+    let (_, domain) = address.split_once('@')?;
+    Some(DnsRecords {
+        domain: domain.into(),
+        mail_host: format!("mail.{domain}"),
+        dkim_owner: format!("<selector>._domainkey.{domain}"),
+        dmarc_owner: format!("_dmarc.{domain}"),
+    })
 }
 
 pub fn announce(db: &mut Client) -> Result<(), crate::Error> {
@@ -102,13 +144,19 @@ pub(crate) fn register(body: Registration) -> Result<RegisteredAccount, Registra
         let hash = browser_auth::hash_password(password.as_bytes()).map_err(|_| Unavailable)?;
         return repository::redeem_reset(&mut db, &token, &email, &hash)
             .map_err(|_| Unavailable)?
-            .then_some(RegisteredAccount { username: email })
+            .then_some(RegisteredAccount {
+                username: email,
+                outcome: SetupOutcome::PasswordReset,
+            })
             .ok_or(InvalidLink);
     }
     if !create_admin(&mut db, &token, &email, password.as_bytes()).map_err(|_| Unavailable)? {
         return Err(InvalidLink);
     }
-    Ok(RegisteredAccount { username: email })
+    Ok(RegisteredAccount {
+        username: email,
+        outcome: SetupOutcome::Created,
+    })
 }
 
 fn create_admin(db: &mut Client, token: &str, email: &str, password: &[u8]) -> Result<bool, crate::Error> {

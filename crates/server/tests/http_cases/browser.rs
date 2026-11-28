@@ -89,6 +89,72 @@ fn when_opening_first_run_setup_the_form_has_one_password_and_a_visibility_toggl
 }
 
 #[test]
+fn when_opening_first_run_setup_dns_guidance_waits_for_a_mail_domain() {
+    let service = Service::given_database_is_unavailable();
+    let page = service.request("GET", "/setup");
+    assert!(page.contains(r#"src="/assets/alpine.js""#));
+    assert!(page.contains(r#"x-data="setup""#));
+    assert!(page.contains(r#"x-on:submit.prevent="loadDns""#));
+    assert!(page.contains(r#"x-text="records.mailHost""#));
+    assert!(page.contains(r#"id="dns-setup" hidden"#));
+    assert!(page.contains(r#"name="domain""#));
+    for record in [
+        "IPv4 (A)",
+        "IPv6 (AAAA)",
+        "MX",
+        "SPF",
+        "DKIM",
+        "DMARC",
+        "PTR",
+    ] {
+        assert!(page.contains(record), "{record}");
+    }
+}
+
+#[test]
+fn when_a_mail_domain_is_entered_dns_guidance_uses_its_record_names() {
+    let service = Service::given_database_is_unavailable();
+    let response = dns_guidance(&service, r#"{"domain":" News.Example.Test. "}"#);
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    let (_, body) = response.split_once("\r\n\r\n").unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(body).unwrap(),
+        serde_json::json!({
+            "domain": "news.example.test",
+            "mailHost": "mail.news.example.test",
+            "dkimOwner": "<selector>._domainkey.news.example.test",
+            "dmarcOwner": "_dmarc.news.example.test"
+        })
+    );
+}
+
+#[test]
+fn when_mail_domain_input_is_invalid_the_guide_rejects_it() {
+    let service = Service::given_database_is_unavailable();
+    for body in [
+        r#"{"domain":"https://example.test"}"#,
+        r#"{"domain":"admin@example.test"}"#,
+        r#"{"domain":"192.0.2.1"}"#,
+        r#"{"domain":"localhost"}"#,
+        r#"{"domain":"example..test"}"#,
+        r#"{"domain":"example.test","domain":"another.test"}"#,
+        r#"["example.test"]"#,
+    ] {
+        assert!(
+            dns_guidance(&service, body).starts_with("HTTP/1.1 400"),
+            "{body}"
+        );
+    }
+    let foreign = b"POST /setup/dns HTTP/1.1\r\nOrigin: http://foreign.test\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}";
+    assert!(service.raw_request(foreign).starts_with("HTTP/1.1 403"));
+}
+
+fn dns_guidance(service: &Service, body: &str) -> String {
+    let request = format!("POST /setup/dns HTTP/1.1\r\nOrigin: http://127.0.0.1:8080\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+    service.raw_request(request.as_bytes())
+}
+
+#[test]
 fn when_setup_origin_is_foreign_registration_is_denied() {
     let service = Service::given_database_is_unavailable();
     let request = b"POST /setup HTTP/1.1\r\nOrigin: http://foreign.test\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}";

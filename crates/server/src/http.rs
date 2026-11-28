@@ -172,14 +172,7 @@ fn parse(headers: &str) -> Result<Request, Error> {
     parse_fields(&mut request, lines)?;
     if request.length > 0
         && !(request.method == "POST"
-            && [
-                "/jmap",
-                "/session",
-                "/session/logout",
-                "/sessions/revoke",
-                "/setup",
-            ]
-            .contains(&request.path.as_str()))
+            && (request.path == "/jmap" || crate::browser::accepts_post(&request.path)))
     {
         return Err("unexpected body".into());
     }
@@ -337,11 +330,7 @@ pub fn handle(mut stream: TcpStream, origin: &justobox_server::configuration::Or
             crate::events::upgrade(stream, &request, origin);
             return;
         }
-        Ok(request)
-            if request.method == "POST"
-                && ["/session", "/session/logout", "/sessions/revoke", "/setup"]
-                    .contains(&request.path.as_str()) =>
-        {
+        Ok(request) if request.method == "POST" && crate::browser::accepts_post(&request.path) => {
             crate::browser::post(&mut stream, &request, origin)
         }
         Ok(request) => route(&request),

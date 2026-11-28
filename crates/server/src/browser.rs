@@ -83,6 +83,13 @@ fn cookie(token: &str, clear: bool, origin: &Origin) -> String {
     format!("justobox_session={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}")
 }
 
+pub(crate) fn accepts_post(path: &str) -> bool {
+    matches!(
+        path,
+        "/session" | "/session/logout" | "/sessions/revoke" | "/setup" | "/setup/dns"
+    )
+}
+
 pub(crate) fn post(stream: &mut TcpStream, request: &Request, origin: &Origin) -> Response {
     if !same_origin(request, origin) || (request.path == "/setup" && !origin.allows_setup()) {
         return forbidden();
@@ -96,8 +103,10 @@ pub(crate) fn post(stream: &mut TcpStream, request: &Request, origin: &Origin) -
     let Ok(body) = read_body(stream, request.length) else {
         return bad_request();
     };
-    if request.path == "/setup" {
-        return register(&body);
+    match request.path.as_str() {
+        "/setup" => return register(&body),
+        "/setup/dns" => return dns_guidance(&body),
+        _ => {}
     }
     let Ok(body) = serde_json::from_slice::<Value>(&body) else {
         return bad_request();
@@ -117,6 +126,19 @@ pub(crate) fn post(stream: &mut TcpStream, request: &Request, origin: &Origin) -
         return login(&body, &agent, &address.ip().to_string(), origin);
     }
     revoke(request, &body, &agent, &address.ip().to_string(), origin)
+}
+
+fn dns_guidance(body: &[u8]) -> Response {
+    let Ok(request) = serde_json::from_slice(body) else {
+        return bad_request();
+    };
+    match crate::setup::dns_records(request) {
+        Some(records) => Response::json(records),
+        None => Response::text(
+            "400 Bad Request",
+            "Enter a domain name such as example.org.\n",
+        ),
+    }
 }
 
 fn register(body: &[u8]) -> Response {
