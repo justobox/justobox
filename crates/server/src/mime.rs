@@ -5,13 +5,29 @@ use mail_parser::{
     decoders::{base64::base64_decode, quoted_printable::quoted_printable_decode},
     Encoding, Message, MessageParser, MimeHeaders, PartType,
 };
-use serde_json::{json, Value};
+use serde::Serialize;
 
 pub const MAX_RAW_BYTES: usize = 1024 * 1024;
 pub const MAX_TEXT_BYTES: usize = 128 * 1024;
 
 #[derive(Debug)]
 pub struct Unsupported;
+
+#[derive(Serialize)]
+pub struct MessageBody {
+    text: String,
+    html: String,
+    attachments: Vec<Attachment>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Attachment {
+    id: String,
+    name: Option<String>,
+    size: usize,
+    download_url: String,
+}
 
 pub struct Content<'a> {
     message: Message<'a>,
@@ -32,7 +48,7 @@ impl<'a> Content<'a> {
         Ok(Self { message })
     }
 
-    pub fn body(&self, id: i64) -> Result<Value, Unsupported> {
+    pub fn body(&self, id: i64) -> Result<MessageBody, Unsupported> {
         let text = self.text()?;
         let attachments = self
             .message
@@ -48,13 +64,19 @@ impl<'a> Content<'a> {
                             .take(255)
                             .collect::<String>()
                     });
-                Ok(
-                    json!({"id":part.to_string(), "name":name, "size":data.len(),
-                "downloadUrl":format!("/messages/{id}/attachments/{part}")}),
-                )
+                Ok(Attachment {
+                    id: part.to_string(),
+                    name,
+                    size: data.len(),
+                    download_url: format!("/messages/{id}/attachments/{part}"),
+                })
             })
             .collect::<Result<Vec<_>, Unsupported>>()?;
-        Ok(json!({"text":text, "html":escaped_html(&text), "attachments":attachments}))
+        Ok(MessageBody {
+            html: escaped_html(&text),
+            text,
+            attachments,
+        })
     }
 
     fn text(&self) -> Result<String, Unsupported> {

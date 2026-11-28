@@ -153,7 +153,37 @@ pub fn authenticate(token: &str) -> Result<Option<Identity>, Error> {
         }))
 }
 
-pub fn security_state(token: &str, events: bool) -> Result<serde_json::Value, Error> {
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(untagged)]
+pub enum SecurityState {
+    Sessions { sessions: Vec<DeviceSession> },
+    Events { events: Vec<AuthEvent> },
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceSession {
+    id: String,
+    current: bool,
+    method: String,
+    browser: String,
+    ip: String,
+    created_at: String,
+    last_seen: String,
+    expires_at: String,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthEvent {
+    event: String,
+    occurred_at: String,
+    browser: String,
+    ip: String,
+    method: Option<String>,
+}
+
+pub fn security_state(token: &str, events: bool) -> Result<SecurityState, Error> {
     let mut db = database::connect("justobox_runtime", "justobox-devices")?;
     let query = if events {
         "SELECT justobox.list_auth_events($1)::text"

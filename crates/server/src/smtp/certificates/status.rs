@@ -1,20 +1,52 @@
 //! Private listener observations. Never expose these through public health endpoints.
 use super::{read, write_new, Generation};
-use crate::{configuration::CertificateStore, mailbox::Error};
+use crate::{
+    configuration::CertificateStore,
+    mailbox::Error,
+    payload::{validate_json, Object},
+};
 use rustls::pki_types::UnixTime;
-use serde_json::{json, Value};
+use serde::{Deserialize, Serialize};
 use std::{fs, path::Path, sync::Mutex};
 
 const WARNING_SECONDS: u64 = 30 * 24 * 60 * 60;
 const FRESH_SECONDS: u64 = 5;
 
-pub(super) struct Snapshot(Value);
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum ReloadError {
+    ReloadRejected,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum ReloadObservation {
+    Error(ReloadError),
+    Clear(()),
+}
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct Snapshot {
+    generation: String,
+    expires_at: u64,
+    last_successful_reload: u64,
+    checked_at: u64,
+    tls_valid: bool,
+    reload_error: ReloadObservation,
+}
 
 impl Snapshot {
     pub(super) fn new(active: &str, current: &Mutex<Generation>) -> Result<Self, Error> {
-        let mut snapshot = Self(json!({"generation": ""}));
-        snapshot.update(active, current, false)?;
-        Ok(snapshot)
+        let now = UnixTime::now().as_secs();
+        let mut current = current.lock().expect("certificate lock poisoned");
+        Ok(Self {
+            generation: active.into(),
+            expires_at: current.expires_at()?,
+            last_successful_reload: now,
+            checked_at: now,
+            tls_valid: current.is_valid(),
+            reload_error: ReloadObservation::Clear(()),
+        })
     }
 
     pub(super) fn update(
@@ -24,25 +56,18 @@ impl Snapshot {
         rejected: bool,
     ) -> Result<(), Error> {
         let now = UnixTime::now().as_secs();
-        if self.0["generation"] != active {
-            self.0["expires_at"] = current
-                .lock()
-                .expect("certificate lock poisoned")
-                .expires_at()?
-                .into();
-            self.0["generation"] = active.into();
-            self.0["last_successful_reload"] = now.into();
+        let mut current = current.lock().expect("certificate lock poisoned");
+        if self.generation != active {
+            self.expires_at = current.expires_at()?;
+            self.generation = active.into();
+            self.last_successful_reload = now;
         }
-        self.0["checked_at"] = now.into();
-        self.0["tls_valid"] = current
-            .lock()
-            .expect("certificate lock poisoned")
-            .is_valid()
-            .into();
-        self.0["reload_error"] = if rejected {
-            json!("reload-rejected")
+        self.checked_at = now;
+        self.tls_valid = current.is_valid();
+        self.reload_error = if rejected {
+            ReloadObservation::Error(ReloadError::ReloadRejected)
         } else {
-            Value::Null
+            ReloadObservation::Clear(())
         };
         Ok(())
     }
@@ -52,7 +77,7 @@ impl Snapshot {
         getrandom::fill(&mut random).map_err(|_| "status randomness unavailable")?;
         let pending = root.join(format!("status-{:016x}", u64::from_ne_bytes(random)));
         let result = (|| {
-            write_new(&pending, &serde_json::to_vec(&self.0)?)?;
+            write_new(&pending, &serde_json::to_vec(self)?)?;
             fs::rename(&pending, root.join("status.json"))?;
             Ok(())
         })();
@@ -61,57 +86,59 @@ impl Snapshot {
     }
 }
 
+#[derive(Serialize, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+enum State {
+    Stale,
+    Expired,
+    InvalidCertificate,
+    ReloadRejected,
+    Expiring,
+    Ready,
+}
+
+#[derive(Serialize)]
+struct Report {
+    #[serde(flatten)]
+    snapshot: Snapshot,
+    state: State,
+}
+
 pub fn report() -> Result<(), Error> {
     let root = CertificateStore::root()?;
     // Reuse the store privacy check without requiring access to private key inputs.
     let root = super::private_root(&root)?;
-    let value: Value = serde_json::from_slice(&read(&root.join("status.json"), 1024, true)?)?;
-    let mut output = sanitized(&value)?;
-    let state = state(&output, UnixTime::now().as_secs());
-    output["state"] = state.into();
-    println!("{output}");
-    if state == "ready" {
+    let bytes = read(&root.join("status.json"), 1024, true)?;
+    validate_json(&bytes).map_err(|_| "invalid status")?;
+    let Object(snapshot): Object<Snapshot> =
+        serde_json::from_slice(&bytes).map_err(|_| "invalid status")?;
+    if snapshot.generation.len() != 32
+        || !snapshot.generation.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err("invalid status".into());
+    }
+    let state = state(&snapshot, UnixTime::now().as_secs());
+    let ready = state == State::Ready;
+    println!("{}", serde_json::to_string(&Report { snapshot, state })?);
+    if ready {
         Ok(())
     } else {
         Err("certificate needs operator attention".into())
     }
 }
 
-fn sanitized(value: &Value) -> Result<Value, Error> {
-    let generation = value["generation"].as_str().ok_or("invalid status")?;
-    if generation.len() != 32 || !generation.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("invalid status".into());
-    }
-    let error = match value.get("reload_error") {
-        Some(Value::Null) => Value::Null,
-        Some(Value::String(error)) if error == "reload-rejected" => json!(error),
-        _ => return Err("invalid status".into()),
-    };
-    let mut output = json!({"generation": generation, "reload_error": error});
-    output["tls_valid"] = value["tls_valid"].as_bool().ok_or("invalid status")?.into();
-    for field in ["expires_at", "checked_at", "last_successful_reload"] {
-        output[field] = value[field]
-            .as_u64()
-            .ok_or("invalid status timestamp")?
-            .into();
-    }
-    Ok(output)
-}
-
-fn state(value: &Value, now: u64) -> &'static str {
-    let checked = value["checked_at"].as_u64().expect("validated timestamp");
-    let expiry = value["expires_at"].as_u64().expect("validated timestamp");
-    if checked > now || now - checked > FRESH_SECONDS {
-        "stale"
-    } else if expiry < now {
-        "expired"
-    } else if value["tls_valid"] == false {
-        "invalid-certificate"
-    } else if !value["reload_error"].is_null() {
-        "reload-rejected"
-    } else if expiry.saturating_sub(now) <= WARNING_SECONDS {
-        "expiring"
+fn state(snapshot: &Snapshot, now: u64) -> State {
+    if snapshot.checked_at > now || now - snapshot.checked_at > FRESH_SECONDS {
+        State::Stale
+    } else if snapshot.expires_at < now {
+        State::Expired
+    } else if !snapshot.tls_valid {
+        State::InvalidCertificate
+    } else if matches!(snapshot.reload_error, ReloadObservation::Error(_)) {
+        State::ReloadRejected
+    } else if snapshot.expires_at.saturating_sub(now) <= WARNING_SECONDS {
+        State::Expiring
     } else {
-        "ready"
+        State::Ready
     }
 }

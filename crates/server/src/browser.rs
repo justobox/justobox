@@ -3,8 +3,8 @@ use justobox_server::{
     browser_auth::{self, LoginFailure},
     configuration::Origin,
     mailbox::Error,
+    payload::{validate_json, Object},
 };
-use serde_json::{json, Value};
 use std::net::TcpStream;
 
 pub(crate) fn same_origin(request: &Request, origin: &Origin) -> bool {
@@ -122,10 +122,7 @@ fn account_post(stream: &TcpStream, request: &Request, origin: &Origin, body: &[
         };
         return login(body, key, &agent, &address.ip().to_string(), origin);
     }
-    let Ok(body) = serde_json::from_slice::<Value>(body) else {
-        return bad_request();
-    };
-    revoke(request, &body, &agent, &address.ip().to_string(), origin)
+    revoke(request, body, &agent, &address.ip().to_string(), origin)
 }
 
 fn dns_guidance(body: &[u8]) -> Response {
@@ -181,7 +178,9 @@ fn login(body: &[u8], key: &str, agent: &str, ip: &str, origin: &Origin) -> Resp
         return bad_request();
     }
     match browser_auth::login(&username, &password, key, agent, ip) {
-        Ok(token) => Response::json(json!({"signedIn":true})).cookie(cookie(&token, false, origin)),
+        Ok(token) => {
+            Response::json(SessionOutcome::SignedIn(true)).cookie(cookie(&token, false, origin))
+        }
         Err(LoginFailure::Invalid) => unauthorized(),
         Err(LoginFailure::Throttled) => {
             Response::text("429 Too Many Requests", "try again later\n")
@@ -190,38 +189,52 @@ fn login(body: &[u8], key: &str, agent: &str, ip: &str, origin: &Origin) -> Resp
     }
 }
 
-fn revoke(request: &Request, body: &Value, agent: &str, ip: &str, origin: &Origin) -> Response {
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LogoutRequest {}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RevokeRequest {
+    id: String,
+}
+
+fn revocation_target(body: &[u8], logout: bool) -> Option<Option<i64>> {
+    if logout {
+        serde_json::from_slice::<Object<LogoutRequest>>(body).ok()?;
+        Some(None)
+    } else {
+        let Object(request): Object<RevokeRequest> = serde_json::from_slice(body).ok()?;
+        let id = request.id.parse::<i64>().ok().filter(|id| *id > 0)?;
+        Some(Some(id))
+    }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+enum SessionOutcome {
+    SignedIn(bool),
+    SignedOut(bool),
+    Revoked(bool),
+}
+
+fn revoke(request: &Request, body: &[u8], agent: &str, ip: &str, origin: &Origin) -> Response {
     let Some(token) = &request.session else {
-        return unauthorized();
+        return if validate_json(body).is_ok() {
+            unauthorized()
+        } else {
+            bad_request()
+        };
     };
     let logout = request.path == "/session/logout";
-    let Some(object) = body.as_object() else {
+    let Some(target) = revocation_target(body, logout) else {
         return bad_request();
-    };
-    let target = if logout {
-        if !object.is_empty() {
-            return bad_request();
-        }
-        None
-    } else {
-        if object.len() != 1 {
-            return bad_request();
-        }
-        let Some(id) = object
-            .get("id")
-            .and_then(Value::as_str)
-            .and_then(|id| id.parse::<i64>().ok())
-            .filter(|id| *id > 0)
-        else {
-            return bad_request();
-        };
-        Some(id)
     };
     match browser_auth::revoke(token, target, logout, agent, ip) {
         Ok(_) if logout => {
-            Response::json(json!({"signedOut":true})).cookie(cookie("", true, origin))
+            Response::json(SessionOutcome::SignedOut(true)).cookie(cookie("", true, origin))
         }
-        Ok(true) => Response::json(json!({"revoked":true})),
+        Ok(true) => Response::json(SessionOutcome::Revoked(true)),
         Ok(false) => Response::text("404 Not Found", "not found\n"),
         Err(_) => unavailable(),
     }

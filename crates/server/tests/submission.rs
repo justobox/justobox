@@ -262,7 +262,26 @@ fn invalid_or_oversized_operator_status_cannot_disclose_untrusted_details() {
     assert!(output.stdout.is_empty());
 }
 
+#[test]
+fn ambiguous_or_malformed_status_fields_cannot_be_reported_as_ready() {
+    let directory = RenewalDirectory::new();
+    for field in [r#""tls_valid":false"#, r#""future":1e999"#] {
+        directory.write_ready_status_with_extra_field(field);
+        let output = directory.status();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+    }
+}
+
 impl RenewalDirectory {
+    fn write_ready_status_with_extra_field(&self, field: &str) {
+        let now = rustls::pki_types::UnixTime::now().as_secs();
+        self.write_status(now + 86400 * 90, now, serde_json::Value::Null);
+        let path = self.0.join("status.json");
+        let snapshot = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(path, format!("{{{field},{}", &snapshot[1..])).unwrap();
+    }
+
     fn write_status(&self, expiry: u64, checked: u64, error: serde_json::Value) {
         let value = serde_json::json!({
             "generation": "00000000000000000000000000000000",
