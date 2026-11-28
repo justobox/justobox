@@ -257,7 +257,7 @@ fn route(request: &Request) -> Response {
     }
     match request.path.as_str() {
         "/live" => Response::text("200 OK", "alive\n"),
-        "/ready" if crate::ready() => Response::text("200 OK", "schema_version=6\n"),
+        "/ready" if crate::ready() => Response::text("200 OK", "schema_version=7\n"),
         "/ready" => Response::text("503 Service Unavailable", "unavailable\n"),
         "/account" => account(request),
         path if path.starts_with("/messages/") => match request.identity() {

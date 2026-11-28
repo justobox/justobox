@@ -12,6 +12,11 @@ to verify DNS publication. Include `compose.dkim.yaml` to enable signing.
 
 ## Configuration
 
+Before upgrading to schema version 7, stop outbound workers during an idle
+period. Interrupting an in-flight attempt can leave accepted mail pending for a
+duplicate delivery. Start the rebuilt workers after the migration completes so
+their queue calls use the new database API.
+
 Provision an [account bearer/submission token](authentication.md) for the exact
 sender address. Store the 64 ASCII token bytes in a private file without a
 newline. The worker rereads it before every attempt; token expiry, revocation or
@@ -90,13 +95,17 @@ management and visible Undo controls remain subsequent increments; this command
 is an operator recovery interface.
 
 Recipient progress lives in `julim.outbound_deliveries`, scoped to the queue's
-tenant and account. Runtime SELECT obeys row policies; it has no direct update
-or delete grant. Narrow storage functions authorize queue access and mutate
-progress. Completion requires the exact token and private proof of a claim in
-the same database transaction; caller-supplied scope cannot authorize it. Claim
-proofs are hidden from runtime reads and cleared on completion/cancellation.
-Natural token expiry during an already-authorized attempt does not discard known
-relay acceptance; an expired token cannot authorize a new claim.
+tenant and account. The Rust worker runs maintenance, recipient locking, SMTP,
+outcome recording and queue completion in one transaction using parameterized
+SQL. The database validates and locks the account and token before issuing a
+transaction-bound write grant for that account. Row policies require the grant
+for delivery progress, queue completion and cleanup. The shared runtime role
+cannot read or change the grant table. The worker locks the selected recipient
+and advances its attempt counter in Rust. An authorized database caller can
+write pending delivery outcomes within its account under the same row policies.
+Submission uses its existing INSERT policy. Natural token expiry during the
+transaction does not discard known relay acceptance; an expired token cannot
+authorize a new transaction.
 Operators can inspect status, attempts, next attempt and last numeric
 SMTP code through their existing database administration channel. Relay response
 text, addresses, MIME and credentials are not logged.
