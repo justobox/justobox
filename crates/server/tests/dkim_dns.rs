@@ -253,3 +253,41 @@ fn dns_failures_and_invalid_operator_configuration_do_not_leak_inputs() {
         "JUSTOBOX_DNS_SERVER",
     );
 }
+
+#[test]
+fn mx_check_lists_exchangers_in_delivery_preference_order() {
+    let dns = dns_support::Server::mx(vec![
+        (20, b"\x06backup\x04test\0"),
+        (10, b"\x07primary\x04test\0"),
+    ]);
+    let output = mx_check(&dns);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "10 primary.test.\n20 backup.test.\n"
+    );
+}
+
+#[test]
+fn mx_check_reports_that_a_null_exchange_refuses_mail() {
+    let dns = dns_support::Server::mx(vec![(0, b"\0")]);
+    denied(mx_check(&dns), "Domain does not accept email");
+}
+
+fn mx_check(dns: &dns_support::Server) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_justobox-server"))
+        .args(["mx-check", "recipient.test"])
+        .env("JUSTOBOX_DNS_SERVER", dns.address().to_string())
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn mx_check_reports_a_root_exchange_with_other_records_as_malformed() {
+    let dns = dns_support::Server::mx(vec![(0, b"\0"), (10, b"\x07primary\x04test\0")]);
+    denied(mx_check(&dns), "Malformed MX records");
+}

@@ -13,6 +13,22 @@ impl Server {
         Self::respond(move |query| response(query, &records, code))
     }
 
+    pub fn mx(records: Vec<(u16, &'static [u8])>) -> Self {
+        Self::respond(move |query| {
+            let mut answer = query[..2].to_vec();
+            answer.extend_from_slice(&[0x81, 0x80, 0, 1, 0, 0, 0, 0, 0, 0]);
+            answer.extend_from_slice(&query[12..32]);
+            answer[6..8].copy_from_slice(&(records.len() as u16).to_be_bytes());
+            for (preference, exchange) in records {
+                answer.extend_from_slice(b"\xc0\x0c\0\x0f\0\x01\0\0\0\x3c");
+                answer.extend_from_slice(&(2 + exchange.len() as u16).to_be_bytes());
+                answer.extend_from_slice(&preference.to_be_bytes());
+                answer.extend_from_slice(exchange);
+            }
+            answer
+        })
+    }
+
     pub fn alias(record: String) -> Self {
         Self::respond(move |query| alias_response(query, &record))
     }

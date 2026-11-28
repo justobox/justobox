@@ -9,6 +9,20 @@ DKIM rotation and independent-provider acceptance remain future work. Ordinary s
 output using an operator-supplied key. Use the documented `dkim-check` command
 to verify DNS publication. Select the `outbound-dkim` profile to enable signing.
 
+## Inspect a recipient domain's MX records
+
+Run the server binary with an explicit trusted DNS resolver and the recipient
+domain to inspect its advertised mail exchangers.
+
+```bash
+JUSTOBOX_DNS_SERVER=192.0.2.53:53 justobox-server mx-check example.org
+```
+
+Replace the example resolver address with your resolver. The report orders
+explicit MX records on the queried name by preference. For a DNS alias, run
+the check again with its target name. A null MX reports that the domain
+refuses mail. Other root exchange configurations are reported as malformed.
+
 ## Configuration
 
 Before upgrading to schema version 7, stop outbound workers during an idle

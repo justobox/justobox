@@ -79,6 +79,7 @@ fn run() -> Result<(), Error> {
             smtp::relay::cancel(args.next().ok_or("queue ID required")?.parse()?)
         }
         Some("dkim-record") => smtp::relay::dkim::record(),
+        Some("mx-check") => smtp::mx::check(&args.next().ok_or("recipient domain required")?),
         Some("dkim-check") => smtp::relay::dkim::dns::check(),
         Some("storage-check") => {
             if let Err(error) = justobox_server::storage::check() {
