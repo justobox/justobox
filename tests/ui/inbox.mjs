@@ -25,8 +25,32 @@ async function rejectsBadPassword() {
     await page.keyboard.press('Tab');
     assert.equal(await page.getByLabel('Password', { exact: true }).evaluate(input => input === document.activeElement), true);
     await signIn(page, 'one@example.test', 'incorrect password');
-    await page.getByRole('status').filter({ hasText: 'credentials incorrect' }).waitFor();
+    await page.getByRole('status').filter({ hasText: 'Check your username and password' }).waitFor();
     assert.equal(await page.getByLabel('Password', { exact: true }).inputValue(), '');
+}
+async function signInRetryKeepsKeyUntilAResponseIsDefinitive() {
+    const keys = [];
+    const guidance = 'Open http://127.0.0.1:8080/ to use this inbox.';
+    await page.route('**/session', async (route) => {
+        keys.push(route.request().headers()['idempotency-key']);
+        if (keys.length === 1)
+            await route.fulfill({ status: 503 });
+        else if (keys.length === 2)
+            await route.fulfill({ status: 401 });
+        else
+            await route.fulfill({ status: 403, body: guidance });
+    });
+    await signIn(page, 'one@example.test');
+    await page.getByRole('status').filter({ hasText: 'Service unavailable. Please retry.' }).waitFor();
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: 'Check your username and password' }).waitFor();
+    await signIn(page, 'one@example.test');
+    await page.getByRole('status').filter({ hasText: guidance }).waitFor();
+    assert.match(keys[0] ?? '', /^[0-9a-f]{32}$/);
+    assert.equal(keys[0], keys[1]);
+    assert.match(keys[2] ?? '', /^[0-9a-f]{32}$/);
+    assert.notEqual(keys[1], keys[2]);
+    await page.unroute('**/session');
 }
 async function readsAndDownloads() {
     await signIn(page, 'one@example.test');
@@ -299,7 +323,7 @@ async function holdNextInboxResponse() {
 }
 try {
     const scenarios = [
-        ['password rejection', rejectsBadPassword], ['read and download', readsAndDownloads],
+        ['password rejection', rejectsBadPassword], ['sign-in retry', signInRetryKeepsKeyUntilAResponseIsDefinitive], ['read and download', readsAndDownloads],
         ['malformed server data', rejectsMalformedServerData], ['serialized sign-out', preventsDuplicateSignOut],
         ['reconnect', reconnectsAndReceivesMail], ['device revocation', revokesOtherDevices],
         ['account switch', clearsPrivateStateWhenAnotherTabChangesAccount], ['late response', discardsLateMailAfterSignOut], ['compose retry', composesAndRetriesAfterLostReply]

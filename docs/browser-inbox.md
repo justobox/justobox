@@ -115,6 +115,14 @@ SMTP TLS is provided; retain the host loopback binding. This development profile
 must not be exposed to an untrusted network. Future Internet deployment must
 provide TLS before passwords or session cookies traverse an untrusted network.
 
+`POST /session` requires a 32-character lowercase hexadecimal `Idempotency-Key`.
+Retry a sign-in whose response was lost with the same key, with one request
+in flight per key. After verifying
+the password, the server replaces the session for that identity and key
+and sends a fresh cookie. Start a new sign-in attempt with a fresh key.
+Apply schema version 11 and replace the app together during an upgrade so
+the running app and database use the same sign-in contract.
+
 `POST /session` accepts JSON `{ "username": "…", "password": "…" }` within a
 4 KiB body limit. The server verifies Argon2id v19 with 19 MiB memory, two
 iterations, and one lane. Only this provisioning profile is accepted, so a
@@ -143,8 +151,9 @@ scope from this same identity. Ambiguous bearer/cookie combinations, duplicate
 session cookies, and duplicate HTTP headers are rejected.
 
 Session creation, logout, session revocation, cookie-authenticated JMAP POSTs,
-and socket upgrades require the exact configured, non-null Origin. JSON POSTs
-require `application/json`; no CORS grants are supplied. Origin is never inferred
+compose, and socket upgrades require the configured, non-null Origin. For a
+loopback origin, `localhost` and loopback IP addresses are equivalent on the
+same scheme and port. JSON POSTs require `application/json`; no CORS grants are supplied. Origin is never inferred
 from Host or forwarded headers. Session/authentication responses and private
 content use `no-store`. Cookies and passwords never appear in URLs, application
 logs, local storage, or session storage.

@@ -15,9 +15,9 @@
   <template x-if="!account">
     <section class="login">
       <h2>Sign in</h2>
-      <form x-on:submit.prevent="signIn($event)">
-        <label>Username <input name="username" autocomplete="username" required maxlength="254"></label>
-        <label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
+      <form x-on:submit.prevent="signIn($event)" x-on:input="loginKey = null">
+        <label>Username <input name="username" x-bind:readonly="busy" autocomplete="username" required maxlength="254"></label>
+        <label>Password <input name="password" x-bind:readonly="busy" type="password" autocomplete="current-password" required maxlength="1024"></label>
         <button type="submit" x-bind:disabled="busy || pendingLogout">Sign in</button>
       </form>
       <template x-if="pendingLogout"><button x-on:click="signOut" x-bind:disabled="signingOut">Retry sign-out</button></template>

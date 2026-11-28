@@ -95,14 +95,27 @@ fn check_password(
     Err(LoginFailure::Invalid)
 }
 
-fn issue_session(login: VerifiedLogin, agent: &str, ip: &str) -> Result<String, LoginFailure> {
+fn issue_session(
+    login: VerifiedLogin,
+    key: &str,
+    agent: &str,
+    ip: &str,
+) -> Result<String, LoginFailure> {
     let token = random_token().map_err(|_| LoginFailure::Unavailable)?;
     let mut db = database::connect("justobox_runtime", "justobox-session")
         .map_err(|_| LoginFailure::Unavailable)?;
     let row = db
         .query_one(
-            "SELECT justobox.issue_session($1,$2,$3,$4,$5,$6)",
-            &[&login.id, &login.version, &login.hash, &token, &agent, &ip],
+            "SELECT justobox.issue_session($1,$2,$3,$4,$5,$6,$7)",
+            &[
+                &login.id,
+                &login.version,
+                &login.hash,
+                &token,
+                &agent,
+                &ip,
+                &key,
+            ],
         )
         .map_err(|_| LoginFailure::Unavailable)?;
     if !row.get::<_, bool>(0) {
@@ -114,11 +127,17 @@ fn issue_session(login: VerifiedLogin, agent: &str, ip: &str) -> Result<String, 
 pub fn login(
     username: &str,
     password: &str,
+    key: &str,
     agent: &str,
     ip: &str,
 ) -> Result<String, LoginFailure> {
     // SSO establishes its own verified identity; MFA must finish before calling issuance.
-    issue_session(check_password(username, password, agent, ip)?, agent, ip)
+    issue_session(
+        check_password(username, password, agent, ip)?,
+        key,
+        agent,
+        ip,
+    )
 }
 
 pub fn authenticate(token: &str) -> Result<Option<Identity>, Error> {

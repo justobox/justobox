@@ -13,7 +13,7 @@ or secret contents.
 | `JUSTOBOX_DB_PORT` | Same as database host | `5432` |
 | `JUSTOBOX_DB_PASSWORD_FILE` | Same as database host | Required, 1–1024 bytes. Use the migrator password for `migrate` and the runtime password for other commands. |
 | `JUSTOBOX_BIND` | HTTP (no subcommand) | `0.0.0.0:8080` |
-| `JUSTOBOX_BROWSER_ORIGIN` | HTTP | `http://127.0.0.1:8080`. Use the browser's exact HTTP(S) origin, including a non-default port when applicable. HTTPS enables Secure cookies. |
+| `JUSTOBOX_BROWSER_ORIGIN` | HTTP | `http://127.0.0.1:8080`. Set the browser's HTTP(S) origin, including a non-default port when applicable. Loopback origins also accept localhost and loopback IP aliases on the same scheme and port. HTTPS enables Secure cookies. |
 | `JUSTOBOX_SMTP_BIND` | `smtp` | `0.0.0.0:2525`. The Compose `smtp-check` probe checks container loopback on port 2525. |
 | `JUSTOBOX_SUBMISSION_BIND` | `submission` | `127.0.0.1:2465` |
 | `JUSTOBOX_TLS_CERT_FILE`, `JUSTOBOX_TLS_KEY_FILE` | Manual `submission`, `certificate-install` | Both required. PEM certificate chain and unencrypted private key. |

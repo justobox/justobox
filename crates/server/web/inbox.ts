@@ -33,6 +33,16 @@ interface FieldMap {
 function isObject(value: unknown): value is FieldMap {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
+async function signInFailure(response: Response): Promise<string> {
+  switch (response.status) {
+    case 401: return 'Check your username and password and try again.';
+    case 403: return (await response.text()).trim() || 'Open the configured inbox address to sign in.';
+    case 429: return 'Too many sign-in attempts. Try again in five minutes.';
+    case 503: return 'Service unavailable. Please retry.';
+    default: return 'Sign-in could not be completed. Please retry.';
+  }
+}
+
 function failureMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Service unavailable. Please retry.';
 }
@@ -129,6 +139,7 @@ interface InboxState {
   signingOut: boolean;
   composing: boolean;
   sending: boolean;
+  loginKey: string | null;
   sendKey: string | null;
   sendStatus: string;
   sendPayload: string | null;
@@ -182,7 +193,7 @@ document.addEventListener('alpine:init', () => {
 function inboxState(): InboxState & ThisType<InboxState> {
   return {
     account: null, status: '', connection: '', busy: false, pendingLogout: false, signingOut: false,
-    composing: false, sending: false, sendKey: null, sendStatus: "", sendPayload: null,
+    composing: false, sending: false, loginKey: null, sendKey: null, sendStatus: "", sendPayload: null,
     to: "", subject: "", message: "",
     messages: [], text: '', attachments: [], selected: null, position: 0,
     devices: [], events: [], showSecurity: false, epoch: 0, selection: 0,
@@ -291,14 +302,27 @@ function inboxState(): InboxState & ThisType<InboxState> {
       const passwordField = form.elements.namedItem('password');
       if (!(usernameField instanceof HTMLInputElement) || !(passwordField instanceof HTMLInputElement)) return;
       const username = usernameField.value, password = passwordField.value;
-      passwordField.value = '';
       this.clearAccount(); this.busy = true; this.status = 'Signing in…';
       const epoch = this.epoch;
       try {
-        await this.api('/session', { username, password }, epoch);
+        this.loginKey ??= Array.from(crypto.getRandomValues(new Uint8Array(16)),
+          byte => byte.toString(16).padStart(2, '0')).join('');
+        const response = await fetch('/session', {
+          method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: this.requests.signal,
+          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': this.loginKey },
+          body: JSON.stringify({ username, password }),
+        });
+        if (epoch !== this.epoch) return;
+        if (!response.ok && response.status < 500) {
+          this.loginKey = null;
+          passwordField.value = '';
+        }
+        if (!response.ok) throw new Error(await signInFailure(response));
         const account = parseAccount(await this.api('/account', undefined, epoch));
         if (!account) throw new Error('Service unavailable. Please retry.');
         if (epoch !== this.epoch) return;
+        this.loginKey = null;
+        passwordField.value = '';
         this.account = account; this.status = ''; await this.refresh();
         if (epoch === this.epoch) this.connect();
       } catch (error) { if (epoch === this.epoch) this.status = failureMessage(error); }

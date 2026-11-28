@@ -134,7 +134,7 @@ function setupState() {
               : 'Setup request completed. Back to sign in to continue.';
           }
         } else if (response.status === 403) {
-          this.accountStatus = 'This setup link is invalid, expired, or already used. If setup is incomplete, ask the server operator for a fresh link.';
+          this.accountStatus = (await response.text()).trim();
         } else if (response.status === 400) {
           this.accountStatus = 'Check your email and password and try again.';
         } else {

@@ -13,7 +13,7 @@ pub(crate) fn send(stream: &mut TcpStream, request: &Request, origin: &Origin) -
         return Response::text("401 Unauthorized", "Sign in to send mail.\n");
     };
     if !browser::same_origin(request, origin) {
-        return browser::forbidden();
+        return browser::forbidden(origin);
     }
     match parse(stream, request) {
         Ok((key, composition)) => match composition.send(session, key) {
@@ -40,18 +40,9 @@ fn parse<'a>(
             "Expected JSON.\n",
         ));
     }
-    let key = request
-        .fields
-        .get("idempotency-key")
-        .filter(|key| {
-            key.len() == 32
-                && key
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        })
-        .ok_or_else(|| {
-            Response::text("400 Bad Request", "A valid Idempotency-Key is required.\n")
-        })?;
+    let key = browser::idempotency_key(request).ok_or_else(|| {
+        Response::text("400 Bad Request", "A valid Idempotency-Key is required.\n")
+    })?;
     let body = read_body(stream, request.length)
         .map_err(|_| Response::text("400 Bad Request", "The request was incomplete.\n"))?;
     let composition = Composition::parse(&body).ok_or_else(|| {

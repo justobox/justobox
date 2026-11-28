@@ -7,6 +7,10 @@ use serde_json::{json, Value};
 
 pub const PASSWORD: &str = "local acceptance password";
 
+pub fn new_login_key() -> String {
+    justobox_server::browser_auth::random_token().unwrap()[..32].to_owned()
+}
+
 pub struct Browser {
     pub accounts: Accounts,
 }
@@ -33,11 +37,17 @@ impl Browser {
     }
 
     pub fn login(&self, username: &str, password: &str) -> HttpResponse {
-        self.request(
-            "/session",
-            None,
-            Some(json!({"username":username,"password":password})),
-        )
+        self.login_with_key(username, password, &new_login_key())
+    }
+
+    pub fn login_with_key(&self, username: &str, password: &str, key: &str) -> HttpResponse {
+        let body = json!({"username":username,"password":password}).to_string();
+        let origin = self.accounts.stack.browser_origin();
+        let request = format!(
+            "POST /session HTTP/1.1\r\nOrigin: {origin}\r\nUser-Agent: Justobox acceptance browser\r\nIdempotency-Key: {key}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        wire(&self.accounts.stack, request.as_bytes())
     }
 
     pub fn deliver(&self) -> String {

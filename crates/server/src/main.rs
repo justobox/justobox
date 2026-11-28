@@ -28,6 +28,7 @@ fn migrate() -> Result<(), Error> {
     transaction.batch_execute(include_str!(
         "../../../migrations/010_browser_submission.sql"
     ))?;
+    transaction.batch_execute(include_str!("../../../migrations/011_login_retries.sql"))?;
     transaction.commit()?;
     setup::announce(&mut db)
 }
@@ -37,12 +38,12 @@ fn ready() -> bool {
         return false;
     };
     let Ok(row) = db.query_one(
-        "SELECT version, current_user::text FROM justobox.schema_version WHERE version = 10 AND (SELECT count(*) FROM justobox.schema_version WHERE version BETWEEN 3 AND 10)=8",
+        "SELECT version, current_user::text FROM justobox.schema_version WHERE version = 11 AND (SELECT count(*) FROM justobox.schema_version WHERE version BETWEEN 3 AND 11)=9",
         &[],
     ) else {
         return false;
     };
-    row.get::<_, i32>(0) == 10 && row.get::<_, String>(1) == "justobox_runtime"
+    row.get::<_, i32>(0) == 11 && row.get::<_, String>(1) == "justobox_runtime"
 }
 
 fn password_hash() -> Result<(), Error> {

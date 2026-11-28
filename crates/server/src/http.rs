@@ -260,7 +260,7 @@ fn route(request: &Request, assets: &justobox_server::web_assets::Assets) -> Res
     }
     match request.path.as_str() {
         "/live" => Response::text("200 OK", "alive\n"),
-        "/ready" if crate::ready() => Response::text("200 OK", "schema_version=10\n"),
+        "/ready" if crate::ready() => Response::text("200 OK", "schema_version=11\n"),
         "/ready" => Response::text("503 Service Unavailable", "unavailable\n"),
         "/account" => account(request),
         path if path.starts_with("/messages/") => match request.identity() {
@@ -329,7 +329,7 @@ pub fn handle(
         }
         Ok(request) if request.method == "POST" && request.path == "/jmap" => {
             if request.session.is_some() && !crate::browser::same_origin(&request, origin) {
-                crate::browser::forbidden()
+                crate::browser::forbidden(origin)
             } else {
                 jmap(&mut stream, &request)
             }

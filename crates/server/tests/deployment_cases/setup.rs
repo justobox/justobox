@@ -252,8 +252,10 @@ fn assert_registration_requires_a_claim(stack: &Stack) {
 }
 
 fn post(stack: &Stack, path: &str, body: Value) -> HttpResponse {
+    let key = justobox_server::browser_auth::random_token().unwrap();
+    let key = &key[..32];
     let request = format!(
-        "POST {path} HTTP/1.1\r\nOrigin: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        "POST {path} HTTP/1.1\r\nOrigin: {}\r\nIdempotency-Key: {key}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
         stack.browser_origin(), body.to_string().len()
     );
     wire(stack, request.as_bytes())

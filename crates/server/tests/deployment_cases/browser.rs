@@ -178,3 +178,30 @@ fn when_database_is_down_browser_auth_fails_closed_and_recovers() {
     browser.accounts.stack.wait_ready(200);
     assert_eq!(browser.request("/account", Some(&cookie), None).status, 200);
 }
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
+fn when_sign_in_is_retried_only_the_latest_cookie_for_that_attempt_works() {
+    let browser = Browser::given();
+    let key = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let username = "one@example.test";
+    let mut previous = None;
+    for _ in 0..9 {
+        let response = browser.login_with_key(username, PASSWORD, key);
+        assert_eq!(response.status, 200, "{}", response.body);
+        let cookie = response
+            .headers
+            .lines()
+            .find_map(|line| line.strip_prefix("Set-Cookie: "))
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+        if let Some(old) = previous.as_deref() {
+            assert_eq!(browser.request("/account", Some(old), None).status, 401);
+        }
+        assert_eq!(browser.request("/account", Some(&cookie), None).status, 200);
+        previous = Some(cookie);
+    }
+}

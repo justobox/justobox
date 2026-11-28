@@ -148,7 +148,7 @@ fn prepare(
         return Err(Response::text("401 Unauthorized", "unauthorized\n"));
     };
     if !crate::browser::same_origin(request, origin) {
-        return Err(crate::browser::forbidden());
+        return Err(crate::browser::forbidden(origin));
     }
     let response =
         handshake(request).ok_or_else(|| Response::text("400 Bad Request", "bad request\n"))?;

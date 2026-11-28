@@ -130,30 +130,38 @@ impl Origin {
 
     pub fn matches(&self, value: &str) -> bool {
         self.0 == value
+            || loopback_origin(&self.0).is_some_and(|origin| loopback_origin(value) == Some(origin))
     }
 
     pub fn allows_setup(&self) -> bool {
-        if self.is_secure() {
-            return true;
-        }
-        let Some(authority) = self
-            .0
-            .strip_prefix("http://")
-            .and_then(|value| value.parse::<Authority>().ok())
-        else {
-            return false;
-        };
-        let host = authority.host();
-        host.eq_ignore_ascii_case("localhost")
-            || host
-                .trim_matches(['[', ']'])
-                .parse::<IpAddr>()
-                .is_ok_and(|ip| ip.is_loopback())
+        self.is_secure() || loopback_origin(&self.0).is_some()
     }
 
     pub fn is_secure(&self) -> bool {
         self.0.starts_with("https://")
     }
+}
+
+fn loopback_origin(value: &str) -> Option<(&str, u16)> {
+    let (scheme, authority) = value.split_once("://")?;
+    let default_port = match scheme {
+        "http" => 80,
+        "https" => 443,
+        _ => return None,
+    };
+    if authority.contains('@') {
+        return None;
+    }
+    let authority = authority.parse::<Authority>().ok()?;
+    let host = authority.host();
+    let suffix = &authority.as_str()[host.len()..];
+    let loopback = host.eq_ignore_ascii_case("localhost")
+        || host
+            .trim_matches(['[', ']'])
+            .parse::<IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    (loopback && valid_origin_port(suffix))
+        .then(|| (scheme, authority.port_u16().unwrap_or(default_port)))
 }
 
 fn valid_origin_host(host: &str) -> bool {
@@ -293,4 +301,20 @@ pub(super) fn dns_resolver() -> Result<SocketAddr, Error> {
         return Err("invalid DNS resolver configuration".into());
     }
     Ok(server)
+}
+
+#[cfg(test)]
+mod origin_tests {
+    use super::Origin;
+
+    #[test]
+    fn loopback_aliases_share_the_configured_scheme_and_port() {
+        let origin = Origin::parse("http://127.0.0.1:8080".into()).unwrap();
+        assert!(origin.matches("http://localhost:8080"));
+        assert!(origin.matches("http://[::1]:8080"));
+        assert!(!origin.matches("http://localhost:8081"));
+        assert!(!origin.matches("https://localhost:8080"));
+        assert!(!origin.matches("http://localhost.example:8080"));
+        assert!(!origin.matches("http://localhost:8080/path"));
+    }
 }

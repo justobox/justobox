@@ -321,7 +321,9 @@ const cases = [
             // unsent; delivering it would only race the rejection's connection close.
             for (const origin of ['', 'Origin: null\r\n', 'Origin: http://foreign.test\r\n']) {
                 const request = `POST /session HTTP/1.1\r\n${origin}Content-Type: application/json\r\nContent-Length: 2\r\n\r\n`;
-                assert.ok((await service.raw(request)).startsWith('HTTP/1.1 403'), origin);
+                const response = await service.raw(request);
+                assert.ok(response.startsWith('HTTP/1.1 403'), origin);
+                assert.ok(response.includes('Open http://127.0.0.1:8080/ to use this inbox.'));
             }
         },
     },
@@ -339,11 +341,23 @@ const cases = [
         run: async (service) => {
             const base = 'POST /session HTTP/1.1\r\nOrigin: http://127.0.0.1:8080\r\nContent-Type: application/json\r\n';
             for (const body of ['{}', '[]', '{', '{"username":"one","password":""}', '{"username":"one","password":"pw","scope":"other"}']) {
-                const request = `${base}Content-Length: ${body.length}\r\n\r\n${body}`;
+                const request = `${base}Idempotency-Key: ${'a'.repeat(32)}\r\nContent-Length: ${body.length}\r\n\r\n${body}`;
                 assert.ok((await service.raw(request)).startsWith('HTTP/1.1 400'), body);
             }
             const oversized = 'POST /session HTTP/1.1\r\nOrigin: http://127.0.0.1:8080\r\nContent-Type: application/json\r\nContent-Length: 4097\r\n\r\n';
             assert.ok((await service.raw(oversized)).startsWith('HTTP/1.1 413'));
+        },
+    },
+    {
+        name: 'when_sign_in_uses_localhost_the_server_checks_the_attempt_key',
+        run: async (service) => {
+            const body = '{"username":"one","password":"test"}';
+            for (const key of ['', 'Idempotency-Key: malformed\r\n']) {
+                const request = `POST /session HTTP/1.1\r\nOrigin: http://localhost:8080\r\n${key}Content-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`;
+                const response = await service.raw(request);
+                assert.ok(response.startsWith('HTTP/1.1 400'));
+                assert.ok(response.includes('A valid Idempotency-Key is required.'));
+            }
         },
     },
     {

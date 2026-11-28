@@ -14,8 +14,24 @@ pub(crate) fn same_origin(request: &Request, origin: &Origin) -> bool {
         .is_some_and(|value| origin.matches(value))
 }
 
-pub(crate) fn forbidden() -> Response {
-    Response::text("403 Forbidden", "forbidden\n")
+pub(crate) fn forbidden(origin: &Origin) -> Response {
+    Response::text(
+        "403 Forbidden",
+        &format!("Open {}/ to use this inbox.\n", origin.as_str()),
+    )
+}
+
+pub(crate) fn idempotency_key(request: &Request) -> Option<&str> {
+    request
+        .fields
+        .get("idempotency-key")
+        .map(String::as_str)
+        .filter(|key| {
+            key.len() == 32
+                && key
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
 }
 fn bad_request() -> Response {
     Response::text("400 Bad Request", "bad request\n")
@@ -63,8 +79,14 @@ pub(crate) fn accepts_post(path: &str) -> bool {
 }
 
 pub(crate) fn post(stream: &mut TcpStream, request: &Request, origin: &Origin) -> Response {
-    if !same_origin(request, origin) || (request.path == "/setup" && !origin.allows_setup()) {
-        return forbidden();
+    if !same_origin(request, origin) {
+        return forbidden(origin);
+    }
+    if request.path == "/setup" && !origin.allows_setup() {
+        return Response::text(
+            "403 Forbidden",
+            "First-run setup requires HTTPS or a loopback browser origin.\n",
+        );
     }
     if request.length > 4096 {
         return Response::text("413 Content Too Large", "request too large\n");
@@ -76,13 +98,13 @@ pub(crate) fn post(stream: &mut TcpStream, request: &Request, origin: &Origin) -
         return bad_request();
     };
     match request.path.as_str() {
-        "/setup" => return register(&body),
-        "/setup/dns" => return dns_guidance(&body),
-        _ => {}
+        "/setup" => register(&body),
+        "/setup/dns" => dns_guidance(&body),
+        _ => account_post(stream, request, origin, &body),
     }
-    let Ok(body) = serde_json::from_slice::<Value>(&body) else {
-        return bad_request();
-    };
+}
+
+fn account_post(stream: &TcpStream, request: &Request, origin: &Origin, body: &[u8]) -> Response {
     let agent: String = request
         .fields
         .get("user-agent")
@@ -95,8 +117,14 @@ pub(crate) fn post(stream: &mut TcpStream, request: &Request, origin: &Origin) -
         return unavailable();
     };
     if request.path == "/session" {
-        return login(&body, &agent, &address.ip().to_string(), origin);
+        let Some(key) = idempotency_key(request) else {
+            return Response::text("400 Bad Request", "A valid Idempotency-Key is required.\n");
+        };
+        return login(body, key, &agent, &address.ip().to_string(), origin);
     }
+    let Ok(body) = serde_json::from_slice::<Value>(body) else {
+        return bad_request();
+    };
     revoke(request, &body, &agent, &address.ip().to_string(), origin)
 }
 
@@ -124,28 +152,35 @@ fn register(body: &[u8]) -> Response {
             "400 Bad Request",
             "Enter a valid email and a password of 12 to 1,024 bytes.\n",
         ),
-        Err(RegistrationFailure::InvalidLink) => forbidden(),
+        Err(RegistrationFailure::InvalidLink) => Response::text(
+            "403 Forbidden",
+            "This setup link is invalid, expired, or already used. If setup is incomplete, ask the server operator for a fresh link.\n",
+        ),
         Err(RegistrationFailure::Unavailable) => unavailable(),
     }
 }
 
-fn login(body: &Value, agent: &str, ip: &str, origin: &Origin) -> Response {
-    let Some(object) = body.as_object().filter(|obj| obj.len() == 2) else {
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoginRequest {
+    username: String,
+    password: String,
+}
+
+fn login(body: &[u8], key: &str, agent: &str, ip: &str, origin: &Origin) -> Response {
+    let Ok(LoginRequest { username, password }) = serde_json::from_slice(body) else {
         return bad_request();
     };
-    let Some(username) = object.get("username").and_then(Value::as_str).filter(|s| {
-        !s.is_empty() && s.len() <= 254 && s.is_ascii() && !s.chars().any(char::is_control)
-    }) else {
+    if username.is_empty()
+        || username.len() > 254
+        || !username.is_ascii()
+        || username.chars().any(char::is_control)
+        || password.is_empty()
+        || password.len() > 1024
+    {
         return bad_request();
-    };
-    let Some(password) = object
-        .get("password")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty() && s.len() <= 1024)
-    else {
-        return bad_request();
-    };
-    match browser_auth::login(username, password, agent, ip) {
+    }
+    match browser_auth::login(&username, &password, key, agent, ip) {
         Ok(token) => Response::json(json!({"signedIn":true})).cookie(cookie(&token, false, origin)),
         Err(LoginFailure::Invalid) => unauthorized(),
         Err(LoginFailure::Throttled) => {
