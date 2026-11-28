@@ -2,7 +2,7 @@
 mod transport;
 use crate::http::{Request, Response};
 use base64::{engine::general_purpose::STANDARD, Engine};
-use julim_server::{auth::Identity, browser_auth};
+use justobox_server::{auth::Identity, browser_auth};
 use std::{
     io::Write,
     net::TcpStream,

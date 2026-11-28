@@ -33,4 +33,4 @@ No email is interpreted as Alpine markup and no remote mail content is fetched.
 Optional native dependencies are excluded. The browser binaries are independently
 downloaded test tools. Keep their notices and inspect the complete dependency and
 browser/tool inventory again on upgrades; see [licensing](../../docs/licenses.md).
-Neither Node packages nor browser binaries are included in the Julim image.
+Neither Node packages nor browser binaries are included in the Justobox image.

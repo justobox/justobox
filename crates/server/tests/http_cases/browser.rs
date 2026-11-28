@@ -37,8 +37,8 @@ fn when_login_origin_is_missing_or_foreign_the_request_is_denied() {
 fn when_session_cookie_is_malformed_or_ambiguous_the_request_is_rejected() {
     let service = Service::given_database_is_unavailable();
     for cookie in [
-        "julim_session=short".to_string(),
-        format!("julim_session={0}; julim_session={0}", "a".repeat(64)),
+        "justobox_session=short".to_string(),
+        format!("justobox_session={0}; justobox_session={0}", "a".repeat(64)),
     ] {
         let request = format!("GET /account HTTP/1.1\r\nCookie: {cookie}\r\n\r\n");
         assert!(service
@@ -70,7 +70,7 @@ fn when_password_login_input_is_malformed_or_over_budget_it_is_rejected_before_v
 fn when_bearer_and_browser_credentials_are_combined_the_scope_is_not_guessed() {
     let service = Service::given_database_is_unavailable();
     let request = format!(
-        "GET /account HTTP/1.1\r\nAuthorization: Bearer {0}\r\nCookie: julim_session={0}\r\n\r\n",
+        "GET /account HTTP/1.1\r\nAuthorization: Bearer {0}\r\nCookie: justobox_session={0}\r\n\r\n",
         "a".repeat(64)
     );
     assert!(service

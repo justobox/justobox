@@ -23,27 +23,27 @@
     argv: [psql, -X, -v, ON_ERROR_STOP=1, -d, postgres]
     stdin: "{{ lookup('file', 'bootstrap.sql') }}"
   environment:
-    JULIM_MIGRATOR_PASSWORD: "{{ julim_migrator_password }}"
-    JULIM_RUNTIME_PASSWORD: "{{ julim_runtime_password }}"
+    JUSTOBOX_MIGRATOR_PASSWORD: "{{ justobox_migrator_password }}"
+    JUSTOBOX_RUNTIME_PASSWORD: "{{ justobox_runtime_password }}"
   register: postgres_bootstrap
   changed_when: "'CREATE' in postgres_bootstrap.stdout"
   no_log: true
 
 - name: Verify supplied credentials before replacing any application password files
   ansible.builtin.command:
-    argv: [psql, -X, -w, -A, -t, -h, '127.0.0.1', -U, "{{ item.name }}", -d, julim, -v, ON_ERROR_STOP=1, -c, 'SELECT 1']
+    argv: [psql, -X, -w, -A, -t, -h, '127.0.0.1', -U, "{{ item.name }}", -d, justobox, -v, ON_ERROR_STOP=1, -c, 'SELECT 1']
   environment:
     PGPASSWORD: "{{ item.password }}"
     PGCONNECT_TIMEOUT: '5'
   loop:
-    - {name: julim_runtime, password: "{{ julim_runtime_password }}"}
-    - {name: julim_migrator, password: "{{ julim_migrator_password }}"}
+    - {name: justobox_runtime, password: "{{ justobox_runtime_password }}"}
+    - {name: justobox_migrator, password: "{{ justobox_migrator_password }}"}
   changed_when: false
   no_log: true
 
 - name: Require PostgreSQL to reject an incorrect runtime password
   ansible.builtin.command:
-    argv: [psql, -X, -w, -h, '127.0.0.1', -U, julim_runtime, -d, julim, -c, 'SELECT 1']
+    argv: [psql, -X, -w, -h, '127.0.0.1', -U, justobox_runtime, -d, justobox, -c, 'SELECT 1']
   environment:
     PGPASSWORD: invalid-password-probe
     PGCONNECT_TIMEOUT: '5'

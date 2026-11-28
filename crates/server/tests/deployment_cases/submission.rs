@@ -78,15 +78,15 @@ fn submitted_mail_is_delivered_locally_and_queued_durably_for_remote_recipients(
     assert!(client
         .command("Subject: submitted\r\n\r\nhello\r\n.")
         .starts_with("250"));
-    let queued = accounts
-        .stack
-        .sql("SELECT sender || ':' || array_to_string(recipients,',') FROM julim.outbound_queue");
+    let queued = accounts.stack.sql(
+        "SELECT sender || ':' || array_to_string(recipients,',') FROM justobox.outbound_queue",
+    );
     assert_eq!(queued.trim(), "one@example.test:remote@provider.test");
     assert_queued_bytes(&accounts);
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT count(*) FROM julim.messages WHERE tenant_id=1 AND account_id=2")
+            .sql("SELECT count(*) FROM justobox.messages WHERE tenant_id=1 AND account_id=2")
             .trim(),
         "1"
     );
@@ -97,11 +97,11 @@ fn submitted_mail_is_delivered_locally_and_queued_durably_for_remote_recipients(
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT count(*) FROM julim.outbound_queue")
+            .sql("SELECT count(*) FROM justobox.outbound_queue")
             .trim(),
         "1"
     );
-    assert_eq!(accounts.stack.sql("SET ROLE julim_runtime; SET julim.tenant_id='2'; SET julim.account_id='1'; SELECT count(*) FROM julim.outbound_queue").lines().last().unwrap(), "0");
+    assert_eq!(accounts.stack.sql("SET ROLE justobox_runtime; SET justobox.tenant_id='2'; SET justobox.account_id='1'; SELECT count(*) FROM justobox.outbound_queue").lines().last().unwrap(), "0");
 }
 fn assert_queued_bytes(accounts: &Accounts) {
     let expected: String = b"Subject: submitted\r\n\r\nhello\r\n"
@@ -111,7 +111,7 @@ fn assert_queued_bytes(accounts: &Accounts) {
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT encode(raw_message,'hex') FROM julim.outbound_queue")
+            .sql("SELECT encode(raw_message,'hex') FROM justobox.outbound_queue")
             .trim(),
         expected
     );
@@ -131,14 +131,14 @@ fn revocation_before_data_commit_rejects_the_whole_submission() {
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT count(*) FROM julim.outbound_queue")
+            .sql("SELECT count(*) FROM justobox.outbound_queue")
             .trim(),
         "0"
     );
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT count(*) FROM julim.messages")
+            .sql("SELECT count(*) FROM justobox.messages")
             .trim(),
         "0"
     );
@@ -150,7 +150,7 @@ fn full_outbound_queue_rejects_submission_without_partial_local_delivery() {
     let mut accounts = Accounts::given();
     accounts.stack.enable_submission();
     let token = accounts.token(1, 1);
-    accounts.stack.sql("INSERT INTO julim.outbound_queue(tenant_id,account_id,sender,recipients,raw_message) SELECT 1,1,'one@example.test',ARRAY['remote@provider.test'],'queued' FROM generate_series(1,100)");
+    accounts.stack.sql("INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message) SELECT 1,1,'one@example.test',ARRAY['remote@provider.test'],'queued' FROM generate_series(1,100)");
     let mut client = authenticated(&accounts, &token);
     envelope(&mut client);
     assert!(client
@@ -159,14 +159,14 @@ fn full_outbound_queue_rejects_submission_without_partial_local_delivery() {
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT count(*) FROM julim.messages")
+            .sql("SELECT count(*) FROM justobox.messages")
             .trim(),
         "0"
     );
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT count(*) FROM julim.outbound_queue")
+            .sql("SELECT count(*) FROM justobox.outbound_queue")
             .trim(),
         "100"
     );
@@ -187,7 +187,7 @@ fn disabled_local_recipient_is_not_queued_as_external_mail() {
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT count(*) FROM julim.outbound_queue")
+            .sql("SELECT count(*) FROM justobox.outbound_queue")
             .trim(),
         "0"
     );

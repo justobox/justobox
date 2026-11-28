@@ -1,10 +1,10 @@
 # Foundation licensing review
 
 The user approved an exception on 2026-11-22 for independently distributed build
-tools and operating-system packages using GPL-family terms. Julim's own code and
+tools and operating-system packages using GPL-family terms. Justobox's own code and
 Rust crate dependencies remain outside that exception. System ABI libraries such
 as glibc and the GCC runtime remain part of the unmodified OS distribution.
-No license for Julim itself has been selected; do not infer a license grant from
+No license for Justobox itself has been selected; do not infer a license grant from
 dependency licenses. Select the project's license before external distribution.
 
 ## Rust dependencies
@@ -35,7 +35,7 @@ the prior license review still applies.
 
 Notices are generated under `target/third-party/crates` and are not committed.
 The Docker build generates them from the locked dependency sources and copies
-them into the app image at `/usr/share/julim/third-party/crates`.
+them into the app image at `/usr/share/justobox/third-party/crates`.
 MIT requires preserving its copyright and permission notice; Unicode and BSD
 require their notices too, including the BSD conditions/disclaimer and prohibition
 on endorsement. The browser increment's copied web assets are recorded below.
@@ -174,7 +174,7 @@ is 1007. Retain both source notices and the Apache license if redistributing it;
 the downloaded executable does not itself supply a separate license file.
 These build/test
 tools fall within the approved OS/tool exception; neither their binaries nor
-npm packages are shipped with Julim. Any redistribution requires a separate
+npm packages are shipped with Justobox. Any redistribution requires a separate
 inventory of all browser/tool components, retained notices and applicable source
 obligations; an Apache license on Playwright does not relicense those binaries.
 
@@ -201,7 +201,7 @@ gate copies all nested notices into the image and now verifies ISC/Apache grants
 The DKIM increment uses the already locked ring 0.17.14 directly for RSA-SHA256
 and SHA-256. Its source, selected Apache-2.0 AND ISC terms and retained notices
 are unchanged; no crate version or transitive dependency is added. Host OpenSSL
-is an operator tool for generating keys, not a new Julim runtime dependency or
+is an operator tool for generating keys, not a new Justobox runtime dependency or
 distributed artifact. The committed RSA fixtures were independently generated
 for tests and contain no production secrets.
 
@@ -217,7 +217,7 @@ JNI workspace grants and requires Unicode-only and combined MIT/Apache notices.
 
 The supported operator workflow selects [Certbot 5.10.0](https://github.com/certbot/certbot/releases/tag/v5.10.0)
 with the built-in webroot authenticator. The [tagged license](https://github.com/certbot/certbot/blob/v5.10.0/LICENSE.txt)
-specifies Apache-2.0 and records MIT-attributed nginx plugin code. Julim
+specifies Apache-2.0 and records MIT-attributed nginx plugin code. Justobox
 does not bundle Certbot, its Python dependencies, or a Certbot image. The optional
 Ansible deployment below installs the distribution-maintained Certbot package.
 Any redistribution must review the exact distribution and retain
@@ -226,7 +226,7 @@ applicable license, copyright and NOTICE text and mark modified files.
 ## Ansible server provisioning
 
 The [optional Ansible workflow](../ansible/README.md) installs independently
-distributed OS packages/tools under the approved exception. It adds no Julim
+distributed OS packages/tools under the approved exception. It adds no Justobox
 crate dependency or copied upstream application code. Its controller requirements
 are pinned in [requirements.txt](../ansible/requirements.txt). The exact installed
 wheel license files and metadata were inspected during local verification:
@@ -243,13 +243,13 @@ wheel license files and metadata were inspected during local verification:
 | pycparser 3.12 | BSD-3-Clause; preserve copyright, conditions and disclaimer. |
 
 These are operator/controller tools from the exact PyPI releases, not shipped
-with the Julim executable. Python/venv, pip/setuptools, OpenSSL, systemd,
+with the Justobox executable. Python/venv, pip/setuptools, OpenSSL, systemd,
 nftables, ACL utilities, CA certificates and distribution PostgreSQL/Certbot
 packages remain independently distributed OS/tools. Local validation used the
 already recorded Rust/Debian image, with distribution NGINX for syntax checks;
 it did not redistribute those tools or install a selected RustFS release.
 
-Deployment requires operator-supplied immutable RustFS and Julim executable
+Deployment requires operator-supplied immutable RustFS and Justobox executable
 checksums and exact-release license/build review references. Before selecting a
 RustFS binary, review its full direct/transitive graph and bundled assets against
 this repository's non-GPL application policy; a headline project license is not
@@ -260,10 +260,10 @@ Preserve upstream provenance and attribution with distributed binaries.
 
 Each provisioned host records exact binary/source package versions, hashes of
 installed copyright files, and artifact review references under
-`/var/lib/julim-deployment`. OS package terms remain authoritative in
+`/var/lib/justobox-deployment`. OS package terms remain authoritative in
 `/usr/share/doc/<package>/copyright` and `/usr/share/common-licenses`.
 Review the selected revisions before deployment and preserve these notices,
 corresponding source/offers where required, and the chosen source-delivery
 mechanism before redistributing a VM/image. Host inventory supports review;
-it is not automatic license clearance. Select Julim's own license before external
+it is not automatic license clearance. Select Justobox's own license before external
 distribution, as required above.

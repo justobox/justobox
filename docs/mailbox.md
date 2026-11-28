@@ -19,7 +19,7 @@ purge. The implementation below does not yet provide that event log or deletion.
 
 ## Storage contract
 
-`julim_server::mailbox::Store` accepts a connected runtime PostgreSQL client.
+`justobox_server::mailbox::Store` accepts a connected runtime PostgreSQL client.
 `accept` resolves active recipient addresses, deduplicates exact addresses, and
 commits a message row for every recipient in one transaction. Each row contains
 both mailbox metadata and the original bytes. Any unknown/disabled recipient or
@@ -51,7 +51,7 @@ Rust dependencies, images, external assets, or license selections were introduce
 
 ## TDD and checks
 
-The initial public Rust storage tests failed with unresolved `julim_server`
+The initial public Rust storage tests failed with unresolved `justobox_server`
 because the library did not exist. Implementation added the library, transactional
 storage, row-security migration, and a test-only Compose runner. The first Docker
 attempt exposed that the runner started before fixture provisioning; a Compose

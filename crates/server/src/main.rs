@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use julim_server::{database, smtp, workers};
+use justobox_server::{browser_auth, database, smtp, workers};
 use std::env;
 use std::net::TcpListener;
 mod browser;
@@ -12,7 +12,7 @@ mod jmap;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
 fn migrate() -> Result<(), Error> {
-    let mut db = database::connect("julim_migrator", "julim-migrate")?;
+    let mut db = database::connect("justobox_migrator", "justobox-migrate")?;
     let mut transaction = db.transaction()?;
     transaction.batch_execute(include_str!("../../../migrations/001_foundation.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/002_mailbox.sql"))?;
@@ -26,16 +26,16 @@ fn migrate() -> Result<(), Error> {
 }
 
 fn ready() -> bool {
-    let Ok(mut db) = database::connect("julim_runtime", "julim-http") else {
+    let Ok(mut db) = database::connect("justobox_runtime", "justobox-http") else {
         return false;
     };
     let Ok(row) = db.query_one(
-        "SELECT version, current_user::text FROM julim.schema_version WHERE version = 7 AND (SELECT count(*) FROM julim.schema_version WHERE version BETWEEN 3 AND 7)=5",
+        "SELECT version, current_user::text FROM justobox.schema_version WHERE version = 7 AND (SELECT count(*) FROM justobox.schema_version WHERE version BETWEEN 3 AND 7)=5",
         &[],
     ) else {
         return false;
     };
-    row.get::<_, i32>(0) == 7 && row.get::<_, String>(1) == "julim_runtime"
+    row.get::<_, i32>(0) == 7 && row.get::<_, String>(1) == "justobox_runtime"
 }
 
 fn run() -> Result<(), Error> {
@@ -45,7 +45,7 @@ fn run() -> Result<(), Error> {
             use std::io::Read;
             let mut password = Vec::new();
             std::io::stdin().take(1025).read_to_end(&mut password)?;
-            println!("{}", julim_server::browser_auth::hash_password(&password)?);
+            println!("{}", browser_auth::hash_password(&password)?);
             return Ok(());
         }
         Some("smtp") => return smtp::run(),
@@ -69,12 +69,12 @@ fn run() -> Result<(), Error> {
         None => (),
     }
     // Fail fast for missing credentials, while allowing the database to be offline.
-    let password = std::fs::read(env::var("JULIM_DB_PASSWORD_FILE")?)?;
+    let password = std::fs::read(env::var("JUSTOBOX_DB_PASSWORD_FILE")?)?;
     if password.is_empty() || password.len() > 1024 {
         return Err("invalid secret length".into());
     }
     let listener =
-        TcpListener::bind(env::var("JULIM_BIND").unwrap_or_else(|_| "0.0.0.0:8080".into()))?;
+        TcpListener::bind(env::var("JUSTOBOX_BIND").unwrap_or_else(|_| "0.0.0.0:8080".into()))?;
     events::initialize();
     workers::serve(listener, http::handle)?;
     Ok(())
@@ -83,7 +83,7 @@ fn run() -> Result<(), Error> {
 fn main() {
     if run().is_err() {
         // Connection errors can contain credentials or infrastructure details.
-        eprintln!("julim: operation failed; check configuration and database availability");
+        eprintln!("justobox: operation failed; check configuration and database availability");
         std::process::exit(1);
     }
 }

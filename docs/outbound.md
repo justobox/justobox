@@ -27,17 +27,17 @@ submission authority; dedicated application-password scopes remain future work.
 Configure a relay authorized to send for that address. The relay must support
 implicit TLS, normally port 465; STARTTLS and plaintext fallback are unsupported.
 The CA bundle must verify the relay certificate chain, and the certificate must
-match `JULIM_RELAY_NAME`. No verification bypass exists. Supply the actual CA
+match `JUSTOBOX_RELAY_NAME`. No verification bypass exists. Supply the actual CA
 bundle for your provider; never use the repository's public test keys.
 
 ```bash
-export JULIM_OUTBOUND_SENDER=person@example.org
-export JULIM_OUTBOUND_TOKEN_FILE=/private/person-token
-export JULIM_RELAY_ADDRESS=smtp.provider.example:465
-export JULIM_RELAY_NAME=smtp.provider.example
-export JULIM_RELAY_CA_FILE=/private/relay-ca.pem
-export JULIM_RELAY_USERNAME=provider-login
-export JULIM_RELAY_PASSWORD_FILE=/private/relay-password
+export JUSTOBOX_OUTBOUND_SENDER=person@example.org
+export JUSTOBOX_OUTBOUND_TOKEN_FILE=/private/person-token
+export JUSTOBOX_RELAY_ADDRESS=smtp.provider.example:465
+export JUSTOBOX_RELAY_NAME=smtp.provider.example
+export JUSTOBOX_RELAY_CA_FILE=/private/relay-ca.pem
+export JUSTOBOX_RELAY_USERNAME=provider-login
+export JUSTOBOX_RELAY_PASSWORD_FILE=/private/relay-password
 docker compose -f compose.yaml -f compose.outbound.yaml up --build -d
 ```
 
@@ -94,7 +94,7 @@ recall it. Cancellation releases the pending quota. Browser composition, queue
 management and visible Undo controls remain subsequent increments; this command
 is an operator recovery interface.
 
-Recipient progress lives in `julim.outbound_deliveries`, scoped to the queue's
+Recipient progress lives in `justobox.outbound_deliveries`, scoped to the queue's
 tenant and account. The Rust worker runs maintenance, recipient locking, SMTP,
 outcome recording and queue completion in one transaction using parameterized
 SQL. The database validates and locks the account and token before issuing a

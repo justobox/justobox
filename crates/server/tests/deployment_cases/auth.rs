@@ -71,7 +71,7 @@ fn when_the_app_restarts_credentials_remain_valid() {
 #[ignore = "owns an isolated disposable Compose project"]
 fn when_runtime_attempts_to_read_or_manage_credentials_privileges_deny_it() {
     let accounts = Accounts::given();
-    let result=accounts.stack.sql("SELECT has_table_privilege('julim_runtime','julim.access_tokens','SELECT'),has_table_privilege('julim_runtime','julim.access_tokens','INSERT'),has_table_privilege('julim_runtime','julim.access_tokens','UPDATE'),has_table_privilege('julim_runtime','julim.access_tokens','DELETE'),EXISTS (SELECT 1 FROM pg_proc p, aclexplode(p.proacl) acl WHERE p.oid='julim.authenticate(text)'::regprocedure AND acl.grantee=0 AND acl.privilege_type='EXECUTE')");
+    let result=accounts.stack.sql("SELECT has_table_privilege('justobox_runtime','justobox.access_tokens','SELECT'),has_table_privilege('justobox_runtime','justobox.access_tokens','INSERT'),has_table_privilege('justobox_runtime','justobox.access_tokens','UPDATE'),has_table_privilege('justobox_runtime','justobox.access_tokens','DELETE'),EXISTS (SELECT 1 FROM pg_proc p, aclexplode(p.proacl) acl WHERE p.oid='justobox.authenticate(text)'::regprocedure AND acl.grantee=0 AND acl.privilege_type='EXECUTE')");
     assert_eq!(result.trim(), "f|f|f|f|f");
 }
 

@@ -2,7 +2,7 @@
 services:
   db:
     volumes:
-      - ${JULIM_TEST_INIT_SCRIPT:?native fixture must supply an initialization script}:/docker-entrypoint-initdb.d/999_test_delay.sh:ro
+      - ${JUSTOBOX_TEST_INIT_SCRIPT:?native fixture must supply an initialization script}:/docker-entrypoint-initdb.d/999_test_delay.sh:ro
   mailbox-tests:
     profiles: [test]
     build:
@@ -11,7 +11,7 @@ services:
     entrypoint: [cargo]
     command: [test, --locked, --test, mailbox, --, --ignored, --test-threads=1]
     environment:
-      JULIM_DB_PASSWORD_FILE: /run/secrets/runtime
+      JUSTOBOX_DB_PASSWORD_FILE: /run/secrets/runtime
     secrets: [runtime]
     networks: [database]
     mem_limit: 1g

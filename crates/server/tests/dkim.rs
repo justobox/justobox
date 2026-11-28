@@ -1,5 +1,5 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
-use julim_server::smtp::relay::dkim::Signer;
+use justobox_server::smtp::relay::dkim::Signer;
 use std::process::Command;
 mod dkim_support;
 
@@ -53,13 +53,13 @@ fn forged_from_and_invalid_mime_cannot_obtain_a_signature() {
 }
 
 fn record() -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_julim-server"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_justobox-server"));
     command
         .arg("dkim-record")
-        .env("JULIM_OUTBOUND_SENDER", "one@example.test")
-        .env("JULIM_DKIM_SELECTOR", "nov2026")
+        .env("JUSTOBOX_OUTBOUND_SENDER", "one@example.test")
+        .env("JUSTOBOX_DKIM_SELECTOR", "nov2026")
         .env(
-            "JULIM_DKIM_KEY_FILE",
+            "JUSTOBOX_DKIM_KEY_FILE",
             concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/tests/submission_support/key.pem"
@@ -71,7 +71,7 @@ fn record() -> Command {
 #[test]
 fn configured_signing_key_produces_a_publishable_public_dns_record_without_database_access() {
     let output = record()
-        .env_remove("JULIM_DB_PASSWORD_FILE")
+        .env_remove("JUSTOBOX_DB_PASSWORD_FILE")
         .output()
         .unwrap();
     assert!(
@@ -108,11 +108,14 @@ fn configured_signing_key_produces_a_publishable_public_dns_record_without_datab
 #[test]
 fn invalid_selector_or_sender_never_produces_a_dns_record() {
     for (name, value) in [
-        ("JULIM_DKIM_SELECTOR", "bad; p=injected"),
-        ("JULIM_DKIM_SELECTOR", "bad..selector"),
-        ("JULIM_DKIM_SELECTOR", ""),
-        ("JULIM_OUTBOUND_SENDER", "one@example.test\r\nInjected: yes"),
-        ("JULIM_DKIM_KEY_FILE", "does-not-exist"),
+        ("JUSTOBOX_DKIM_SELECTOR", "bad; p=injected"),
+        ("JUSTOBOX_DKIM_SELECTOR", "bad..selector"),
+        ("JUSTOBOX_DKIM_SELECTOR", ""),
+        (
+            "JUSTOBOX_OUTBOUND_SENDER",
+            "one@example.test\r\nInjected: yes",
+        ),
+        ("JUSTOBOX_DKIM_KEY_FILE", "does-not-exist"),
     ] {
         let output = record().env(name, value).output().unwrap();
         assert!(!output.status.success());
@@ -127,10 +130,14 @@ fn malformed_and_oversized_key_files_fail_without_a_record_or_secret_diagnostics
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let path = std::env::temp_dir().join(format!("julim-dkim-{}-{unique}.pem", std::process::id()));
+    let path =
+        std::env::temp_dir().join(format!("justobox-dkim-{}-{unique}.pem", std::process::id()));
     for bytes in [b"invalid-private-test-material".to_vec(), vec![b' '; 16385]] {
         std::fs::write(&path, &bytes).unwrap();
-        let output = record().env("JULIM_DKIM_KEY_FILE", &path).output().unwrap();
+        let output = record()
+            .env("JUSTOBOX_DKIM_KEY_FILE", &path)
+            .output()
+            .unwrap();
         std::fs::remove_file(&path).unwrap();
         assert!(!output.status.success());
         assert!(output.stdout.is_empty());

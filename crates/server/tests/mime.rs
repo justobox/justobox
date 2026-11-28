@@ -1,4 +1,4 @@
-use julim_server::mime::Content;
+use justobox_server::mime::Content;
 
 fn body(raw: &[u8]) -> serde_json::Value {
     Content::parse(raw).unwrap().body(1).unwrap()

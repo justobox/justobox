@@ -6,5 +6,6 @@
 !crates/**
 !migrations
 !migrations/**
+!ansible/roles/postgres/files/bootstrap.sql
 !scripts
 !scripts/review_dependencies.py

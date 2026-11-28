@@ -1,7 +1,7 @@
 #[path = "mailbox_support/mod.rs"]
 mod support;
 
-use julim_server::mailbox::{Mailbox, MAX_MESSAGE_BYTES};
+use justobox_server::mailbox::{Mailbox, MAX_MESSAGE_BYTES};
 use support::{MailboxFixture, MESSAGE};
 
 #[test]

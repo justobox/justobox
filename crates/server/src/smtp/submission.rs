@@ -6,7 +6,7 @@ use std::net::TcpListener;
 pub fn run() -> Result<(), Error> {
     let certificates = super::certificates::Source::from_environment()?;
     let listener = TcpListener::bind(
-        std::env::var("JULIM_SUBMISSION_BIND").unwrap_or_else(|_| "127.0.0.1:2465".into()),
+        std::env::var("JUSTOBOX_SUBMISSION_BIND").unwrap_or_else(|_| "127.0.0.1:2465".into()),
     )?;
     workers::serve(listener, move |stream| {
         let Some(config) = certificates.snapshot() else {
@@ -75,10 +75,10 @@ impl Session {
 }
 
 pub(super) fn authorized(address: &str, token: &str) -> Result<bool, Error> {
-    let mut db = database::connect("julim_runtime", "julim-submission-auth")?;
+    let mut db = database::connect("justobox_runtime", "justobox-submission-auth")?;
     Ok(db
         .query_opt(
-            "SELECT * FROM julim.submission_identity($1,$2)",
+            "SELECT * FROM justobox.submission_identity($1,$2)",
             &[&token, &address],
         )?
         .is_some())
@@ -89,12 +89,12 @@ pub(super) fn accept(
     recipients: &[String],
     bytes: &[u8],
 ) -> Result<(), Error> {
-    let mut db = database::connect("julim_runtime", "julim-submission")?;
+    let mut db = database::connect("justobox_runtime", "justobox-submission")?;
     let mut tx = db.transaction()?;
     tx.batch_execute("SET LOCAL synchronous_commit = on; SET LOCAL statement_timeout = '10s'; SET LOCAL lock_timeout = '5s'")?;
     let identity = tx
         .query_opt(
-            "SELECT * FROM julim.submission_identity($1,$2)",
+            "SELECT * FROM justobox.submission_identity($1,$2)",
             &[&credential.1, &credential.0],
         )?
         .ok_or("submission authorization revoked")?;
@@ -120,7 +120,10 @@ fn deliver_local(
 ) -> Result<Vec<String>, Error> {
     let mut remote = Vec::new();
     for address in recipients {
-        let local = tx.query_opt("SELECT * FROM julim.submission_recipient($1)", &[address])?;
+        let local = tx.query_opt(
+            "SELECT * FROM justobox.submission_recipient($1)",
+            &[address],
+        )?;
         if let Some(local) = local {
             if !local.get::<_, bool>(2) {
                 return Err("recipient disabled".into());
@@ -129,7 +132,7 @@ fn deliver_local(
             let target_account: i64 = local.get(1);
             scope(tx, target_tenant, target_account)?;
             tx.execute(
-                "INSERT INTO julim.messages(tenant_id,account_id,raw_message) VALUES($1,$2,$3)",
+                "INSERT INTO justobox.messages(tenant_id,account_id,raw_message) VALUES($1,$2,$3)",
                 &[&target_tenant, &target_account, &bytes],
             )?;
         } else {
@@ -148,19 +151,19 @@ fn enqueue(
     bytes: &[u8],
 ) -> Result<(), Error> {
     scope(tx, tenant, account)?;
-    let usage = tx.query_one("SELECT count(*),COALESCE(sum(octet_length(raw_message)),0)::bigint FROM julim.outbound_queue WHERE tenant_id=$1 AND account_id=$2 AND completed_at IS NULL", &[&tenant,&account])?;
+    let usage = tx.query_one("SELECT count(*),COALESCE(sum(octet_length(raw_message)),0)::bigint FROM justobox.outbound_queue WHERE tenant_id=$1 AND account_id=$2 AND completed_at IS NULL", &[&tenant,&account])?;
     if usage.get::<_, i64>(0) >= 100
         || usage.get::<_, i64>(1) + bytes.len() as i64 > 100 * 1024 * 1024
     {
         return Err("outbound queue full".into());
     }
-    tx.execute("INSERT INTO julim.outbound_queue(tenant_id,account_id,sender,recipients,raw_message) VALUES($1,$2,$3,$4,$5)", &[&tenant,&account,&sender,&remote,&bytes])?;
+    tx.execute("INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message) VALUES($1,$2,$3,$4,$5)", &[&tenant,&account,&sender,&remote,&bytes])?;
     Ok(())
 }
 
 fn scope(tx: &mut postgres::Transaction<'_>, tenant: i64, account: i64) -> Result<(), Error> {
     tx.query_one(
-        "SELECT set_config('julim.tenant_id',$1,true),set_config('julim.account_id',$2,true)",
+        "SELECT set_config('justobox.tenant_id',$1,true),set_config('justobox.account_id',$2,true)",
         &[&tenant.to_string(), &account.to_string()],
     )?;
     Ok(())

@@ -16,8 +16,8 @@ Clients must trust the certificate for their chosen hostname. Never deploy the
 public test keys in `crates/server/tests/submission_support`.
 
 ```bash
-export JULIM_TLS_CERT_FILE=/path/to/fullchain.pem
-export JULIM_TLS_KEY_FILE=/path/to/private-key.pem
+export JUSTOBOX_TLS_CERT_FILE=/path/to/fullchain.pem
+export JUSTOBOX_TLS_KEY_FILE=/path/to/private-key.pem
 docker compose -f compose.yaml -f compose.submission.yaml --profile submission up --build -d
 ```
 
@@ -62,18 +62,18 @@ For a directly supervised submission process, create a private generation
 directory owned by the service account. Set these variables for both the
 installer and listener:
 
-- `JULIM_TLS_GENERATIONS` is the private generation directory. On Unix, use mode
+- `JUSTOBOX_TLS_GENERATIONS` is the private generation directory. On Unix, use mode
   0700. On Windows, restrict the directory ACL to the service account and
   administrators. Use parent directories writable only by trusted accounts.
   Run the installer as the same account as submission.
-- `JULIM_TLS_HOSTNAME` is the hostname clients use.
-- `JULIM_TLS_TRUST_FILE` is a PEM bundle of trusted roots for the issuer. Keep it
+- `JUSTOBOX_TLS_HOSTNAME` is the hostname clients use.
+- `JUSTOBOX_TLS_TRUST_FILE` is a PEM bundle of trusted roots for the issuer. Keep it
   under operator control. Changing it requires a listener restart.
 
-Set `JULIM_TLS_CERT_FILE` and `JULIM_TLS_KEY_FILE` to the issuer's complete
+Set `JUSTOBOX_TLS_CERT_FILE` and `JUSTOBOX_TLS_KEY_FILE` to the issuer's complete
 certificate chain and unencrypted key for each invocation of
-`julim-server certificate-install`. Run the first installation before starting
-`julim-server submission`. Subsequent installations publish a new generation
+`justobox-server certificate-install`. Run the first installation before starting
+`justobox-server submission`. Subsequent installations publish a new generation
 atomically. The listener checks for changes once per second. Existing sessions
 finish with their original configuration.
 
@@ -88,8 +88,8 @@ The checked-in Compose profile still uses manual certificate files.
 
 ### Operator status and expiry alerts
 
-Run `julim-server certificate-status` as the service account with
-`JULIM_TLS_GENERATIONS` set. It reads a bounded, private `status.json` observation
+Run `justobox-server certificate-status` as the service account with
+`JUSTOBOX_TLS_GENERATIONS` set. It reads a bounded, private `status.json` observation
 written atomically by the managed listener once per second. Run only one listener
 per generation directory. No status is published by the manual-file listener.
 The command needs no certificate/key input variables or database credentials.
@@ -111,7 +111,7 @@ local clock. Missing, malformed, oversized or inaccessible status also fails wit
 a generic error and no JSON. A stopped listener can appear fresh for five seconds;
 combine this check with process supervision. Arrange a supervised timer or your
 monitoring system to run this command at least daily and route failures to an
-operator; Julim does not send alerts itself. Compare clocks when investigating
+operator; Justobox does not send alerts itself. Compare clocks when investigating
 stale observations. Status write failures are logged generically on transition;
 the old snapshot becomes stale if writes cannot recover.
 

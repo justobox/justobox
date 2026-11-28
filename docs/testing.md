@@ -27,7 +27,7 @@ python3 scripts/review_dependencies.py
 The deployment runner requires local Rust, Docker Compose with Linux containers,
 Python 3.11+ for the existing credential-preparation script, and the pinned
 [Node/Playwright browser tools](../tests/ui/README.md) for its UI case. If Python's
-executable has a different name, set `JULIM_TEST_PYTHON` to its path. All Compose
+executable has a different name, set `JUSTOBOX_TEST_PYTHON` to its path. All Compose
 arguments and provisioning SQL are passed directly to child processes without a
 shell; credentials/SQL stay out of command arguments and failure diagnostics.
 The fixture calls Python only for `scripts/start.py --prepare-only`; application

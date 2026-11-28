@@ -132,7 +132,7 @@ impl RenewalDirectory {
         let mut random = [0; 8];
         getrandom::fill(&mut random).unwrap();
         let directory =
-            std::env::temp_dir().join(format!("julim-renewal-{}", u64::from_ne_bytes(random)));
+            std::env::temp_dir().join(format!("justobox-renewal-{}", u64::from_ne_bytes(random)));
         std::fs::create_dir(&directory).unwrap();
         #[cfg(unix)]
         {
@@ -151,13 +151,13 @@ impl RenewalDirectory {
     fn install(&self, cert: &str, key: &str, hostname: &str) -> bool {
         let fixtures =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/submission_support");
-        std::process::Command::new(env!("CARGO_BIN_EXE_julim-server"))
+        std::process::Command::new(env!("CARGO_BIN_EXE_justobox-server"))
             .arg("certificate-install")
-            .env("JULIM_TLS_GENERATIONS", &self.0)
-            .env("JULIM_TLS_HOSTNAME", hostname)
-            .env("JULIM_TLS_TRUST_FILE", self.0.join("roots.pem"))
-            .env("JULIM_TLS_CERT_FILE", fixtures.join(cert))
-            .env("JULIM_TLS_KEY_FILE", fixtures.join(key))
+            .env("JUSTOBOX_TLS_GENERATIONS", &self.0)
+            .env("JUSTOBOX_TLS_HOSTNAME", hostname)
+            .env("JUSTOBOX_TLS_TRUST_FILE", self.0.join("roots.pem"))
+            .env("JUSTOBOX_TLS_CERT_FILE", fixtures.join(cert))
+            .env("JUSTOBOX_TLS_KEY_FILE", fixtures.join(key))
             .output()
             .unwrap()
             .status
@@ -203,9 +203,9 @@ fn operator_status_reports_the_running_generation_and_reload_recovery() {
 
 impl RenewalDirectory {
     fn status(&self) -> std::process::Output {
-        std::process::Command::new(env!("CARGO_BIN_EXE_julim-server"))
+        std::process::Command::new(env!("CARGO_BIN_EXE_justobox-server"))
             .arg("certificate-status")
-            .env("JULIM_TLS_GENERATIONS", &self.0)
+            .env("JUSTOBOX_TLS_GENERATIONS", &self.0)
             .output()
             .unwrap()
     }

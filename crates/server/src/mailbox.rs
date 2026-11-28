@@ -32,8 +32,8 @@ pub struct Store {
 
 fn scoped(transaction: &mut Transaction<'_>, mailbox: Mailbox) -> Result<(), Error> {
     transaction.query_one(
-        "SELECT set_config('julim.tenant_id', $1, true), \
-         set_config('julim.account_id', $2, true)",
+        "SELECT set_config('justobox.tenant_id', $1, true), \
+         set_config('justobox.account_id', $2, true)",
         &[&mailbox.tenant.to_string(), &mailbox.account.to_string()],
     )?;
     Ok(())
@@ -42,7 +42,7 @@ fn scoped(transaction: &mut Transaction<'_>, mailbox: Mailbox) -> Result<(), Err
 fn recipient(transaction: &mut Transaction<'_>, address: &str) -> Result<Mailbox, Error> {
     let row = transaction
         .query_opt(
-            "SELECT tenant_id, account_id FROM julim.accounts WHERE address = $1 AND active",
+            "SELECT tenant_id, account_id FROM justobox.accounts WHERE address = $1 AND active",
             &[&address],
         )?
         .ok_or("unknown recipient")?;
@@ -79,7 +79,7 @@ impl Store {
         Ok(self
             .client
             .query_opt(
-                "SELECT 1 FROM julim.accounts WHERE address = $1 AND active",
+                "SELECT 1 FROM justobox.accounts WHERE address = $1 AND active",
                 &[&address],
             )?
             .is_some())
@@ -95,7 +95,7 @@ impl Store {
             let mailbox = recipient(&mut transaction, address)?;
             scoped(&mut transaction, mailbox)?;
             let row = transaction.query_one(
-                "INSERT INTO julim.messages (tenant_id, account_id, raw_message) \
+                "INSERT INTO justobox.messages (tenant_id, account_id, raw_message) \
                  VALUES ($1, $2, $3) RETURNING id",
                 &[&mailbox.tenant, &mailbox.account, &bytes],
             )?;
@@ -113,7 +113,7 @@ impl Store {
         let mut transaction = self.client.transaction()?;
         scoped(&mut transaction, mailbox)?;
         let rows = transaction.query(
-            "SELECT id, octet_length(raw_message) FROM julim.messages \
+            "SELECT id, octet_length(raw_message) FROM justobox.messages \
              WHERE tenant_id = $1 AND account_id = $2 AND ($3::bigint IS NULL OR id < $3) \
              ORDER BY id DESC LIMIT 100",
             &[&mailbox.tenant, &mailbox.account, &before],
@@ -146,7 +146,7 @@ impl Store {
         let mut transaction = self.client.transaction()?;
         scoped(&mut transaction, mailbox)?;
         let row = transaction.query_opt(
-            "SELECT substring(raw_message FROM 1 FOR $4) FROM julim.messages WHERE tenant_id = $1 AND account_id = $2 AND id = $3",
+            "SELECT substring(raw_message FROM 1 FOR $4) FROM justobox.messages WHERE tenant_id = $1 AND account_id = $2 AND id = $3",
             &[&mailbox.tenant, &mailbox.account, &id, &length],
         )?;
         transaction.commit()?;

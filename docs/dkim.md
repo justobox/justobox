@@ -16,7 +16,7 @@ or use one tenant's key for another tenant. A worker serves one account.
 
 Generate an independent **unencrypted RSA PKCS8 PEM** key with an operator's
 OpenSSL installation. Never deploy the repository's public test keys or reuse a
-TLS key. Julim accepts 2048-4096 bit RSA keys, at most 16 KiB. Protect the private
+TLS key. Justobox accepts 2048-4096 bit RSA keys, at most 16 KiB. Protect the private
 directory and file, and make the key readable by the container's UID 10001.
 
 ```bash
@@ -24,10 +24,10 @@ umask 077
 mkdir -p .secrets/dkim
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \
   -out .secrets/dkim/nov2026.pem
-export JULIM_OUTBOUND_SENDER=person@example.org
-export JULIM_DKIM_SELECTOR=nov2026
-export JULIM_DKIM_KEY_FILE="$PWD/.secrets/dkim/nov2026.pem"
-cargo run --locked --bin julim-server -- dkim-record
+export JUSTOBOX_OUTBOUND_SENDER=person@example.org
+export JUSTOBOX_DKIM_SELECTOR=nov2026
+export JUSTOBOX_DKIM_KEY_FILE="$PWD/.secrets/dkim/nov2026.pem"
+cargo run --locked --bin justobox-server -- dkim-record
 ```
 
 The command needs no database or relay credentials. It prints the full DNS owner
@@ -59,11 +59,11 @@ With the same sender, selector and key settings as `dkim-record`, select a trust
 recursive resolver by literal IP and port, then run:
 
 ```bash
-export JULIM_DNS_SERVER=1.1.1.1:53
-cargo run --locked --bin julim-server -- dkim-check
+export JUSTOBOX_DNS_SERVER=1.1.1.1:53
+cargo run --locked --bin justobox-server -- dkim-check
 ```
 
-Use your organization's trusted resolver when appropriate; Julim supplies no
+Use your organization's trusted resolver when appropriate; Justobox supplies no
 default and does not read OS search domains or silently switch resolvers. IPv6
 uses `[address]:53`. The resolver must accept **DNS over TCP** at the supplied
 port. Queries use the absolute `selector._domainkey.domain.` name, follow CNAME
@@ -119,8 +119,8 @@ docker compose -f compose.yaml -f compose.outbound.yaml -f compose.dkim.yaml \
 ```
 
 The override mounts the key as a read-only Compose secret. Without that override,
-the binary enables DKIM only when both `JULIM_DKIM_SELECTOR` and
-`JULIM_DKIM_KEY_FILE` are supplied. Supplying just one, an empty value, an invalid
+the binary enables DKIM only when both `JUSTOBOX_DKIM_SELECTOR` and
+`JUSTOBOX_DKIM_KEY_FILE` are supplied. Supplying just one, an empty value, an invalid
 selector, an unreadable/oversized key, an encrypted key or an unsupported key
 stops worker startup. It never silently falls back to unsigned delivery.
 Ordinary development startup still starts no outbound worker.
@@ -151,8 +151,8 @@ under simple canonicalization, without an `l=` truncation allowance.
    `up --build -d --force-recreate outbound`. Send to an independent provider and
    inspect its authentication results for the new selector and domain.
 3. Keep the old public record while old signatures may still be checked. Allow
-   for DNS caches, Julim's 48-hour retry window, relay/provider queues and delayed
-   verification. Select a retention interval with the relay operator; Julim cannot
+   for DNS caches, Justobox's 48-hour retry window, relay/provider queues and delayed
+   verification. Select a retention interval with the relay operator; Justobox cannot
    infer a universal safe deletion deadline. Never replace a key under a selector
    still used by in-flight mail.
 
@@ -213,7 +213,7 @@ python3 -m unittest discover -s tests -v
 ruff check scripts tests
 ruff format --check scripts tests
 python3 scripts/review_dependencies.py
-docker build -t julim-dkim-verification-review .
+docker build -t justobox-dkim-verification-review .
 git diff --check
 ```
 

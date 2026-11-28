@@ -97,7 +97,7 @@ fn when_mail_commits_after_a_newer_identifier_the_socket_still_announces_it() {
 #[ignore = "owns an isolated disposable Compose project"]
 fn when_all_socket_workers_are_reserved_http_reads_stay_available_and_excess_upgrades_fail() {
     let browser = Browser::given();
-    browser.accounts.stack.sql("INSERT INTO julim.accounts VALUES(1,3,'four@example.test',true),(1,4,'five@example.test',true); INSERT INTO julim.auth_identities (tenant_id,account_id,method,subject) VALUES(1,3,'password','four@example.test'),(1,4,'password','five@example.test'); INSERT INTO julim.password_credentials SELECT i.id,p.password_hash FROM julim.auth_identities i CROSS JOIN (SELECT password_hash FROM julim.password_credentials LIMIT 1) p WHERE i.subject IN ('four@example.test','five@example.test')");
+    browser.accounts.stack.sql("INSERT INTO justobox.accounts VALUES(1,3,'four@example.test',true),(1,4,'five@example.test',true); INSERT INTO justobox.auth_identities (tenant_id,account_id,method,subject) VALUES(1,3,'password','four@example.test'),(1,4,'password','five@example.test'); INSERT INTO justobox.password_credentials SELECT i.id,p.password_hash FROM justobox.auth_identities i CROSS JOIN (SELECT password_hash FROM justobox.password_credentials LIMIT 1) p WHERE i.subject IN ('four@example.test','five@example.test')");
     let mut sockets = Vec::new();
     for username in [
         "one@example.test",

@@ -146,8 +146,8 @@ fn private_root(root: &Path) -> Result<PathBuf, Error> {
 impl Store {
     fn open(root: PathBuf) -> Result<Self, Error> {
         let canonical = private_root(&root)?;
-        let hostname = ServerName::try_from(env::var("JULIM_TLS_HOSTNAME")?)?;
-        let path = env::var_os("JULIM_TLS_TRUST_FILE").ok_or("TLS trust path missing")?;
+        let hostname = ServerName::try_from(env::var("JUSTOBOX_TLS_HOSTNAME")?)?;
+        let path = env::var_os("JUSTOBOX_TLS_TRUST_FILE").ok_or("TLS trust path missing")?;
         let pem = read(Path::new(&path), 1024 * 1024, false)?;
         let mut anchors = RootCertStore::empty();
         for cert in rustls_pemfile::certs(&mut &pem[..]) {
@@ -201,7 +201,7 @@ pub(super) enum Source {
 
 impl Source {
     pub(super) fn from_environment() -> Result<Self, Error> {
-        let Some(root) = env::var_os("JULIM_TLS_GENERATIONS") else {
+        let Some(root) = env::var_os("JUSTOBOX_TLS_GENERATIONS") else {
             let (cert, key) = inputs()?;
             return Ok(Self::Manual(Generation::load(&cert, &key)?.config));
         };
@@ -222,11 +222,11 @@ impl Source {
                     .and_then(|()| status.write(&store.root))
                     .is_err();
                 if unavailable && !status_failed {
-                    eprintln!("julim: certificate status unavailable");
+                    eprintln!("justobox: certificate status unavailable");
                 }
                 status_failed = unavailable;
                 if rejected && !failed {
-                    eprintln!("julim: certificate reload rejected");
+                    eprintln!("justobox: certificate reload rejected");
                 }
                 failed = rejected;
             }
@@ -249,12 +249,12 @@ impl Source {
 
 fn inputs() -> Result<(Vec<u8>, Vec<u8>), Error> {
     let cert = read(
-        Path::new(&env::var_os("JULIM_TLS_CERT_FILE").ok_or("TLS certificate path missing")?),
+        Path::new(&env::var_os("JUSTOBOX_TLS_CERT_FILE").ok_or("TLS certificate path missing")?),
         PEM_LIMIT,
         false,
     )?;
     let key = read(
-        Path::new(&env::var_os("JULIM_TLS_KEY_FILE").ok_or("TLS key path missing")?),
+        Path::new(&env::var_os("JUSTOBOX_TLS_KEY_FILE").ok_or("TLS key path missing")?),
         PEM_LIMIT,
         false,
     )?;
@@ -263,7 +263,7 @@ fn inputs() -> Result<(Vec<u8>, Vec<u8>), Error> {
 
 pub fn install() -> Result<(), Error> {
     let store = Store::open(
-        env::var_os("JULIM_TLS_GENERATIONS")
+        env::var_os("JUSTOBOX_TLS_GENERATIONS")
             .ok_or("TLS generation store missing")?
             .into(),
     )?;

@@ -7,7 +7,7 @@ Python automation.
 
 Stage 2 now has a local SMTP ingress process using the existing Rust binary and
 transactional mailbox storage. Compose starts it with the application and binds
-`127.0.0.1:${JULIM_SMTP_PORT:-2525}`. The database stays on its private network.
+`127.0.0.1:${JUSTOBOX_SMTP_PORT:-2525}`. The database stays on its private network.
 
 This is a restricted development receiver. Any local process can send to known
 active recipients. It has no user authentication, TLS, outbound delivery, bounce
@@ -21,7 +21,7 @@ Start the stack with `python3 scripts/start.py`. Provision a disposable local
 account explicitly as an administrator (choose unused identifiers and an address):
 
 ```bash
-docker compose exec db psql -U julim_bootstrap -d julim -v ON_ERROR_STOP=1 -c "INSERT INTO julim.accounts (tenant_id, account_id, address) VALUES (1, 1, 'me@example.test')"
+docker compose exec db psql -U justobox_bootstrap -d justobox -v ON_ERROR_STOP=1 -c "INSERT INTO justobox.accounts (tenant_id, account_id, address) VALUES (1, 1, 'me@example.test')"
 ```
 
 Then send with Python's standard library:
@@ -34,7 +34,7 @@ message = EmailMessage()
 message["From"] = "sender@example.test"
 message["To"] = "me@example.test"
 message["Subject"] = "Local delivery"
-message.set_content("Hello from Julim's local SMTP test.")
+message.set_content("Hello from Justobox's local SMTP test.")
 message.add_attachment(b"attachment bytes", maintype="application",
                        subtype="octet-stream", filename="sample.bin")
 with smtplib.SMTP("127.0.0.1", 2525) as smtp:

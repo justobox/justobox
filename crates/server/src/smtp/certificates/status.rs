@@ -62,7 +62,7 @@ impl Snapshot {
 }
 
 pub fn report() -> Result<(), Error> {
-    let root = env::var_os("JULIM_TLS_GENERATIONS").ok_or("certificate store missing")?;
+    let root = env::var_os("JUSTOBOX_TLS_GENERATIONS").ok_or("certificate store missing")?;
     // Reuse the store privacy check without requiring access to private key inputs.
     let root = super::private_root(Path::new(&root))?;
     let value: Value = serde_json::from_slice(&read(&root.join("status.json"), 1024, true)?)?;

@@ -100,7 +100,7 @@ pub struct SmtpMailbox {
 impl SmtpMailbox {
     pub fn given() -> Self {
         let stack = Stack::start();
-        stack.sql("INSERT INTO julim.accounts VALUES (3,1,'smtp@example.test',true),(3,2,'disabled-smtp@example.test',false),(4,1,'other-smtp@example.test',true)");
+        stack.sql("INSERT INTO justobox.accounts VALUES (3,1,'smtp@example.test',true),(3,2,'disabled-smtp@example.test',false),(4,1,'other-smtp@example.test',true)");
         Self {
             stack,
             message: include_bytes!("smtp-message.eml").to_vec(),
@@ -117,7 +117,7 @@ impl SmtpMailbox {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
-        self.stack.sql(&format!("SET ROLE julim_runtime; SET julim.tenant_id='{tenant}'; SET julim.account_id='{account}'; SELECT count(*) FROM julim.messages WHERE raw_message=decode('{hex}','hex')"))
+        self.stack.sql(&format!("SET ROLE justobox_runtime; SET justobox.tenant_id='{tenant}'; SET justobox.account_id='{account}'; SELECT count(*) FROM justobox.messages WHERE raw_message=decode('{hex}','hex')"))
             .lines().last().unwrap().parse().unwrap()
     }
 
@@ -133,7 +133,7 @@ impl SmtpMailbox {
     pub fn wait_for_pending_insert(&self) {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            let count = self.stack.sql("SELECT count(*) FROM pg_stat_activity WHERE application_name='julim-smtp' AND wait_event='PgSleep'");
+            let count = self.stack.sql("SELECT count(*) FROM pg_stat_activity WHERE application_name='justobox-smtp' AND wait_event='PgSleep'");
             if count.trim() != "0" {
                 return;
             }

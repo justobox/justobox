@@ -1,7 +1,7 @@
 ---
 - name: Read controller-supplied application artifact checksum
   ansible.builtin.stat:
-    path: "{{ julim_binary_source }}"
+    path: "{{ justobox_binary_source }}"
     checksum_algorithm: sha256
   delegate_to: localhost
   become: false
@@ -11,12 +11,12 @@
   ansible.builtin.assert:
     that:
       - binary_artifact.stat.isreg | default(false)
-      - binary_artifact.stat.checksum | default('') == julim_binary_sha256
+      - binary_artifact.stat.checksum | default('') == justobox_binary_sha256
 
 - name: Install the supplied application binary
   ansible.builtin.copy:
-    src: "{{ julim_binary_source }}"
-    dest: /usr/local/lib/julim/julim-server
+    src: "{{ justobox_binary_source }}"
+    dest: /usr/local/lib/justobox/justobox-server
     owner: root
     group: root
     mode: '0755'
@@ -24,37 +24,37 @@
 - name: Install separate runtime and migration credentials
   ansible.builtin.copy:
     content: "{{ item.secret }}"
-    dest: "/etc/julim/{{ item.name }}.password"
+    dest: "/etc/justobox/{{ item.name }}.password"
     owner: "{{ item.owner }}"
     group: "{{ item.owner }}"
     mode: '0400'
   loop:
-    - {name: runtime, owner: julim, secret: "{{ julim_runtime_password }}"}
-    - {name: migrator, owner: julim-migrator, secret: "{{ julim_migrator_password }}"}
+    - {name: runtime, owner: justobox, secret: "{{ justobox_runtime_password }}"}
+    - {name: migrator, owner: justobox-migrator, secret: "{{ justobox_migrator_password }}"}
   no_log: true
 
 - name: Configure isolated listeners
   ansible.builtin.template:
     src: listener.env.j2
-    dest: "/etc/julim/{{ listener.name }}.env"
+    dest: "/etc/justobox/{{ listener.name }}.env"
     mode: '0644'
-  loop: "{{ julim_listeners }}"
+  loop: "{{ justobox_listeners }}"
   loop_control:
     loop_var: listener
 
 - name: Install listener units
   ansible.builtin.template:
     src: listener.service.j2
-    dest: "/etc/systemd/system/julim-{{ listener.name }}.service"
+    dest: "/etc/systemd/system/justobox-{{ listener.name }}.service"
     mode: '0644'
-  loop: "{{ julim_listeners }}"
+  loop: "{{ justobox_listeners }}"
   loop_control:
     loop_var: listener
 
 - name: Run migrations with the dedicated migration identity
-  become_user: julim-migrator
-  ansible.builtin.command: /usr/local/lib/julim/julim-server migrate
+  become_user: justobox-migrator
+  ansible.builtin.command: /usr/local/lib/justobox/justobox-server migrate
   environment:
-    JULIM_DB_HOST: '127.0.0.1'
-    JULIM_DB_PASSWORD_FILE: /etc/julim/migrator.password
+    JUSTOBOX_DB_HOST: '127.0.0.1'
+    JUSTOBOX_DB_PASSWORD_FILE: /etc/justobox/migrator.password
   changed_when: false

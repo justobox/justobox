@@ -28,7 +28,7 @@ impl Browser {
             )
             .unwrap()
             .to_string();
-        accounts.stack.sql(&format!("INSERT INTO julim.auth_identities (tenant_id,account_id,method,subject) VALUES (1,1,'password','one@example.test'),(1,2,'password','two@example.test'),(2,1,'password','other@example.test'); INSERT INTO julim.password_credentials SELECT id,'{hash}' FROM julim.auth_identities"));
+        accounts.stack.sql(&format!("INSERT INTO justobox.auth_identities (tenant_id,account_id,method,subject) VALUES (1,1,'password','one@example.test'),(1,2,'password','two@example.test'),(2,1,'password','other@example.test'); INSERT INTO justobox.password_credentials SELECT id,'{hash}' FROM justobox.auth_identities"));
         Self { accounts }
     }
 
@@ -46,7 +46,7 @@ impl Browser {
         assert!(smtp
             .send(include_bytes!("../ui-message.eml"))
             .starts_with(b"250"));
-        self.accounts.stack.sql("SELECT id FROM julim.messages WHERE tenant_id=1 AND account_id=1 ORDER BY id DESC LIMIT 1").trim().to_string()
+        self.accounts.stack.sql("SELECT id FROM justobox.messages WHERE tenant_id=1 AND account_id=1 ORDER BY id DESC LIMIT 1").trim().to_string()
     }
 
     pub fn download(&self, path: &str, cookie: &str) -> (u16, String, Vec<u8>) {
@@ -102,7 +102,7 @@ impl Browser {
         let origin = origin
             .map(|value| format!("Origin: {value}\r\n"))
             .unwrap_or_default();
-        let request = format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\n{origin}User-Agent: Julim acceptance browser\r\n{cookie}{content}");
+        let request = format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\n{origin}User-Agent: Justobox acceptance browser\r\n{cookie}{content}");
         wire(&self.accounts.stack, request.as_bytes())
     }
 
@@ -146,7 +146,7 @@ impl Browser {
 
     pub fn with_earlier_uncommitted_mail(&self, action: impl FnOnce()) {
         std::thread::scope(|scope| {
-            let transaction = scope.spawn(|| self.accounts.stack.sql("BEGIN; INSERT INTO julim.messages (tenant_id,account_id,raw_message) VALUES(1,1,'earlier allocated message'); SELECT pg_sleep(6); COMMIT"));
+            let transaction = scope.spawn(|| self.accounts.stack.sql("BEGIN; INSERT INTO justobox.messages (tenant_id,account_id,raw_message) VALUES(1,1,'earlier allocated message'); SELECT pg_sleep(6); COMMIT"));
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
             while self.accounts.stack.sql("SELECT count(*) FROM pg_stat_activity WHERE application_name='psql' AND wait_event='PgSleep'").trim()=="0" {
                 assert!(std::time::Instant::now()<deadline,"earlier delivery did not reach pending commit");

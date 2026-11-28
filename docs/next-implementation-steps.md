@@ -112,7 +112,7 @@ Never fall back to unsigned transmission after an activation or signing error.
 Crash recovery reads the last complete manifest. Permit rollback only to a trusted,
 still-published key. Compromise recovery stops dispatch and requires a fresh key.
 
-Keep old public records for an operator-defined interval covering Julim retries,
+Keep old public records for an operator-defined interval covering Justobox retries,
 relay queues, caches, and delayed verification. Show retirement guidance rather
 than inventing a universal deletion deadline. Retirement of a local key and removal
 of its DNS record are separate operations; do not auto-delete either initially.
@@ -226,7 +226,7 @@ The next local slice adds `certificate-status`, a private listener observation
 with loaded generation, leaf expiry, successful load time, freshness and bounded
 reload errors. Nonzero exit supports operator monitoring for impending expiry,
 invalid chains, rejected renewals or stale/missing observations. Alert routing
-must be configured externally; Julim does not send notifications. See the
+must be configured externally; Justobox does not send notifications. See the
 [operator status contract](submission.md#operator-status-and-expiry-alerts).
 
 TDD evidence: `cargo test --locked --test submission operator_status_reports --

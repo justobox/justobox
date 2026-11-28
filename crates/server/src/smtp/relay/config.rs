@@ -27,15 +27,15 @@ pub(super) fn secret(path: &str, limit: usize) -> Result<String, Error> {
 
 impl Config {
     pub fn load() -> Result<Self, Error> {
-        let sender = std::env::var("JULIM_OUTBOUND_SENDER")?;
+        let sender = std::env::var("JUSTOBOX_OUTBOUND_SENDER")?;
         if super::super::command::address(&sender).as_ref() != Some(&sender) {
             return Err("invalid outbound sender".into());
         }
         Ok(Self {
             dkim: super::dkim::configured(&sender)?,
             sender,
-            address: std::env::var("JULIM_RELAY_ADDRESS")?,
-            name: std::env::var("JULIM_RELAY_NAME")?.try_into()?,
+            address: std::env::var("JUSTOBOX_RELAY_ADDRESS")?,
+            name: std::env::var("JUSTOBOX_RELAY_NAME")?.try_into()?,
             tls: tls()?,
             auth: authentication()?,
         })
@@ -52,7 +52,7 @@ impl Config {
 
 fn tls() -> Result<Arc<rustls::ClientConfig>, Error> {
     let mut bytes = Vec::new();
-    std::fs::File::open(std::env::var("JULIM_RELAY_CA_FILE")?)?
+    std::fs::File::open(std::env::var("JUSTOBOX_RELAY_CA_FILE")?)?
         .take(262145)
         .read_to_end(&mut bytes)?;
     if bytes.len() > 262144 {
@@ -75,8 +75,8 @@ fn tls() -> Result<Arc<rustls::ClientConfig>, Error> {
 fn authentication() -> Result<Option<String>, Error> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     match (
-        std::env::var("JULIM_RELAY_USERNAME").ok(),
-        std::env::var("JULIM_RELAY_PASSWORD_FILE").ok(),
+        std::env::var("JUSTOBOX_RELAY_USERNAME").ok(),
+        std::env::var("JUSTOBOX_RELAY_PASSWORD_FILE").ok(),
     ) {
         (None, None) => Ok(None),
         (Some(user), Some(path))

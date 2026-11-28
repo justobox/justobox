@@ -6,6 +6,6 @@
   tasks:
     - name: Require explicit disposable validation
       ansible.builtin.assert:
-        that: lookup('env', 'JULIM_VALIDATION_DISPOSABLE') == '1'
+        that: lookup('env', 'JUSTOBOX_VALIDATION_DISPOSABLE') == '1'
     - name: Inspect firewall ownership
       ansible.builtin.import_tasks: ../tasks/firewall_preflight.yml

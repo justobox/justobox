@@ -10,7 +10,7 @@ case "$1" in
     daemon-reload)
         ;;
     start|restart|reload)
-        printf '%s %s\n' "$1" "$2" >> "$JULIM_SYSTEMCTL_LOG"
+        printf '%s %s\n' "$1" "$2" >> "$JUSTOBOX_SYSTEMCTL_LOG"
         ;;
     *)
         echo "Unexpected fixture systemctl command: $1" >&2

@@ -2,8 +2,8 @@ services:
   db:
     image: postgres:18@sha256:78481659c47e862334611ccdaf7c369c986b3046da9857112f3b309114a65fb4
     environment:
-      POSTGRES_USER: julim_bootstrap
-      POSTGRES_DB: julim
+      POSTGRES_USER: justobox_bootstrap
+      POSTGRES_DB: justobox
       POSTGRES_PASSWORD_FILE: /run/secrets/bootstrap
       POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
     secrets: [bootstrap, migrator, runtime]
@@ -12,7 +12,7 @@ services:
       - ./deploy/001_roles.sh:/docker-entrypoint-initdb.d/001_roles.sh:ro
     networks: [database]
     healthcheck:
-      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U julim_bootstrap -d julim"]
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U justobox_bootstrap -d justobox"]
       interval: 2s
       timeout: 3s
       retries: 30
@@ -24,7 +24,7 @@ services:
     build: .
     command: [migrate]
     environment:
-      JULIM_DB_PASSWORD_FILE: /run/secrets/migrator
+      JUSTOBOX_DB_PASSWORD_FILE: /run/secrets/migrator
     secrets: [migrator]
     networks: [database]
     depends_on:
@@ -38,15 +38,15 @@ services:
   app:
     build: .
     environment:
-      JULIM_DB_PASSWORD_FILE: /run/secrets/runtime
-      JULIM_BROWSER_ORIGIN: ${JULIM_BROWSER_ORIGIN:-http://127.0.0.1:8080}
+      JUSTOBOX_DB_PASSWORD_FILE: /run/secrets/runtime
+      JUSTOBOX_BROWSER_ORIGIN: ${JUSTOBOX_BROWSER_ORIGIN:-http://127.0.0.1:8080}
     secrets: [runtime]
-    ports: ["127.0.0.1:${JULIM_HTTP_PORT:-8080}:8080"]
+    ports: ["127.0.0.1:${JUSTOBOX_HTTP_PORT:-8080}:8080"]
     networks: [database, http]
     depends_on:
       migrate: {condition: service_completed_successfully}
     healthcheck:
-      test: [CMD, /usr/local/bin/julim-server, check]
+      test: [CMD, /usr/local/bin/justobox-server, check]
       interval: 2s
       timeout: 5s
       retries: 30
@@ -61,14 +61,14 @@ services:
     build: .
     command: [smtp]
     environment:
-      JULIM_DB_PASSWORD_FILE: /run/secrets/runtime
+      JUSTOBOX_DB_PASSWORD_FILE: /run/secrets/runtime
     secrets: [runtime]
-    ports: ["127.0.0.1:${JULIM_SMTP_PORT:-2525}:2525"]
+    ports: ["127.0.0.1:${JUSTOBOX_SMTP_PORT:-2525}:2525"]
     networks: [database, http]
     depends_on:
       migrate: {condition: service_completed_successfully}
     healthcheck:
-      test: [CMD, /usr/local/bin/julim-server, smtp-check]
+      test: [CMD, /usr/local/bin/justobox-server, smtp-check]
       interval: 2s
       timeout: 5s
       retries: 30
@@ -89,8 +89,8 @@ volumes:
 
 secrets:
   bootstrap:
-    file: ${JULIM_SECRET_DIR:-./.secrets}/bootstrap
+    file: ${JUSTOBOX_SECRET_DIR:-./.secrets}/bootstrap
   migrator:
-    file: ${JULIM_SECRET_DIR:-./.secrets}/migrator
+    file: ${JUSTOBOX_SECRET_DIR:-./.secrets}/migrator
   runtime:
-    file: ${JULIM_SECRET_DIR:-./.secrets}/runtime
+    file: ${JUSTOBOX_SECRET_DIR:-./.secrets}/runtime

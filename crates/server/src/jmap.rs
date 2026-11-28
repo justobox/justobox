@@ -4,13 +4,13 @@ mod arguments;
 mod methods;
 mod storage;
 
-use julim_server::auth::Identity;
+use justobox_server::auth::Identity;
 use serde_json::{json, Value};
 
 const CORE: &str = "urn:ietf:params:jmap:core";
 const MAIL: &str = "urn:ietf:params:jmap:mail";
 
-pub(crate) fn state(identity: &Identity) -> Result<String, julim_server::mailbox::Error> {
+pub(crate) fn state(identity: &Identity) -> Result<String, justobox_server::mailbox::Error> {
     Ok(storage::Snapshot::new(identity)?.state)
 }
 

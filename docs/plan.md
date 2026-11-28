@@ -1,4 +1,4 @@
-# Julim implementation plan
+# Justobox implementation plan
 
 Build a self-hosted Rust mail, calendar, and drive suite in one repository. Use the same product artifacts for our hosted service. Implement the application servers ourselves. Use PostgreSQL for transactional storage and reviewed libraries for cryptography, TLS, database access, and parsing.
 
@@ -80,7 +80,7 @@ event log.
 sign-in, the read-only browser inbox, attachment downloads and live hints have
 [acceptance evidence](browser-inbox.md#verification-and-review-closure). The next
 milestone is stage 3: controlled Internet delivery with TLS, submission and an
-outbound queue. Julim is not yet ready for Internet mail or hosted customers.
+outbound queue. Justobox is not yet ready for Internet mail or hosted customers.
 
 The delivery order is **foundation → local mailbox → Internet mail → calendar
 → drive → hosted operation**. Finish the local mailbox acceptance checks before
@@ -264,7 +264,7 @@ minimal inbox milestone bounded; deliver these as follow-on increments.
 | SMTP ingestion queue and peak-load handling | Investigate before stage 3 Internet deployment. | Bounded channel versus durable spool/queue; preserve durable acknowledgement, scoped idempotent processing, and explicit backpressure. See proposal below. |
 | Internet deployment and mail operations | Stage 3. | TLS/renewal, DNS, SPF/DKIM/DMARC, outbound provider support and reverse DNS, queue/retries, abuse limits, and failure handling remain work. |
 | Drive content access, client-side encryption, search/sharing, and key recovery | Before stage 5 design. | Inbound mail is server-readable. Drive encryption is undecided; initially plan versioned storage, with desktop sync/mounts a separate scope decision. |
-| Product license and release obligations | Before external distribution; review additions at every stage. | Julim's license is unselected. The OS/build-tool exception is approved; Rust dependencies and Julim code remain outside it. See [license review](licenses.md). |
+| Product license and release obligations | Before external distribution; review additions at every stage. | Justobox's license is unselected. The OS/build-tool exception is approved; Rust dependencies and Justobox code remain outside it. See [license review](licenses.md). |
 | Antifraud provider and commercial terms | Before provider integration or published offers. | Unselected provider. Paid offerings use combined email + drive GB rather than seats/users; rates, metering, and terms remain undecided. See scope below. |
 
 Keep PostgreSQL and the existing Cargo workspace. Add separate processes for
@@ -336,13 +336,13 @@ Complete the investigation with Rust public-boundary tests and measured loads:
 
 ## Open-source scope and tentative pricing
 
-All Julim product code is intended to be open source, including mail, calendar,
+All Justobox product code is intended to be open source, including mail, calendar,
 drive, and the code used to operate the hosted offering. Email antifraud is the
 only planned exception: it may be provided separately, with integrations for
 standard free solutions or third-party SaaS services. No antifraud provider has
 been selected. Self-hosters should be able to connect a suitable alternative.
 Any bundled component still requires the [license review](licenses.md).
-The open-source direction does not itself grant a license; Julim's non-GPL-family
+The open-source direction does not itself grant a license; Justobox's non-GPL-family
 license still needs to be selected before external distribution.
 
 Pricing direction: charge for combined email and drive storage in GB, with no
@@ -357,7 +357,7 @@ selected per-GB rates:
 
 | Offering | Tentative price | Still to confirm |
 | --- | --- | --- |
-| Email antifraud service for self-hosted Julim | EUR 12/year | Whether to retain this earlier guess under storage-based pricing, included usage, and provider costs. |
+| Email antifraud service for self-hosted Justobox | EUR 12/year | Whether to retain this earlier guess under storage-based pricing, included usage, and provider costs. |
 | Full hosted SaaS suite | EUR 25 | How this earlier guess relates to a GB-based rate or storage allowance, billing period, and antifraud inclusion. |
 
 Tax treatment and final commercial terms remain undecided. These figures are

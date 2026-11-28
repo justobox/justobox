@@ -160,7 +160,7 @@ fn when_a_command_stalls_the_server_closes_the_connection() {
 #[ignore = "owns an isolated disposable Compose project"]
 fn when_message_bytes_exceed_the_limit_no_delivery_is_committed() {
     let mailbox = SmtpMailbox::given();
-    let original = mailbox.stack.sql("SELECT count(*) FROM julim.messages");
+    let original = mailbox.stack.sql("SELECT count(*) FROM justobox.messages");
     let mut connection = mailbox.conversation();
     assert!(connection
         .envelope(b"smtp@example.test")
@@ -173,7 +173,7 @@ fn when_message_bytes_exceed_the_limit_no_delivery_is_committed() {
         .unwrap();
     assert!(connection.reply().starts_with(b"552"));
     assert_eq!(
-        mailbox.stack.sql("SELECT count(*) FROM julim.messages"),
+        mailbox.stack.sql("SELECT count(*) FROM justobox.messages"),
         original
     );
 }
@@ -253,7 +253,7 @@ fn when_a_recipient_is_disabled_after_rcpt_the_final_delivery_is_not_confirmed()
         .starts_with(b"250"));
     mailbox
         .stack
-        .sql("UPDATE julim.accounts SET active=false WHERE address='smtp@example.test'");
+        .sql("UPDATE justobox.accounts SET active=false WHERE address='smtp@example.test'");
     assert!(connection.send(&mailbox.message).starts_with(b"451"));
     assert_eq!(mailbox.copies(3, 1), 0);
 }

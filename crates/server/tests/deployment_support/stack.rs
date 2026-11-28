@@ -32,7 +32,7 @@ impl Stack {
             .unwrap()
             .as_nanos();
         let project = format!(
-            "julim-test-{}-{stamp}-{}",
+            "justobox-test-{}-{stamp}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
@@ -92,14 +92,14 @@ impl Stack {
                 "--file",
                 "compose.test.yaml",
             ])
-            .env("JULIM_SECRET_DIR", &self.directory)
+            .env("JUSTOBOX_SECRET_DIR", &self.directory)
             .env(
-                "JULIM_TEST_INIT_SCRIPT",
+                "JUSTOBOX_TEST_INIT_SCRIPT",
                 self.directory.join("init-delay.sh"),
             )
-            .env("JULIM_HTTP_PORT", &self.http_port)
-            .env("JULIM_BROWSER_ORIGIN", &self.browser_origin)
-            .env("JULIM_SMTP_PORT", "0");
+            .env("JUSTOBOX_HTTP_PORT", &self.http_port)
+            .env("JUSTOBOX_BROWSER_ORIGIN", &self.browser_origin)
+            .env("JUSTOBOX_SMTP_PORT", "0");
         if self.submission {
             command.args([
                 "--file",
@@ -119,16 +119,16 @@ impl Stack {
         if self.submission {
             command
                 .env(
-                    "JULIM_TLS_CERT_FILE",
+                    "JUSTOBOX_TLS_CERT_FILE",
                     self.root
                         .join("crates/server/tests/submission_support/cert.pem"),
                 )
                 .env(
-                    "JULIM_TLS_KEY_FILE",
+                    "JUSTOBOX_TLS_KEY_FILE",
                     self.root
                         .join("crates/server/tests/submission_support/key.pem"),
                 )
-                .env("JULIM_SUBMISSION_PORT", "0");
+                .env("JUSTOBOX_SUBMISSION_PORT", "0");
         }
     }
 
@@ -160,9 +160,9 @@ impl Stack {
                 "db",
                 "psql",
                 "-U",
-                "julim_bootstrap",
+                "justobox_bootstrap",
                 "-d",
-                "julim",
+                "justobox",
                 "-v",
                 "ON_ERROR_STOP=1",
                 "-At",
@@ -246,15 +246,15 @@ impl Stack {
             "--volume",
             &signing_key,
             "-e",
-            "JULIM_OUTBOUND_TOKEN_FILE=/dev/stdin",
+            "JUSTOBOX_OUTBOUND_TOKEN_FILE=/dev/stdin",
             "-e",
-            "JULIM_OUTBOUND_SENDER=one@example.test",
+            "JUSTOBOX_OUTBOUND_SENDER=one@example.test",
             "-e",
-            "JULIM_RELAY_NAME=localhost",
+            "JUSTOBOX_RELAY_NAME=localhost",
             "-e",
-            "JULIM_RELAY_CA_FILE=/run/relay-ca.pem",
+            "JUSTOBOX_RELAY_CA_FILE=/run/relay-ca.pem",
         ];
-        let address = format!("JULIM_RELAY_ADDRESS={address}");
+        let address = format!("JUSTOBOX_RELAY_ADDRESS={address}");
         args.extend(["-e", &address]);
         for value in environment {
             args.extend(["-e", value]);
@@ -312,13 +312,13 @@ impl Stack {
             "db",
             "pg_dump",
             "-U",
-            "julim_bootstrap",
+            "justobox_bootstrap",
             "-d",
-            "julim",
+            "justobox",
             "--data-only",
-            "--table=julim.accounts",
-            "--table=julim.messages",
-            "--table=julim.messages_id_seq",
+            "--table=justobox.accounts",
+            "--table=justobox.messages",
+            "--table=justobox.messages_id_seq",
         ])
     }
 
@@ -330,9 +330,9 @@ impl Stack {
                 "db",
                 "psql",
                 "-U",
-                "julim_bootstrap",
+                "justobox_bootstrap",
                 "-d",
-                "julim",
+                "justobox",
                 "-v",
                 "ON_ERROR_STOP=1",
                 "--single-transaction",
@@ -369,7 +369,7 @@ fn checked(output: Output) -> String {
 }
 
 fn python() -> String {
-    if let Ok(value) = std::env::var("JULIM_TEST_PYTHON") {
+    if let Ok(value) = std::env::var("JUSTOBOX_TEST_PYTHON") {
         return value;
     }
     ["python3", "python", "py"]

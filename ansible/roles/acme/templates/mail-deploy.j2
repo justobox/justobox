@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export PATH=/usr/local/lib/julim:/usr/bin:/bin
+export PATH=/usr/local/lib/justobox:/usr/bin:/bin
 set -a
-source /etc/julim/submission.env
+source /etc/justobox/submission.env
 set +a
-export JULIM_CERTBOT_LINEAGE=/var/lib/julim/acme/config/live/mail
-exec /usr/local/lib/julim/certbot-deploy
+export JUSTOBOX_CERTBOT_LINEAGE=/var/lib/justobox/acme/config/live/mail
+exec /usr/local/lib/justobox/certbot-deploy

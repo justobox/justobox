@@ -8,9 +8,9 @@
       - --non-interactive
       - --agree-tos
       - --email
-      - "{{ julim_acme_email }}"
+      - "{{ justobox_acme_email }}"
       - --server
-      - "{{ julim_acme_directory }}"
+      - "{{ justobox_acme_directory }}"
       - --config-dir
       - "{{ certificate.state }}/config"
       - --work-dir
@@ -21,7 +21,7 @@
       - "{{ certificate.name }}"
       - --webroot
       - -w
-      - "/var/www/julim-acme/{{ certificate.name }}"
+      - "/var/www/justobox-acme/{{ certificate.name }}"
       - -d
       - "{{ certificate.hostname }}"
       - --no-directory-hooks
@@ -46,20 +46,20 @@
 - name: Install the certificate renewal service
   ansible.builtin.template:
     src: renew.service.j2
-    dest: "/etc/systemd/system/julim-acme-{{ certificate.name }}.service"
+    dest: "/etc/systemd/system/justobox-acme-{{ certificate.name }}.service"
     mode: '0644'
   register: renewal_service
 
 - name: Install the certificate renewal timer
   ansible.builtin.template:
     src: renew.timer.j2
-    dest: "/etc/systemd/system/julim-acme-{{ certificate.name }}.timer"
+    dest: "/etc/systemd/system/justobox-acme-{{ certificate.name }}.timer"
     mode: '0644'
   register: renewal_timer
 
 - name: Schedule renewal twice daily with jitter
   ansible.builtin.systemd_service:
-    name: "julim-acme-{{ certificate.name }}.timer"
+    name: "justobox-acme-{{ certificate.name }}.timer"
     daemon_reload: "{{ renewal_service.changed or renewal_timer.changed }}"
     enabled: true
     state: started

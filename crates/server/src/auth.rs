@@ -18,9 +18,9 @@ pub fn bearer(header: Option<&str>) -> Option<&str> {
 }
 
 pub fn authenticate(token: &str) -> Result<Option<Identity>, Error> {
-    let mut client = database::connect("julim_runtime", "julim-auth")?;
+    let mut client = database::connect("justobox_runtime", "justobox-auth")?;
     let row = client.query_opt(
-        "SELECT tenant_id, account_id FROM julim.authenticate($1)",
+        "SELECT tenant_id, account_id FROM justobox.authenticate($1)",
         &[&token],
     )?;
     Ok(row.map(|row| Identity {

@@ -1,7 +1,7 @@
 ---
 - name: Create the private deployment provenance directory
   ansible.builtin.file:
-    path: /var/lib/julim-deployment
+    path: /var/lib/justobox-deployment
     state: directory
     owner: root
     group: root
@@ -17,7 +17,7 @@
 - name: Record installed package provenance
   ansible.builtin.copy:
     content: "{{ deployment_packages.stdout }}\n"
-    dest: /var/lib/julim-deployment/packages.tsv
+    dest: /var/lib/justobox-deployment/packages.tsv
     mode: '0600'
 
 - name: Hash retained package copyright notices
@@ -29,11 +29,11 @@
 - name: Record package notice hashes
   ansible.builtin.copy:
     content: "{{ deployment_notices.stdout_lines | sort | join('\n') }}\n"
-    dest: /var/lib/julim-deployment/copyright.sha256
+    dest: /var/lib/justobox-deployment/copyright.sha256
     mode: '0600'
 
 - name: Record selected artifact checksums and license reviews
   ansible.builtin.copy:
-    content: "{{ {'julim': {'sha256': julim_binary_sha256, 'review': julim_binary_review}, 'rustfs': {'url': julim_rustfs_url, 'sha256': julim_rustfs_sha256, 'review': julim_rustfs_review}, 'nginx': {'version': julim_nginx_version, 'key_sha256': julim_nginx_key_sha256}} | to_nice_json }}\n"
-    dest: /var/lib/julim-deployment/artifacts.json
+    content: "{{ {'justobox': {'sha256': justobox_binary_sha256, 'review': justobox_binary_review}, 'rustfs': {'url': justobox_rustfs_url, 'sha256': justobox_rustfs_sha256, 'review': justobox_rustfs_review}, 'nginx': {'version': justobox_nginx_version, 'key_sha256': justobox_nginx_key_sha256}} | to_nice_json }}\n"
+    dest: /var/lib/justobox-deployment/artifacts.json
     mode: '0600'

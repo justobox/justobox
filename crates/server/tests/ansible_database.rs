@@ -13,16 +13,16 @@ fn when_a_server_is_bootstrapped_twice_roles_remain_restricted_and_passwords_are
     let original = database.role_passwords();
     database.bootstrap_successfully();
     assert_eq!(database.role_passwords(), original);
-    assert_eq!(database.query("SELECT count(*) FROM pg_roles WHERE rolname IN ('julim_runtime','julim_migrator') AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)"), "2");
-    assert_eq!(database.query("SELECT has_database_privilege('julim_runtime','julim','CREATE'),has_database_privilege('julim_runtime','julim','TEMP')"), "f|f");
-    assert_eq!(database.query("\\connect julim\nSELECT has_schema_privilege('julim_runtime','julim','USAGE'),has_schema_privilege('julim_runtime','julim','CREATE')"), "t|f");
+    assert_eq!(database.query("SELECT count(*) FROM pg_roles WHERE rolname IN ('justobox_runtime','justobox_migrator') AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)"), "2");
+    assert_eq!(database.query("SELECT has_database_privilege('justobox_runtime','justobox','CREATE'),has_database_privilege('justobox_runtime','justobox','TEMP')"), "f|f");
+    assert_eq!(database.query("\\connect justobox\nSELECT has_schema_privilege('justobox_runtime','justobox','USAGE'),has_schema_privilege('justobox_runtime','justobox','CREATE')"), "t|f");
 }
 
 #[test]
 #[ignore = "owns a disposable PostgreSQL container and volume"]
 fn when_an_existing_runtime_role_is_privileged_bootstrap_refuses_it() {
     let database = Database::empty();
-    database.query("CREATE ROLE julim_runtime LOGIN SUPERUSER");
+    database.query("CREATE ROLE justobox_runtime LOGIN SUPERUSER");
     let result = database.bootstrap();
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("must be unprivileged"));
@@ -32,7 +32,7 @@ fn when_an_existing_runtime_role_is_privileged_bootstrap_refuses_it() {
 #[ignore = "owns a disposable PostgreSQL container and volume"]
 fn when_an_existing_runtime_role_inherits_another_role_bootstrap_refuses_it() {
     let database = Database::empty();
-    database.query("CREATE ROLE other_role; CREATE ROLE julim_runtime LOGIN; GRANT other_role TO julim_runtime");
+    database.query("CREATE ROLE other_role; CREATE ROLE justobox_runtime LOGIN; GRANT other_role TO justobox_runtime");
     assert!(!database.bootstrap().status.success());
 }
 
@@ -45,13 +45,13 @@ struct Database {
 fn when_runtime_has_legacy_creation_grants_bootstrap_removes_them() {
     let database = Database::empty();
     database.bootstrap_successfully();
-    database.query("GRANT CREATE, TEMP ON DATABASE julim TO julim_runtime");
-    database.query("\\connect julim\nGRANT CREATE ON SCHEMA julim TO julim_runtime");
+    database.query("GRANT CREATE, TEMP ON DATABASE justobox TO justobox_runtime");
+    database.query("\\connect justobox\nGRANT CREATE ON SCHEMA justobox TO justobox_runtime");
     database.bootstrap_successfully();
-    assert_eq!(database.query("SELECT has_database_privilege('julim_runtime','julim','CREATE'),has_database_privilege('julim_runtime','julim','TEMP')"), "f|f");
+    assert_eq!(database.query("SELECT has_database_privilege('justobox_runtime','justobox','CREATE'),has_database_privilege('justobox_runtime','justobox','TEMP')"), "f|f");
     assert_eq!(
         database.query(
-            "\\connect julim\nSELECT has_schema_privilege('julim_runtime','julim','CREATE')"
+            "\\connect justobox\nSELECT has_schema_privilege('justobox_runtime','justobox','CREATE')"
         ),
         "f"
     );
@@ -61,8 +61,8 @@ fn when_runtime_has_legacy_creation_grants_bootstrap_removes_them() {
 #[ignore = "owns a disposable PostgreSQL container and volume"]
 fn when_runtime_owns_the_database_bootstrap_refuses_it() {
     let database = Database::empty();
-    database.query("CREATE ROLE julim_runtime LOGIN");
-    database.query("CREATE DATABASE julim OWNER julim_runtime");
+    database.query("CREATE ROLE justobox_runtime LOGIN");
+    database.query("CREATE DATABASE justobox OWNER justobox_runtime");
     assert!(!database.bootstrap().status.success());
 }
 
@@ -73,7 +73,7 @@ impl Database {
             .unwrap()
             .as_nanos();
         let database = Self {
-            name: format!("julim-ansible-{}-{timestamp}", std::process::id()),
+            name: format!("justobox-ansible-{}-{timestamp}", std::process::id()),
         };
         successful(
             database
@@ -103,9 +103,9 @@ impl Database {
                 "exec",
                 "-T",
                 "-e",
-                "JULIM_RUNTIME_PASSWORD=fixture-runtime-password",
+                "JUSTOBOX_RUNTIME_PASSWORD=fixture-runtime-password",
                 "-e",
-                "JULIM_MIGRATOR_PASSWORD=fixture-migrator-password",
+                "JUSTOBOX_MIGRATOR_PASSWORD=fixture-migrator-password",
                 "db",
                 "psql",
                 "-X",
@@ -150,7 +150,7 @@ impl Database {
     }
 
     fn role_passwords(&self) -> String {
-        self.query("SELECT rolname,rolpassword FROM pg_authid WHERE rolname IN ('julim_runtime','julim_migrator') ORDER BY rolname")
+        self.query("SELECT rolname,rolpassword FROM pg_authid WHERE rolname IN ('justobox_runtime','justobox_migrator') ORDER BY rolname")
     }
 }
 

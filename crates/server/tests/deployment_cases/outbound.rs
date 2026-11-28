@@ -7,7 +7,7 @@ mod dkim_support;
 fn queued() -> (Accounts, String) {
     let accounts = Accounts::given();
     let token = accounts.token(1, 1);
-    accounts.stack.sql("INSERT INTO julim.outbound_queue(tenant_id,account_id,sender,recipients,raw_message,created_at) VALUES(1,1,'one@example.test',ARRAY['remote@provider.test'],convert_to(E'From: one@example.test\\r\\nSubject: outbound\\r\\n\\r\\nhello\\r\\n','UTF8'),now()-interval '1 minute')");
+    accounts.stack.sql("INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message,created_at) VALUES(1,1,'one@example.test',ARRAY['remote@provider.test'],convert_to(E'From: one@example.test\\r\\nSubject: outbound\\r\\n\\r\\nhello\\r\\n','UTF8'),now()-interval '1 minute')");
     (accounts, token)
 }
 
@@ -44,7 +44,7 @@ mod review {
     fn relay_workflow_runs_without_database_functions() {
         let (accounts, _) = queued();
         assert_eq!(
-            accounts.stack.sql("SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='julim' AND p.proname IN ('outbound_maintain','outbound_next','outbound_finish','outbound_cancel')").trim(),
+            accounts.stack.sql("SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='justobox' AND p.proname IN ('outbound_maintain','outbound_next','outbound_finish','outbound_cancel')").trim(),
             "0"
         );
     }
@@ -80,7 +80,7 @@ mod review {
         assert_eq!(
             accounts
                 .stack
-                .sql("SELECT completed_at IS NULL FROM julim.outbound_queue")
+                .sql("SELECT completed_at IS NULL FROM justobox.outbound_queue")
                 .trim(),
             "t"
         );
@@ -95,11 +95,11 @@ mod review {
             ""
         };
         accounts.stack.sql(&[
-            "BEGIN; SET ROLE julim_runtime;\n".into(),
-            bind_text("SELECT julim.outbound_authorize($1,$2)", &[credential, sender]),
+            "BEGIN; SET ROLE justobox_runtime;\n".into(),
+            bind_text("SELECT justobox.outbound_authorize($1,$2)", &[credential, sender]),
             after_authorizing.into(),
-            "SET julim.tenant_id='1'; SET julim.account_id='1';
-            WITH changed AS (UPDATE julim.outbound_queue SET completed_at=now() WHERE id=1 RETURNING id)
+            "SET justobox.tenant_id='1'; SET justobox.account_id='1';
+            WITH changed AS (UPDATE justobox.outbound_queue SET completed_at=now() WHERE id=1 RETURNING id)
             SELECT count(*) FROM changed; ROLLBACK;\n".into(),
         ].concat()).lines().filter(|v| matches!(*v, "t" | "f" | "0")).map(str::to_owned).collect()
     }
@@ -107,21 +107,21 @@ mod review {
     #[ignore = "owns an isolated Compose project"]
     fn cancellation_preserves_delivered_recipients_and_cancels_each_pending_address_once() {
         let (accounts, token) = queued();
-        accounts.stack.sql("UPDATE julim.outbound_queue SET recipients=ARRAY['a@provider.test','b@provider.test','b@provider.test']");
+        accounts.stack.sql("UPDATE justobox.outbound_queue SET recipients=ARRAY['a@provider.test','b@provider.test','b@provider.test']");
         let relay = Relay::given(RelayMode::Accept);
         accounts.stack.outbound_once(&token, &relay.address);
         assert_eq!(relay.delivered.lock().unwrap().len(), 1);
         assert!(accounts.stack.cancel_outbound(&token, "1"));
         assert_eq!(
-            accounts
-                .stack
-                .sql("SELECT recipient,status FROM julim.outbound_deliveries ORDER BY recipient"),
+            accounts.stack.sql(
+                "SELECT recipient,status FROM justobox.outbound_deliveries ORDER BY recipient"
+            ),
             "a@provider.test|delivered\nb@provider.test|cancelled\n"
         );
         assert_eq!(
             accounts
                 .stack
-                .sql("SELECT completed_at IS NOT NULL FROM julim.outbound_queue")
+                .sql("SELECT completed_at IS NOT NULL FROM justobox.outbound_queue")
                 .trim(),
             "t"
         );
@@ -139,11 +139,11 @@ mod review {
         assert_eq!(
             accounts
                 .stack
-                .sql("SELECT status,attempts,next_attempt_at>now() FROM julim.outbound_deliveries")
+                .sql("SELECT status,attempts,next_attempt_at>now() FROM justobox.outbound_deliveries")
                 .trim(),
             "pending|1|t"
         );
-        accounts.stack.sql("UPDATE julim.outbound_queue SET created_at='-infinity'; UPDATE julim.outbound_deliveries SET next_attempt_at=now()");
+        accounts.stack.sql("UPDATE justobox.outbound_queue SET created_at='-infinity'; UPDATE justobox.outbound_deliveries SET next_attempt_at=now()");
         assert!(accounts.stack.outbound_result(
             &token,
             "nonexistent.invalid:465",
@@ -152,7 +152,7 @@ mod review {
         assert_eq!(
             accounts
                 .stack
-                .sql("SELECT status FROM julim.outbound_deliveries")
+                .sql("SELECT status FROM justobox.outbound_deliveries")
                 .trim(),
             "failed"
         );
@@ -162,11 +162,11 @@ mod review {
     #[ignore = "owns an isolated Compose project"]
     fn expired_history_is_cleaned_in_batches_while_fresh_mail_continues_dispatching() {
         let (accounts, token) = queued();
-        accounts.stack.sql("INSERT INTO julim.outbound_queue(tenant_id,account_id,sender,recipients,raw_message,completed_at) SELECT 1,1,'one@example.test',ARRAY['remote@provider.test'],'expired',now()-interval '8 days' FROM generate_series(1,25); INSERT INTO julim.outbound_queue(tenant_id,account_id,sender,recipients,raw_message,completed_at) VALUES(2,1,'other@example.test',ARRAY['remote@provider.test'],'foreign',now()-interval '8 days')");
+        accounts.stack.sql("INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message,completed_at) SELECT 1,1,'one@example.test',ARRAY['remote@provider.test'],'expired',now()-interval '8 days' FROM generate_series(1,25); INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message,completed_at) VALUES(2,1,'other@example.test',ARRAY['remote@provider.test'],'foreign',now()-interval '8 days')");
         let relay = Relay::given(RelayMode::Accept);
         accounts.stack.outbound_once(&token, &relay.address);
         assert_eq!(relay.delivered.lock().unwrap().len(), 1);
-        let remaining=accounts.stack.sql("SELECT count(*) FROM julim.outbound_queue WHERE tenant_id=1 AND completed_at<now()-interval '7 days'").trim().parse::<usize>().unwrap();
+        let remaining=accounts.stack.sql("SELECT count(*) FROM justobox.outbound_queue WHERE tenant_id=1 AND completed_at<now()-interval '7 days'").trim().parse::<usize>().unwrap();
         assert!(
             remaining > 0 && remaining < 25,
             "cleanup must make bounded progress"
@@ -174,11 +174,11 @@ mod review {
         for _ in 0..3 {
             accounts.stack.outbound_once(&token, &relay.address);
         }
-        assert_eq!(accounts.stack.sql("SELECT count(*) FROM julim.outbound_queue WHERE tenant_id=1 AND completed_at<now()-interval '7 days'").trim(),"0");
+        assert_eq!(accounts.stack.sql("SELECT count(*) FROM justobox.outbound_queue WHERE tenant_id=1 AND completed_at<now()-interval '7 days'").trim(),"0");
         assert_eq!(
             accounts
                 .stack
-                .sql("SELECT count(*) FROM julim.outbound_queue WHERE tenant_id=2")
+                .sql("SELECT count(*) FROM justobox.outbound_queue WHERE tenant_id=2")
                 .trim(),
             "1"
         );
@@ -199,7 +199,7 @@ mod review {
         assert_eq!(
             accounts
                 .stack
-                .sql("SELECT status FROM julim.outbound_deliveries")
+                .sql("SELECT status FROM justobox.outbound_deliveries")
                 .trim(),
             "delivered"
         );
@@ -210,23 +210,23 @@ mod review {
 
     fn finish_after_expiry(token: &str) -> String {
         [
-            "BEGIN; SET ROLE julim_runtime;\n".into(),
-            bind_text("SELECT julim.outbound_authorize($1,'one@example.test')", &[token]),
-            "INSERT INTO julim.outbound_deliveries(queue_id,tenant_id,account_id,recipient) VALUES (1,1,1,'remote@provider.test');
+            "BEGIN; SET ROLE justobox_runtime;\n".into(),
+            bind_text("SELECT justobox.outbound_authorize($1,'one@example.test')", &[token]),
+            "INSERT INTO justobox.outbound_deliveries(queue_id,tenant_id,account_id,recipient) VALUES (1,1,1,'remote@provider.test');
             SAVEPOINT invalid_retry;
             \\set ON_ERROR_STOP off
-            UPDATE julim.outbound_deliveries SET next_attempt_at='infinity' WHERE queue_id=1;
+            UPDATE justobox.outbound_deliveries SET next_attempt_at='infinity' WHERE queue_id=1;
             \\echo :SQLSTATE
             ROLLBACK TO invalid_retry;
-            UPDATE julim.outbound_deliveries SET next_attempt_at=now() WHERE queue_id=1;
+            UPDATE justobox.outbound_deliveries SET next_attempt_at=now() WHERE queue_id=1;
             \\echo :SQLSTATE
             ROLLBACK TO invalid_retry;
             \\set ON_ERROR_STOP on
             RESET ROLE;\n".into(),
-            bind_text("UPDATE julim.access_tokens SET expires_at=now()-interval '1 second' WHERE token_hash=sha256(convert_to($1,'UTF8'))", &[token]),
-            "SET ROLE julim_runtime;
-            UPDATE julim.outbound_deliveries SET status='delivered',attempts=1,last_code=250 WHERE queue_id=1;
-            UPDATE julim.outbound_queue SET completed_at=now() WHERE id=1;
+            bind_text("UPDATE justobox.access_tokens SET expires_at=now()-interval '1 second' WHERE token_hash=sha256(convert_to($1,'UTF8'))", &[token]),
+            "SET ROLE justobox_runtime;
+            UPDATE justobox.outbound_deliveries SET status='delivered',attempts=1,last_code=250 WHERE queue_id=1;
+            UPDATE justobox.outbound_queue SET completed_at=now() WHERE id=1;
             COMMIT;\n".into(),
         ]
         .concat()
@@ -241,14 +241,14 @@ mod safety {
         let (accounts, token) = queued();
         accounts
             .stack
-            .sql("UPDATE julim.outbound_queue SET created_at=now()");
+            .sql("UPDATE justobox.outbound_queue SET created_at=now()");
         accounts
             .stack
             .outbound_once(&token, "host.docker.internal:1");
         assert_eq!(
             accounts
                 .stack
-                .sql("SELECT attempts FROM julim.outbound_deliveries")
+                .sql("SELECT attempts FROM justobox.outbound_deliveries")
                 .trim(),
             "0"
         );
@@ -259,14 +259,14 @@ mod safety {
         assert!(!accounts.stack.cancel_outbound(&token, "1"));
         accounts
             .stack
-            .sql("UPDATE julim.outbound_queue SET created_at=now()-interval '1 minute'");
+            .sql("UPDATE justobox.outbound_queue SET created_at=now()-interval '1 minute'");
         accounts
             .stack
             .outbound_once(&token, "host.docker.internal:1");
         assert_eq!(
             accounts
                 .stack
-                .sql("SELECT status,attempts FROM julim.outbound_deliveries")
+                .sql("SELECT status,attempts FROM justobox.outbound_deliveries")
                 .trim(),
             "cancelled|0"
         );
@@ -281,8 +281,8 @@ mod safety {
             &token,
             &relay.address,
             &[
-                "JULIM_RELAY_USERNAME=test-user",
-                "JULIM_RELAY_PASSWORD_FILE=/run/secrets/runtime"
+                "JUSTOBOX_RELAY_USERNAME=test-user",
+                "JUSTOBOX_RELAY_PASSWORD_FILE=/run/secrets/runtime"
             ]
         ));
         assert_eq!(relay.delivered.lock().unwrap().len(), 1);
@@ -292,14 +292,14 @@ mod safety {
     #[ignore = "owns an isolated Compose project"]
     fn bare_newlines_in_stored_headers_are_rejected_before_contacting_the_relay() {
         let (accounts, token) = queued();
-        accounts.stack.sql("UPDATE julim.outbound_queue SET raw_message=convert_to(E'From: one@example.test\\r\\nSubject: harmless\\nBcc: hidden@provider.test\\r\\n\\r\\nbody\\r\\n','UTF8')");
+        accounts.stack.sql("UPDATE justobox.outbound_queue SET raw_message=convert_to(E'From: one@example.test\\r\\nSubject: harmless\\nBcc: hidden@provider.test\\r\\n\\r\\nbody\\r\\n','UTF8')");
         accounts
             .stack
             .outbound_once(&token, "host.docker.internal:1");
         assert_eq!(
             accounts
                 .stack
-                .sql("SELECT status,last_code FROM julim.outbound_deliveries")
+                .sql("SELECT status,last_code FROM justobox.outbound_deliveries")
                 .trim(),
             "failed|550"
         );
@@ -318,14 +318,14 @@ mod boundaries {
             .outbound_once(&token, "host.docker.internal:1");
         accounts
             .stack
-            .sql("UPDATE julim.outbound_deliveries SET attempts=32,next_attempt_at=now()");
+            .sql("UPDATE justobox.outbound_deliveries SET attempts=32,next_attempt_at=now()");
         accounts
             .stack
             .outbound_once(&token, "host.docker.internal:1");
         assert_eq!(
             accounts
                 .stack
-                .sql("SELECT status,attempts FROM julim.outbound_deliveries")
+                .sql("SELECT status,attempts FROM justobox.outbound_deliveries")
                 .trim(),
             "failed|32"
         );
@@ -337,7 +337,7 @@ mod boundaries {
         let (accounts, _) = queued();
         accounts
             .stack
-            .sql("DELETE FROM julim.schema_version WHERE version=7");
+            .sql("DELETE FROM justobox.schema_version WHERE version=7");
         assert_eq!(accounts.content("/ready", None).status, 503);
         accounts
             .stack
@@ -353,12 +353,12 @@ fn connection_loss_after_relay_acceptance_keeps_mail_retryable_after_worker_rest
     let relay = Relay::given(RelayMode::HoldAcknowledgement);
     let mut worker = accounts.stack.outbound_start(&token, &relay.address, &[]);
     relay.wait_for_delivery();
-    accounts.stack.sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name='julim-outbound'");
+    accounts.stack.sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name='justobox-outbound'");
     assert!(!worker.wait().unwrap().success());
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT count(*) FROM julim.outbound_deliveries")
+            .sql("SELECT count(*) FROM justobox.outbound_deliveries")
             .trim(),
         "0"
     );
@@ -367,7 +367,7 @@ fn connection_loss_after_relay_acceptance_keeps_mail_retryable_after_worker_rest
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT status FROM julim.outbound_deliveries")
+            .sql("SELECT status FROM justobox.outbound_deliveries")
             .trim(),
         "delivered"
     );
@@ -386,7 +386,7 @@ fn competing_workers_cannot_dispatch_the_same_recipient_concurrently() {
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT status,attempts FROM julim.outbound_deliveries")
+            .sql("SELECT status,attempts FROM justobox.outbound_deliveries")
             .trim(),
         "delivered|1"
     );
@@ -397,13 +397,13 @@ fn competing_workers_cannot_dispatch_the_same_recipient_concurrently() {
 fn terminal_mail_releases_submission_capacity_and_old_evidence_is_cleaned_up() {
     let mut accounts = Accounts::given();
     let token = accounts.token(1, 1);
-    accounts.stack.sql("INSERT INTO julim.outbound_queue(tenant_id,account_id,sender,recipients,raw_message,completed_at) SELECT 1,1,'one@example.test',ARRAY['remote@provider.test'],'old',now() FROM generate_series(1,100); INSERT INTO julim.outbound_queue(tenant_id,account_id,sender,recipients,raw_message,completed_at) VALUES(1,1,'one@example.test',ARRAY['remote@provider.test'],'expired',now()-interval '8 days')");
+    accounts.stack.sql("INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message,completed_at) SELECT 1,1,'one@example.test',ARRAY['remote@provider.test'],'old',now() FROM generate_series(1,100); INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message,completed_at) VALUES(1,1,'one@example.test',ARRAY['remote@provider.test'],'expired',now()-interval '8 days')");
     accounts.stack.enable_submission();
     let mut client = super::submission::authenticated(&accounts, &token);
     super::submission::envelope(&mut client);
     let bytes = "From: one@example.test\r\nSubject: submitted\r\n\r\nbody\r\n";
     assert!(client.command(&format!("{bytes}.")).starts_with("250"));
-    accounts.stack.sql("UPDATE julim.outbound_queue SET created_at=now()-interval '1 minute' WHERE completed_at IS NULL");
+    accounts.stack.sql("UPDATE justobox.outbound_queue SET created_at=now()-interval '1 minute' WHERE completed_at IS NULL");
     let relay = Relay::given(RelayMode::Accept);
     accounts.stack.outbound_once(&token, &relay.address);
     assert_eq!(
@@ -413,14 +413,14 @@ fn terminal_mail_releases_submission_capacity_and_old_evidence_is_cleaned_up() {
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT count(*) FROM julim.outbound_queue")
+            .sql("SELECT count(*) FROM justobox.outbound_queue")
             .trim(),
         "101"
     );
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT count(*) FROM julim.messages WHERE tenant_id=1 AND account_id=2")
+            .sql("SELECT count(*) FROM justobox.messages WHERE tenant_id=1 AND account_id=2")
             .trim(),
         "1"
     );
@@ -430,7 +430,7 @@ fn terminal_mail_releases_submission_capacity_and_old_evidence_is_cleaned_up() {
 #[ignore = "owns an isolated Compose project"]
 fn successful_relay_delivery_preserves_dot_lines_and_is_not_sent_again() {
     let (accounts, token) = queued();
-    accounts.stack.sql("UPDATE julim.outbound_queue SET raw_message=convert_to(E'From: one@example.test\\r\\nSubject: outbound\\r\\n\\r\\n.hello\\r\\n..world\\r\\n','UTF8')");
+    accounts.stack.sql("UPDATE justobox.outbound_queue SET raw_message=convert_to(E'From: one@example.test\\r\\nSubject: outbound\\r\\n\\r\\n.hello\\r\\n..world\\r\\n','UTF8')");
     let relay = Relay::given(RelayMode::Accept);
     accounts.stack.outbound_once(&token, &relay.address);
     accounts.stack.outbound_once(&token, &relay.address);
@@ -438,7 +438,7 @@ fn successful_relay_delivery_preserves_dot_lines_and_is_not_sent_again() {
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT status,attempts FROM julim.outbound_deliveries")
+            .sql("SELECT status,attempts FROM justobox.outbound_deliveries")
             .trim(),
         "delivered|1"
     );
@@ -449,7 +449,7 @@ fn successful_relay_delivery_preserves_dot_lines_and_is_not_sent_again() {
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT completed_at IS NOT NULL FROM julim.outbound_queue")
+            .sql("SELECT completed_at IS NOT NULL FROM justobox.outbound_queue")
             .trim(),
         "t"
     );
@@ -459,21 +459,21 @@ fn successful_relay_delivery_preserves_dot_lines_and_is_not_sent_again() {
 #[ignore = "owns an isolated Compose project"]
 fn recipients_retry_independently_without_resending_successes_or_permanent_failures() {
     let (accounts, token) = queued();
-    accounts.stack.sql("UPDATE julim.outbound_queue SET recipients=ARRAY['good@provider.test','temp@provider.test','bad@provider.test']");
+    accounts.stack.sql("UPDATE justobox.outbound_queue SET recipients=ARRAY['good@provider.test','temp@provider.test','bad@provider.test']");
     let relay = Relay::given(RelayMode::ByRecipient);
     for _ in 0..3 {
         accounts.stack.outbound_once(&token, &relay.address);
     }
-    assert_eq!(accounts.stack.sql("SELECT recipient,status,attempts,last_code FROM julim.outbound_deliveries ORDER BY recipient").trim(),"bad@provider.test|failed|1|550\ngood@provider.test|delivered|1|250\ntemp@provider.test|pending|1|450");
+    assert_eq!(accounts.stack.sql("SELECT recipient,status,attempts,last_code FROM justobox.outbound_deliveries ORDER BY recipient").trim(),"bad@provider.test|failed|1|550\ngood@provider.test|delivered|1|250\ntemp@provider.test|pending|1|450");
     assert_eq!(relay.delivered.lock().unwrap().len(), 1);
     drop(relay);
-    accounts
-        .stack
-        .sql("UPDATE julim.outbound_deliveries SET next_attempt_at=now() WHERE status='pending'");
+    accounts.stack.sql(
+        "UPDATE justobox.outbound_deliveries SET next_attempt_at=now() WHERE status='pending'",
+    );
     let relay = Relay::given(RelayMode::Accept);
     accounts.stack.outbound_once(&token, &relay.address);
     assert_eq!(relay.delivered.lock().unwrap().len(), 1);
-    assert_eq!(accounts.stack.sql("SELECT status,attempts FROM julim.outbound_deliveries WHERE recipient='temp@provider.test'").trim(),"delivered|2");
+    assert_eq!(accounts.stack.sql("SELECT status,attempts FROM justobox.outbound_deliveries WHERE recipient='temp@provider.test'").trim(),"delivered|2");
 }
 
 #[test]
@@ -486,13 +486,13 @@ fn lost_final_acknowledgement_keeps_recipient_pending_and_can_duplicate_on_retry
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT status,attempts FROM julim.outbound_deliveries")
+            .sql("SELECT status,attempts FROM justobox.outbound_deliveries")
             .trim(),
         "pending|1"
     );
     accounts
         .stack
-        .sql("UPDATE julim.outbound_deliveries SET next_attempt_at=now()");
+        .sql("UPDATE justobox.outbound_deliveries SET next_attempt_at=now()");
     accounts.stack.outbound_once(&token, &relay.address);
     assert_eq!(relay.delivered.lock().unwrap().len(), 2);
 }
@@ -506,20 +506,20 @@ fn malformed_relay_replies_retry_but_final_data_rejection_fails_permanently() {
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT status,last_code FROM julim.outbound_deliveries")
+            .sql("SELECT status,last_code FROM justobox.outbound_deliveries")
             .trim(),
         "pending|"
     );
     drop(relay);
     accounts
         .stack
-        .sql("UPDATE julim.outbound_deliveries SET next_attempt_at=now()");
+        .sql("UPDATE justobox.outbound_deliveries SET next_attempt_at=now()");
     let relay = Relay::given(RelayMode::RejectData);
     accounts.stack.outbound_once(&token, &relay.address);
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT status,last_code FROM julim.outbound_deliveries")
+            .sql("SELECT status,last_code FROM justobox.outbound_deliveries")
             .trim(),
         "failed|554"
     );
@@ -529,7 +529,7 @@ fn malformed_relay_replies_retry_but_final_data_rejection_fails_permanently() {
 #[ignore = "owns an isolated Compose project"]
 fn expired_mail_and_unknown_hosted_recipients_fail_without_contacting_a_relay() {
     let (accounts, token) = queued();
-    accounts.stack.sql("UPDATE julim.outbound_queue SET created_at=now()-interval '49 hours'; INSERT INTO julim.outbound_queue(tenant_id,account_id,sender,recipients,raw_message,created_at) SELECT tenant_id,account_id,sender,ARRAY['unknown@example.test'],raw_message,now()-interval '1 minute' FROM julim.outbound_queue");
+    accounts.stack.sql("UPDATE justobox.outbound_queue SET created_at=now()-interval '49 hours'; INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message,created_at) SELECT tenant_id,account_id,sender,ARRAY['unknown@example.test'],raw_message,now()-interval '1 minute' FROM justobox.outbound_queue");
     for _ in 0..2 {
         accounts
             .stack
@@ -538,7 +538,7 @@ fn expired_mail_and_unknown_hosted_recipients_fail_without_contacting_a_relay() 
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT status,last_code FROM julim.outbound_deliveries ORDER BY queue_id")
+            .sql("SELECT status,last_code FROM justobox.outbound_deliveries ORDER BY queue_id")
             .trim(),
         "failed|550\nfailed|550"
     );
@@ -548,19 +548,19 @@ fn expired_mail_and_unknown_hosted_recipients_fail_without_contacting_a_relay() 
 #[ignore = "owns an isolated Compose project"]
 fn forged_from_duplicate_from_and_bcc_headers_never_leave_the_queue() {
     let (accounts, token) = queued();
-    accounts.stack.sql("DELETE FROM julim.outbound_queue");
+    accounts.stack.sql("DELETE FROM justobox.outbound_queue");
     for headers in [
         "From: other@example.test",
         "From: one@example.test\\r\\nFrom: other@example.test",
         "From: one@example.test\\r\\nBcc: secret@provider.test",
     ] {
-        accounts.stack.sql(&format!("INSERT INTO julim.outbound_queue(tenant_id,account_id,sender,recipients,raw_message) VALUES(1,1,'one@example.test',ARRAY['remote@provider.test'],convert_to(E'{headers}\\r\\n\\r\\nbody\\r\\n','UTF8'))"));
-        accounts.stack.sql("UPDATE julim.outbound_queue SET created_at=now()-interval '1 minute' WHERE completed_at IS NULL");
+        accounts.stack.sql(&format!("INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message) VALUES(1,1,'one@example.test',ARRAY['remote@provider.test'],convert_to(E'{headers}\\r\\n\\r\\nbody\\r\\n','UTF8'))"));
+        accounts.stack.sql("UPDATE justobox.outbound_queue SET created_at=now()-interval '1 minute' WHERE completed_at IS NULL");
         accounts
             .stack
             .outbound_once(&token, "host.docker.internal:1");
     }
-    assert_eq!(accounts.stack.sql("SELECT count(*) FROM julim.outbound_deliveries WHERE status='failed' AND last_code=550").trim(),"3");
+    assert_eq!(accounts.stack.sql("SELECT count(*) FROM justobox.outbound_deliveries WHERE status='failed' AND last_code=550").trim(),"3");
 }
 
 #[test]
@@ -587,7 +587,7 @@ fn revoked_expired_foreign_and_suspended_tokens_cannot_dispatch_queued_mail() {
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT count(*) FROM julim.outbound_deliveries")
+            .sql("SELECT count(*) FROM justobox.outbound_deliveries")
             .trim(),
         "0"
     );
@@ -597,29 +597,29 @@ fn revoked_expired_foreign_and_suspended_tokens_cannot_dispatch_queued_mail() {
 #[ignore = "owns an isolated Compose project"]
 fn dispatch_cannot_read_or_change_other_accounts_and_tenants() {
     let (accounts, token) = queued();
-    accounts.stack.sql("INSERT INTO julim.outbound_queue(tenant_id,account_id,sender,recipients,raw_message) SELECT 1,2,'two@example.test',recipients,raw_message FROM julim.outbound_queue; INSERT INTO julim.outbound_queue(tenant_id,account_id,sender,recipients,raw_message) SELECT 2,1,'other@example.test',recipients,raw_message FROM julim.outbound_queue LIMIT 1");
+    accounts.stack.sql("INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message) SELECT 1,2,'two@example.test',recipients,raw_message FROM justobox.outbound_queue; INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message) SELECT 2,1,'other@example.test',recipients,raw_message FROM justobox.outbound_queue LIMIT 1");
     accounts
         .stack
         .outbound_once(&token, "host.docker.internal:1");
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT tenant_id,account_id FROM julim.outbound_deliveries")
+            .sql("SELECT tenant_id,account_id FROM justobox.outbound_deliveries")
             .trim(),
         "1|1"
     );
-    assert_eq!(accounts.stack.sql("SET ROLE julim_runtime; SET julim.tenant_id='2'; SET julim.account_id='1'; SELECT count(*) FROM julim.outbound_deliveries").lines().last().unwrap(),"0");
+    assert_eq!(accounts.stack.sql("SET ROLE justobox_runtime; SET justobox.tenant_id='2'; SET justobox.account_id='1'; SELECT count(*) FROM justobox.outbound_deliveries").lines().last().unwrap(),"0");
     accounts.stack.sql(
-        "UPDATE julim.outbound_queue SET completed_at=now()-interval '8 days' WHERE tenant_id=2",
+        "UPDATE justobox.outbound_queue SET completed_at=now()-interval '8 days' WHERE tenant_id=2",
     );
-    let writes = accounts.stack.sql("SET ROLE julim_runtime;
-        SET julim.tenant_id='1'; SET julim.account_id='1';
-        WITH changed AS (UPDATE julim.outbound_deliveries SET status='failed' RETURNING queue_id)
+    let writes = accounts.stack.sql("SET ROLE justobox_runtime;
+        SET justobox.tenant_id='1'; SET justobox.account_id='1';
+        WITH changed AS (UPDATE justobox.outbound_deliveries SET status='failed' RETURNING queue_id)
         SELECT count(*) FROM changed;
-        SET julim.tenant_id='2'; SET julim.account_id='1';
-        WITH removed AS (DELETE FROM julim.outbound_queue RETURNING id)
+        SET justobox.tenant_id='2'; SET justobox.account_id='1';
+        WITH removed AS (DELETE FROM justobox.outbound_queue RETURNING id)
         SELECT count(*) FROM removed;
-        SELECT has_table_privilege('julim_runtime','julim.outbound_write_grants','SELECT,INSERT,UPDATE,DELETE')");
+        SELECT has_table_privilege('justobox_runtime','justobox.outbound_write_grants','SELECT,INSERT,UPDATE,DELETE')");
     assert_eq!(
         writes
             .lines()
@@ -637,13 +637,13 @@ fn relay_certificate_hostname_mismatch_keeps_mail_pending() {
     assert!(accounts.stack.outbound_result(
         &token,
         &relay.address,
-        &["JULIM_RELAY_NAME=wrong.example.test"]
+        &["JUSTOBOX_RELAY_NAME=wrong.example.test"]
     ));
     assert!(relay.delivered.lock().unwrap().is_empty());
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT status,attempts FROM julim.outbound_deliveries")
+            .sql("SELECT status,attempts FROM justobox.outbound_deliveries")
             .trim(),
         "pending|1"
     );
@@ -658,7 +658,7 @@ fn unavailable_relay_preserves_mail_and_schedules_a_durable_retry() {
         .outbound_once(&token, "host.docker.internal:1");
     let state = accounts
         .stack
-        .sql("SELECT status,attempts,next_attempt_at>now() FROM julim.outbound_deliveries");
+        .sql("SELECT status,attempts,next_attempt_at>now() FROM justobox.outbound_deliveries");
     assert_eq!(state.trim(), "pending|1|t");
     accounts.stack.restart("app");
     accounts
@@ -667,14 +667,14 @@ fn unavailable_relay_preserves_mail_and_schedules_a_durable_retry() {
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT attempts FROM julim.outbound_deliveries")
+            .sql("SELECT attempts FROM justobox.outbound_deliveries")
             .trim(),
         "1"
     );
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT count(*) FROM julim.outbound_queue")
+            .sql("SELECT count(*) FROM justobox.outbound_queue")
             .trim(),
         "1"
     );

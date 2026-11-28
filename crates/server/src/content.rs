@@ -1,5 +1,5 @@
 use crate::http::Response;
-use julim_server::{
+use justobox_server::{
     auth, database,
     mailbox::{Mailbox, Store},
     mime::{Content, MAX_RAW_BYTES},
@@ -61,8 +61,8 @@ pub fn read(path: &str, identity: &auth::Identity) -> Response {
 fn load(
     identity: &auth::Identity,
     id: i64,
-) -> Result<Option<Vec<u8>>, julim_server::mailbox::Error> {
-    let client = database::connect("julim_runtime", "julim-content")?;
+) -> Result<Option<Vec<u8>>, justobox_server::mailbox::Error> {
+    let client = database::connect("justobox_runtime", "justobox-content")?;
     Store::new(client).read_bounded(
         Mailbox::new(identity.tenant, identity.account),
         id,

@@ -22,25 +22,25 @@ impl Submission {
         drop(listener);
         let root =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/submission_support");
-        let mut command = Command::new(env!("CARGO_BIN_EXE_julim-server"));
-        command.env_remove("JULIM_TLS_GENERATIONS");
+        let mut command = Command::new(env!("CARGO_BIN_EXE_justobox-server"));
+        command.env_remove("JUSTOBOX_TLS_GENERATIONS");
         if let Some(directory) = managed {
             command.stderr(Stdio::from(
                 std::fs::File::create(directory.join("listener.log")).unwrap(),
             ));
             command
-                .env("JULIM_TLS_GENERATIONS", directory)
-                .env("JULIM_TLS_TRUST_FILE", directory.join("roots.pem"))
-                .env("JULIM_TLS_HOSTNAME", "localhost");
+                .env("JUSTOBOX_TLS_GENERATIONS", directory)
+                .env("JUSTOBOX_TLS_TRUST_FILE", directory.join("roots.pem"))
+                .env("JUSTOBOX_TLS_HOSTNAME", "localhost");
         }
         let child = command
             .arg("submission")
-            .env("JULIM_SUBMISSION_BIND", format!("127.0.0.1:{port}"))
-            .env("JULIM_TLS_CERT_FILE", root.join("cert.pem"))
-            .env("JULIM_TLS_KEY_FILE", root.join("key.pem"))
-            .env("JULIM_DB_PASSWORD_FILE", root.join("db-password.txt"))
-            .env("JULIM_DB_HOST", "127.0.0.1")
-            .env("JULIM_DB_PORT", "1")
+            .env("JUSTOBOX_SUBMISSION_BIND", format!("127.0.0.1:{port}"))
+            .env("JUSTOBOX_TLS_CERT_FILE", root.join("cert.pem"))
+            .env("JUSTOBOX_TLS_KEY_FILE", root.join("key.pem"))
+            .env("JUSTOBOX_DB_PASSWORD_FILE", root.join("db-password.txt"))
+            .env("JUSTOBOX_DB_HOST", "127.0.0.1")
+            .env("JUSTOBOX_DB_PORT", "1")
             .stdout(Stdio::null())
             .spawn()
             .unwrap();

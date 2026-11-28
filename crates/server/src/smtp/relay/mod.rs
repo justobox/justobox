@@ -17,9 +17,9 @@ pub fn cancel() -> Result<(), Error> {
         .nth(2)
         .ok_or("queue ID required")?
         .parse()?;
-    let sender = std::env::var("JULIM_OUTBOUND_SENDER")?;
-    let token = config::secret(&std::env::var("JULIM_OUTBOUND_TOKEN_FILE")?, 64)?;
-    let mut db = database::connect("julim_runtime", "julim-outbound-cancel")?;
+    let sender = std::env::var("JUSTOBOX_OUTBOUND_SENDER")?;
+    let token = config::secret(&std::env::var("JUSTOBOX_OUTBOUND_TOKEN_FILE")?, 64)?;
+    let mut db = database::connect("justobox_runtime", "justobox-outbound-cancel")?;
     let mut tx = db.transaction()?;
     queue::authorize(&mut tx, &token, &sender)?;
     queue::cancel(&mut tx, &sender, id)?;
@@ -38,7 +38,7 @@ pub fn run(once: bool) -> Result<(), Error> {
         if !matches!(result, Ok(true)) {
             // Relay text, MIME, addresses and credentials never enter logs.
             if result.is_err() {
-                eprintln!("julim: outbound unavailable; queued mail retained");
+                eprintln!("justobox: outbound unavailable; queued mail retained");
             }
             std::thread::sleep(Duration::from_secs(5));
         }
@@ -48,8 +48,8 @@ pub fn run(once: bool) -> Result<(), Error> {
 fn dispatch(config: &Config) -> Result<bool, Error> {
     // Resolve configured relay before opening a locking transaction.
     let addresses = config.addresses();
-    let token = config::secret(&std::env::var("JULIM_OUTBOUND_TOKEN_FILE")?, 64)?;
-    let mut db = database::connect("julim_runtime", "julim-outbound")?;
+    let token = config::secret(&std::env::var("JUSTOBOX_OUTBOUND_TOKEN_FILE")?, 64)?;
+    let mut db = database::connect("justobox_runtime", "justobox-outbound")?;
     let mut tx = db.transaction()?;
     tx.batch_execute("SET LOCAL synchronous_commit=on; SET LOCAL transaction_timeout='45s'; SET LOCAL idle_in_transaction_session_timeout='40s'")?;
     queue::authorize(&mut tx, &token, &config.sender)?;

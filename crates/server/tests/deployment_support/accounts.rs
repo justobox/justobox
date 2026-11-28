@@ -8,23 +8,23 @@ pub struct Accounts {
 impl Accounts {
     pub fn given() -> Self {
         let stack = Stack::start();
-        stack.sql("INSERT INTO julim.accounts VALUES (1,1,'one@example.test',true),(1,2,'two@example.test',true),(2,1,'other@example.test',true)");
+        stack.sql("INSERT INTO justobox.accounts VALUES (1,1,'one@example.test',true),(1,2,'two@example.test',true),(2,1,'other@example.test',true)");
         Self { stack }
     }
 
     pub fn token(&self, tenant: i64, account: i64) -> String {
         // Randomness comes from PostgreSQL. Only the hash is persisted; SQL travels via stdin.
         let token = self.stack.sql("SELECT replace(gen_random_uuid()::text,'-','') || replace(gen_random_uuid()::text,'-','')").trim().to_string();
-        self.stack.sql(&format!("INSERT INTO julim.access_tokens VALUES (sha256(convert_to('{token}','UTF8')),{tenant},{account},now()+interval '1 hour',false)"));
+        self.stack.sql(&format!("INSERT INTO justobox.access_tokens VALUES (sha256(convert_to('{token}','UTF8')),{tenant},{account},now()+interval '1 hour',false)"));
         token
     }
 
     pub fn change_token(&self, token: &str, assignment: &str) {
-        self.stack.sql(&format!("UPDATE julim.access_tokens SET {assignment} WHERE token_hash=sha256(convert_to('{token}','UTF8'))"));
+        self.stack.sql(&format!("UPDATE justobox.access_tokens SET {assignment} WHERE token_hash=sha256(convert_to('{token}','UTF8'))"));
     }
 
     pub fn active(&self, tenant: i64, account: i64, active: bool) {
-        self.stack.sql(&format!("UPDATE julim.accounts SET active={active} WHERE tenant_id={tenant} AND account_id={account}"));
+        self.stack.sql(&format!("UPDATE justobox.accounts SET active={active} WHERE tenant_id={tenant} AND account_id={account}"));
     }
 
     pub fn identity(&self, token: Option<&str>) -> HttpResponse {
@@ -41,7 +41,7 @@ impl Accounts {
 
     pub fn store_message(&self, bytes: &[u8]) -> String {
         let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-        self.stack.sql(&format!("INSERT INTO julim.messages (tenant_id,account_id,raw_message) VALUES (1,1,decode('{hex}','hex')) RETURNING id"))
+        self.stack.sql(&format!("INSERT INTO justobox.messages (tenant_id,account_id,raw_message) VALUES (1,1,decode('{hex}','hex')) RETURNING id"))
             .lines().next().unwrap().to_string()
     }
 
@@ -71,7 +71,7 @@ impl Accounts {
 
     pub fn given_mail() -> Self {
         let fixture = Self::given();
-        fixture.stack.sql("INSERT INTO julim.messages (tenant_id,account_id,raw_message) SELECT 1,1,convert_to('Subject: local mail','UTF8') FROM generate_series(1,105); INSERT INTO julim.messages (tenant_id,account_id,raw_message) VALUES (1,2,'other account'),(2,1,'other tenant')");
+        fixture.stack.sql("INSERT INTO justobox.messages (tenant_id,account_id,raw_message) SELECT 1,1,convert_to('Subject: local mail','UTF8') FROM generate_series(1,105); INSERT INTO justobox.messages (tenant_id,account_id,raw_message) VALUES (1,2,'other account'),(2,1,'other tenant')");
         fixture
     }
 

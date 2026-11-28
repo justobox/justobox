@@ -5,12 +5,12 @@ services:
     build: .
     command: [submission]
     environment:
-      JULIM_DB_PASSWORD_FILE: /run/secrets/runtime
-      JULIM_TLS_CERT_FILE: /run/secrets/submission_cert
-      JULIM_TLS_KEY_FILE: /run/secrets/submission_key
-      JULIM_SUBMISSION_BIND: 0.0.0.0:2465
+      JUSTOBOX_DB_PASSWORD_FILE: /run/secrets/runtime
+      JUSTOBOX_TLS_CERT_FILE: /run/secrets/submission_cert
+      JUSTOBOX_TLS_KEY_FILE: /run/secrets/submission_key
+      JUSTOBOX_SUBMISSION_BIND: 0.0.0.0:2465
     secrets: [runtime, submission_cert, submission_key]
-    ports: ["127.0.0.1:${JULIM_SUBMISSION_PORT:-2465}:2465"]
+    ports: ["127.0.0.1:${JUSTOBOX_SUBMISSION_PORT:-2465}:2465"]
     networks: [database, http]
     depends_on:
       migrate: {condition: service_completed_successfully}
@@ -22,6 +22,6 @@ services:
     pids_limit: 32
 secrets:
   submission_cert:
-    file: ${JULIM_TLS_CERT_FILE:?supply certificate chain PEM file}
+    file: ${JUSTOBOX_TLS_CERT_FILE:?supply certificate chain PEM file}
   submission_key:
-    file: ${JULIM_TLS_KEY_FILE:?supply private key PEM file}
+    file: ${JUSTOBOX_TLS_KEY_FILE:?supply private key PEM file}

@@ -5,8 +5,8 @@ After=network.target
 [Service]
 User=rustfs
 Group=rustfs
-EnvironmentFile=/etc/julim/rustfs.env
-ExecStart=/usr/local/lib/julim/rustfs {{ julim_rustfs_data }}
+EnvironmentFile=/etc/justobox/rustfs.env
+ExecStart=/usr/local/lib/justobox/rustfs {{ justobox_rustfs_data }}
 Restart=on-failure
 RestartSec=5
 UMask=0077

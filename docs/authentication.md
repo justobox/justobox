@@ -33,14 +33,14 @@ with os.fdopen(descriptor, 'w', encoding='ascii') as output:
     output.write(token)
 print(hashlib.sha256(token.encode('ascii')).hexdigest())
 PY
-docker compose exec db psql -U julim_bootstrap -d julim -v ON_ERROR_STOP=1
+docker compose exec db psql -U justobox_bootstrap -d justobox -v ON_ERROR_STOP=1
 ```
 
 In that administrator session, insert the printed hash for the intended existing
 account. Replace `HASH_FROM_ABOVE` and select the tenant, account, and expiry:
 
 ```sql
-INSERT INTO julim.access_tokens (token_hash, tenant_id, account_id, expires_at)
+INSERT INTO justobox.access_tokens (token_hash, tenant_id, account_id, expires_at)
 VALUES (decode('HASH_FROM_ABOVE', 'hex'), 1, 1, now() + interval '1 day');
 ```
 
@@ -66,7 +66,7 @@ insensitive; tokens are exactly 64 lowercase hexadecimal characters.
 Revoke by hash in the administrator session:
 
 ```sql
-UPDATE julim.access_tokens SET revoked = true
+UPDATE justobox.access_tokens SET revoked = true
 WHERE token_hash = decode('HASH_FROM_ABOVE', 'hex');
 ```
 

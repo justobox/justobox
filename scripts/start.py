@@ -45,7 +45,7 @@ def main():
     parser.add_argument(
         "--secret-directory",
         type=Path,
-        default=Path(os.environ.get("JULIM_SECRET_DIR", ROOT / ".secrets")),
+        default=Path(os.environ.get("JUSTOBOX_SECRET_DIR", ROOT / ".secrets")),
     )
     parser.add_argument("--prepare-only", action="store_true")
     args = parser.parse_args()
@@ -55,7 +55,7 @@ def main():
         subprocess.run(
             ["docker", "compose", "up", "--build", "--detach", "--wait"],
             cwd=ROOT,
-            env=dict(os.environ, JULIM_SECRET_DIR=str(directory)),
+            env=dict(os.environ, JUSTOBOX_SECRET_DIR=str(directory)),
             check=True,
         )
 

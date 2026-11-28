@@ -1,9 +1,9 @@
 use super::*;
-use julim_server::smtp::relay::dkim::Signer;
+use justobox_server::smtp::relay::dkim::Signer;
 
 const ENABLED: &[&str] = &[
-    "JULIM_DKIM_SELECTOR=nov2026",
-    "JULIM_DKIM_KEY_FILE=/run/dkim-key.pem",
+    "JUSTOBOX_DKIM_SELECTOR=nov2026",
+    "JUSTOBOX_DKIM_KEY_FILE=/run/dkim-key.pem",
 ];
 
 #[test]
@@ -26,7 +26,7 @@ fn configured_worker_signs_relay_mail_while_retaining_immutable_queue_bytes() {
     let messages = relay.delivered.lock().unwrap();
     assert!(messages[0].starts_with(b"DKIM-Signature:"));
     assert!(dkim_support::verifies(&messages[0], &signer.dns_record()));
-    assert_eq!(accounts.stack.sql("SELECT left(convert_from(raw_message,'UTF8'),5),status FROM julim.outbound_queue JOIN julim.outbound_deliveries ON queue_id=outbound_queue.id").trim(), "From:|delivered");
+    assert_eq!(accounts.stack.sql("SELECT left(convert_from(raw_message,'UTF8'),5),status FROM justobox.outbound_queue JOIN justobox.outbound_deliveries ON queue_id=outbound_queue.id").trim(), "From:|delivered");
 }
 
 #[test]
@@ -35,11 +35,11 @@ fn invalid_or_partial_dkim_configuration_pauses_mail_until_operator_recovery() {
     let (accounts, token) = queued();
     let relay = Relay::given(RelayMode::Accept);
     for config in [
-        vec!["JULIM_DKIM_SELECTOR=nov2026"],
-        vec!["JULIM_DKIM_KEY_FILE=/run/dkim-key.pem"],
+        vec!["JUSTOBOX_DKIM_SELECTOR=nov2026"],
+        vec!["JUSTOBOX_DKIM_KEY_FILE=/run/dkim-key.pem"],
         vec![
-            "JULIM_DKIM_SELECTOR=nov2026",
-            "JULIM_DKIM_KEY_FILE=/missing-key",
+            "JUSTOBOX_DKIM_SELECTOR=nov2026",
+            "JUSTOBOX_DKIM_KEY_FILE=/missing-key",
         ],
     ] {
         assert!(!accounts
@@ -50,7 +50,7 @@ fn invalid_or_partial_dkim_configuration_pauses_mail_until_operator_recovery() {
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT count(*) FROM julim.outbound_deliveries")
+            .sql("SELECT count(*) FROM justobox.outbound_deliveries")
             .trim(),
         "0"
     );
@@ -72,20 +72,20 @@ fn lost_acknowledgement_retries_signed_mail_after_worker_restart_with_a_new_sele
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT status,attempts FROM julim.outbound_deliveries")
+            .sql("SELECT status,attempts FROM justobox.outbound_deliveries")
             .trim(),
         "pending|1"
     );
     accounts
         .stack
-        .sql("UPDATE julim.outbound_deliveries SET next_attempt_at=now()");
+        .sql("UPDATE justobox.outbound_deliveries SET next_attempt_at=now()");
     let next = Relay::given(RelayMode::Accept);
     assert!(accounts.stack.outbound_result(
         &token,
         &next.address,
         &[
-            "JULIM_DKIM_SELECTOR=next2026",
-            "JULIM_DKIM_KEY_FILE=/run/dkim-key.pem",
+            "JUSTOBOX_DKIM_SELECTOR=next2026",
+            "JUSTOBOX_DKIM_KEY_FILE=/run/dkim-key.pem",
         ]
     ));
     let received = next.delivered.lock().unwrap();
@@ -93,7 +93,7 @@ fn lost_acknowledgement_retries_signed_mail_after_worker_restart_with_a_new_sele
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT status,attempts FROM julim.outbound_deliveries")
+            .sql("SELECT status,attempts FROM justobox.outbound_deliveries")
             .trim(),
         "delivered|2"
     );
@@ -103,7 +103,7 @@ fn lost_acknowledgement_retries_signed_mail_after_worker_restart_with_a_new_sele
 #[ignore = "owns an isolated Compose project"]
 fn unsupported_signing_headers_fail_locally_without_transmitting_unsigned_mail() {
     let (accounts, token) = queued();
-    accounts.stack.sql("UPDATE julim.outbound_queue SET raw_message=convert_to(E'From: one@example.test\\r\\n'||repeat(E'X-Test: value\\r\\n',128)||E'\\r\\nbody\\r\\n','UTF8')");
+    accounts.stack.sql("UPDATE justobox.outbound_queue SET raw_message=convert_to(E'From: one@example.test\\r\\n'||repeat(E'X-Test: value\\r\\n',128)||E'\\r\\nbody\\r\\n','UTF8')");
     let relay = Relay::given(RelayMode::Accept);
     assert!(accounts
         .stack
@@ -112,7 +112,7 @@ fn unsupported_signing_headers_fail_locally_without_transmitting_unsigned_mail()
     assert_eq!(
         accounts
             .stack
-            .sql("SELECT status,last_code FROM julim.outbound_deliveries")
+            .sql("SELECT status,last_code FROM justobox.outbound_deliveries")
             .trim(),
         "failed|550"
     );

@@ -8,27 +8,27 @@
   tasks:
     - name: Require explicit disposable-container validation
       ansible.builtin.assert:
-        that: lookup('env', 'JULIM_VALIDATION_DISPOSABLE') == '1'
+        that: lookup('env', 'JUSTOBOX_VALIDATION_DISPOSABLE') == '1'
 
     - name: Select a nonstandard SSH port and dual-stack client networks
       ansible.builtin.set_fact:
-        julim_web_hostname: inbox.example.test
-        julim_mail_hostname: mail.example.test
-        julim_ssh_port: 2222
-        julim_client_networks: ["192.0.2.0/24", "2001:db8::/32"]
+        justobox_web_hostname: inbox.example.test
+        justobox_mail_hostname: mail.example.test
+        justobox_ssh_port: 2222
+        justobox_client_networks: ["192.0.2.0/24", "2001:db8::/32"]
 
     - name: Render firewall configuration
       ansible.builtin.template:
-        src: ../roles/firewall/templates/julim.nft.j2
-        dest: /tmp/julim-validation.nft
+        src: ../roles/firewall/templates/justobox.nft.j2
+        dest: /tmp/justobox-validation.nft
         mode: '0600'
 
     - name: Apply firewall in the disposable validation container only
-      ansible.builtin.command: nft -f /tmp/julim-validation.nft
+      ansible.builtin.command: nft -f /tmp/justobox-validation.nft
       changed_when: false
 
     - name: Read effective firewall rules
-      ansible.builtin.command: nft --json list table inet julim
+      ansible.builtin.command: nft --json list table inet justobox
       register: firewall
       changed_when: false
 
@@ -46,28 +46,28 @@
 
     - name: Render managed submission service
       ansible.builtin.set_fact:
-        submission_unit: "{{ lookup('template', '../roles/julim/templates/listener.service.j2', template_vars={'listener': {'name': 'submission', 'command': 'submission', 'port': 465}}) }}"
+        submission_unit: "{{ lookup('template', '../roles/justobox/templates/listener.service.j2', template_vars={'listener': {'name': 'submission', 'command': 'submission', 'port': 465}}) }}"
 
     - name: Require unprivileged listeners with bounded capabilities and private TLS storage
       ansible.builtin.assert:
         that:
-          - "'User=julim' in submission_unit"
+          - "'User=justobox' in submission_unit"
           - "'AmbientCapabilities=CAP_NET_BIND_SERVICE' in submission_unit"
-          - "'ExecStart=/usr/local/lib/julim/julim-server submission' in submission_unit"
-          - "'EnvironmentFile=/etc/julim/submission.env' in submission_unit"
+          - "'ExecStart=/usr/local/lib/justobox/justobox-server submission' in submission_unit"
+          - "'EnvironmentFile=/etc/justobox/submission.env' in submission_unit"
           - "'ProtectSystem=strict' in submission_unit"
 
     - name: Render renewal service for the mail certificate
       ansible.builtin.set_fact:
-        renewal_unit: "{{ lookup('template', '../roles/acme/templates/renew.service.j2', template_vars={'certificate': {'name': 'mail', 'user': 'julim', 'hostname': julim_mail_hostname, 'state': '/var/lib/julim/acme', 'hook': '/usr/local/lib/julim/mail-deploy'}}) }}"
+        renewal_unit: "{{ lookup('template', '../roles/acme/templates/renew.service.j2', template_vars={'certificate': {'name': 'mail', 'user': 'justobox', 'hostname': justobox_mail_hostname, 'state': '/var/lib/justobox/acme', 'hook': '/usr/local/lib/justobox/mail-deploy'}}) }}"
 
     - name: Require isolated Certbot state and explicit deployment hook
       ansible.builtin.assert:
         that:
-          - "'User=julim' in renewal_unit"
+          - "'User=justobox' in renewal_unit"
           - "'--no-directory-hooks' in renewal_unit"
-          - "'--deploy-hook /usr/local/lib/julim/mail-deploy' in renewal_unit"
-          - "'--config-dir /var/lib/julim/acme/config' in renewal_unit"
+          - "'--deploy-hook /usr/local/lib/justobox/mail-deploy' in renewal_unit"
+          - "'--config-dir /var/lib/justobox/acme/config' in renewal_unit"
           - "'--force-renewal' not in renewal_unit"
 
     - name: Create the official package's service identity in the fixture
@@ -79,7 +79,7 @@
     - name: Validate initial HTTP challenge routing through NGINX itself
       ansible.builtin.template:
         src: ../roles/nginx/templates/nginx.conf.j2
-        dest: /tmp/julim-nginx.conf
+        dest: /tmp/justobox-nginx.conf
         mode: '0600'
         validate: /usr/sbin/nginx -t -c %s
       vars:
@@ -87,7 +87,7 @@
 
     - name: Prepare a private TLS fixture directory
       ansible.builtin.file:
-        path: /var/lib/julim-web-acme/config/live/web
+        path: /var/lib/justobox-web-acme/config/live/web
         state: directory
         mode: '0700'
 
@@ -107,15 +107,15 @@
           - -days
           - '1'
           - -keyout
-          - /var/lib/julim-web-acme/config/live/web/privkey.pem
+          - /var/lib/justobox-web-acme/config/live/web/privkey.pem
           - -out
-          - /var/lib/julim-web-acme/config/live/web/fullchain.pem
-        creates: /var/lib/julim-web-acme/config/live/web/fullchain.pem
+          - /var/lib/justobox-web-acme/config/live/web/fullchain.pem
+        creates: /var/lib/justobox-web-acme/config/live/web/fullchain.pem
 
     - name: Validate HTTPS and WebSocket proxy configuration through NGINX itself
       ansible.builtin.template:
         src: ../roles/nginx/templates/nginx.conf.j2
-        dest: /tmp/julim-nginx-tls.conf
+        dest: /tmp/justobox-nginx-tls.conf
         mode: '0600'
         validate: /usr/sbin/nginx -t -c %s
       vars:
@@ -127,7 +127,7 @@
         certificate:
           name: web
           hostname: inbox.example.test
-          state: /var/lib/julim-web-acme
+          state: /var/lib/justobox-web-acme
 
     - name: Start the hostname-change failure scenario
       ansible.builtin.set_fact:
@@ -141,7 +141,7 @@
             certificate:
               name: web
               hostname: changed.example.test
-              state: /var/lib/julim-web-acme
+              state: /var/lib/justobox-web-acme
       rescue:
         - name: Record the expected hostname rejection
           ansible.builtin.set_fact:

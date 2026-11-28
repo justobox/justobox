@@ -1,9 +1,9 @@
 ---
 - name: Install the reviewed standalone RustFS binary
   ansible.builtin.get_url:
-    url: "{{ julim_rustfs_url }}"
-    dest: /usr/local/lib/julim/rustfs
-    checksum: "sha256:{{ julim_rustfs_sha256 }}"
+    url: "{{ justobox_rustfs_url }}"
+    dest: /usr/local/lib/justobox/rustfs
+    checksum: "sha256:{{ justobox_rustfs_sha256 }}"
     owner: root
     group: root
     mode: '0755'
@@ -11,7 +11,7 @@
 - name: Configure private RustFS API and console
   ansible.builtin.template:
     src: rustfs.env.j2
-    dest: /etc/julim/rustfs.env
+    dest: /etc/justobox/rustfs.env
     owner: root
     group: root
     mode: '0600'

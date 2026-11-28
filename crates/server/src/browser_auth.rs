@@ -62,10 +62,10 @@ fn check_password(
     agent: &str,
     ip: &str,
 ) -> Result<VerifiedLogin, LoginFailure> {
-    let mut db =
-        database::connect("julim_runtime", "julim-login").map_err(|_| LoginFailure::Unavailable)?;
+    let mut db = database::connect("justobox_runtime", "justobox-login")
+        .map_err(|_| LoginFailure::Unavailable)?;
     let row = db
-        .query_one("SELECT * FROM julim.login_lookup($1)", &[&username])
+        .query_one("SELECT * FROM justobox.login_lookup($1)", &[&username])
         .map_err(|_| LoginFailure::Unavailable)?;
     if !row.get::<_, bool>(0) {
         return Err(LoginFailure::Throttled);
@@ -88,7 +88,7 @@ fn check_password(
         });
     }
     db.query_one(
-        "SELECT julim.record_auth_event($1,'login_failure',$2,$3)",
+        "SELECT justobox.record_auth_event($1,'login_failure',$2,$3)",
         &[&id, &agent, &ip],
     )
     .map_err(|_| LoginFailure::Unavailable)?;
@@ -97,11 +97,11 @@ fn check_password(
 
 fn issue_session(login: VerifiedLogin, agent: &str, ip: &str) -> Result<String, LoginFailure> {
     let token = random_token().map_err(|_| LoginFailure::Unavailable)?;
-    let mut db = database::connect("julim_runtime", "julim-session")
+    let mut db = database::connect("justobox_runtime", "justobox-session")
         .map_err(|_| LoginFailure::Unavailable)?;
     let row = db
         .query_one(
-            "SELECT julim.issue_session($1,$2,$3,$4,$5,$6)",
+            "SELECT justobox.issue_session($1,$2,$3,$4,$5,$6)",
             &[&login.id, &login.version, &login.hash, &token, &agent, &ip],
         )
         .map_err(|_| LoginFailure::Unavailable)?;
@@ -122,10 +122,10 @@ pub fn login(
 }
 
 pub fn authenticate(token: &str) -> Result<Option<Identity>, Error> {
-    let mut db = database::connect("julim_runtime", "julim-browser-auth")?;
+    let mut db = database::connect("justobox_runtime", "justobox-browser-auth")?;
     Ok(db
         .query_opt(
-            "SELECT tenant_id,account_id FROM julim.session_identity($1)",
+            "SELECT tenant_id,account_id FROM justobox.session_identity($1)",
             &[&token],
         )?
         .map(|row| Identity {
@@ -135,11 +135,11 @@ pub fn authenticate(token: &str) -> Result<Option<Identity>, Error> {
 }
 
 pub fn security_state(token: &str, events: bool) -> Result<serde_json::Value, Error> {
-    let mut db = database::connect("julim_runtime", "julim-devices")?;
+    let mut db = database::connect("justobox_runtime", "justobox-devices")?;
     let query = if events {
-        "SELECT julim.list_auth_events($1)::text"
+        "SELECT justobox.list_auth_events($1)::text"
     } else {
-        "SELECT julim.list_sessions($1)::text"
+        "SELECT justobox.list_sessions($1)::text"
     };
     let body: String = db.query_one(query, &[&token])?.get(0);
     Ok(serde_json::from_str(&body)?)
@@ -153,10 +153,10 @@ pub fn revoke(
     ip: &str,
 ) -> Result<bool, Error> {
     let kind = if logout { "logout" } else { "session_revoked" };
-    let mut db = database::connect("julim_runtime", "julim-revoke-session")?;
+    let mut db = database::connect("justobox_runtime", "justobox-revoke-session")?;
     Ok(db
         .query_one(
-            "SELECT julim.revoke_session($1,$2,$3,$4,$5)",
+            "SELECT justobox.revoke_session($1,$2,$3,$4,$5)",
             &[&token, &target, &kind, &agent, &ip],
         )?
         .get(0))

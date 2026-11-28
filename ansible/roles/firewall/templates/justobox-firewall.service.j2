@@ -1,5 +1,5 @@
 [Unit]
-Description=Julim host input firewall
+Description=Justobox host input firewall
 DefaultDependencies=no
 After=local-fs.target
 Before=network-pre.target
@@ -8,8 +8,8 @@ Wants=network-pre.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/sbin/nft -f /etc/julim/firewall.nft
-ExecReload=/usr/sbin/nft -f /etc/julim/firewall.nft
+ExecStart=/usr/sbin/nft -f /etc/justobox/firewall.nft
+ExecReload=/usr/sbin/nft -f /etc/justobox/firewall.nft
 
 [Install]
 WantedBy=multi-user.target

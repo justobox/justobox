@@ -1,12 +1,12 @@
 [Unit]
-Description=Check the certificate actually loaded by Julim submission
-After=julim-submission.service
+Description=Check the certificate actually loaded by Justobox submission
+After=justobox-submission.service
 
 [Service]
 Type=oneshot
-User=julim
-Environment=JULIM_TLS_GENERATIONS=/var/lib/julim/tls
-ExecStart=/usr/local/lib/julim/julim-server certificate-status
+User=justobox
+Environment=JUSTOBOX_TLS_GENERATIONS=/var/lib/justobox/tls
+ExecStart=/usr/local/lib/justobox/justobox-server certificate-status
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

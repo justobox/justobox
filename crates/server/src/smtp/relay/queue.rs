@@ -3,7 +3,10 @@ use postgres::{Row, Transaction};
 
 pub(super) fn authorize(tx: &mut Transaction<'_>, token: &str, sender: &str) -> Result<(), Error> {
     let authorized: bool = tx
-        .query_one("SELECT julim.outbound_authorize($1,$2)", &[&token, &sender])?
+        .query_one(
+            "SELECT justobox.outbound_authorize($1,$2)",
+            &[&token, &sender],
+        )?
         .get(0);
     if !authorized {
         return Err("outbound authorization unavailable".into());
@@ -13,8 +16,8 @@ pub(super) fn authorize(tx: &mut Transaction<'_>, token: &str, sender: &str) -> 
 
 pub(super) fn maintain(tx: &mut Transaction<'_>) -> Result<(), Error> {
     tx.execute(
-        "DELETE FROM julim.outbound_queue WHERE id IN (
-            SELECT id FROM julim.outbound_queue WHERE completed_at < now()-interval '7 days'
+        "DELETE FROM justobox.outbound_queue WHERE id IN (
+            SELECT id FROM justobox.outbound_queue WHERE completed_at < now()-interval '7 days'
             ORDER BY completed_at,id LIMIT 10
         )",
         &[],
@@ -24,8 +27,8 @@ pub(super) fn maintain(tx: &mut Transaction<'_>) -> Result<(), Error> {
 
 fn initialize(tx: &mut Transaction<'_>, queue_id: Option<i64>) -> Result<(), Error> {
     tx.execute(
-        "INSERT INTO julim.outbound_deliveries(queue_id,tenant_id,account_id,recipient)
-        SELECT q.id,q.tenant_id,q.account_id,r.address FROM julim.outbound_queue q
+        "INSERT INTO justobox.outbound_deliveries(queue_id,tenant_id,account_id,recipient)
+        SELECT q.id,q.tenant_id,q.account_id,r.address FROM justobox.outbound_queue q
         CROSS JOIN LATERAL unnest(q.recipients) r(address)
         WHERE q.completed_at IS NULL AND ($1::bigint IS NULL OR q.id=$1)
         ON CONFLICT DO NOTHING",
@@ -37,10 +40,10 @@ fn initialize(tx: &mut Transaction<'_>, queue_id: Option<i64>) -> Result<(), Err
 pub(super) fn claim(tx: &mut Transaction<'_>, sender: &str) -> Result<Option<Row>, Error> {
     Ok(tx.query_opt(
         "SELECT d.queue_id,d.recipient,q.raw_message,
-            EXISTS(SELECT 1 FROM julim.accounts a
+            EXISTS(SELECT 1 FROM justobox.accounts a
                 WHERE lower(split_part(a.address,'@',2))=lower(split_part(d.recipient,'@',2))) AS hosted,
             d.attempts,(extract(epoch FROM now())-extract(epoch FROM q.created_at))::double precision AS age_seconds
-        FROM julim.outbound_deliveries d JOIN julim.outbound_queue q ON q.id=d.queue_id
+        FROM justobox.outbound_deliveries d JOIN justobox.outbound_queue q ON q.id=d.queue_id
         WHERE d.status='pending' AND d.next_attempt_at<=now()
           AND q.sender=$1 AND q.completed_at IS NULL AND q.created_at+interval '30 seconds'<=now()
         ORDER BY d.next_attempt_at,q.id,d.recipient LIMIT 1 FOR UPDATE OF d",
@@ -51,7 +54,7 @@ pub(super) fn claim(tx: &mut Transaction<'_>, sender: &str) -> Result<Option<Row
 pub(super) fn cancel(tx: &mut Transaction<'_>, sender: &str, id: i64) -> Result<(), Error> {
     if tx
         .query_opt(
-            "SELECT id FROM julim.outbound_queue
+            "SELECT id FROM justobox.outbound_queue
             WHERE id=$1 AND sender=$2 AND completed_at IS NULL FOR UPDATE",
             &[&id, &sender],
         )?
@@ -61,7 +64,7 @@ pub(super) fn cancel(tx: &mut Transaction<'_>, sender: &str, id: i64) -> Result<
     }
     initialize(tx, Some(id))?;
     tx.execute(
-        "UPDATE julim.outbound_deliveries SET status='cancelled' WHERE queue_id=$1 AND status='pending'",
+        "UPDATE justobox.outbound_deliveries SET status='cancelled' WHERE queue_id=$1 AND status='pending'",
         &[&id],
     )?;
     complete(tx, id)
@@ -77,7 +80,7 @@ pub(super) fn record(
     let id: i64 = row.get("queue_id");
     let recipient: &str = row.get("recipient");
     let saved = tx.execute(
-        "UPDATE julim.outbound_deliveries SET status=$3,attempts=least(32,attempts+1),last_code=$4,
+        "UPDATE justobox.outbound_deliveries SET status=$3,attempts=least(32,attempts+1),last_code=$4,
             next_attempt_at=CASE WHEN $3='pending' THEN now()+make_interval(secs=>$5) ELSE now() END
         WHERE queue_id=$1 AND recipient=$2 AND status='pending'",
         &[&id, &recipient, &status, &code, &retry_delay],
@@ -90,8 +93,8 @@ pub(super) fn record(
 
 fn complete(tx: &mut Transaction<'_>, id: i64) -> Result<(), Error> {
     tx.execute(
-        "UPDATE julim.outbound_queue q SET completed_at=now() WHERE q.id=$1 AND q.completed_at IS NULL
-        AND NOT EXISTS(SELECT 1 FROM julim.outbound_deliveries d WHERE d.queue_id=q.id AND d.status='pending')",
+        "UPDATE justobox.outbound_queue q SET completed_at=now() WHERE q.id=$1 AND q.completed_at IS NULL
+        AND NOT EXISTS(SELECT 1 FROM justobox.outbound_deliveries d WHERE d.queue_id=q.id AND d.status='pending')",
         &[&id],
     )?;
     Ok(())

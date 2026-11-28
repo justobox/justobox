@@ -34,7 +34,7 @@ async function rejectsBadPassword() {
 async function readsAndDownloads() {
   await signIn(page, 'one@example.test');
   await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
-  const cookie = (await context.cookies()).find(cookie => cookie.name === 'julim_session');
+  const cookie = (await context.cookies()).find(cookie => cookie.name === 'justobox_session');
   assert(cookie.httpOnly && cookie.sameSite === 'Strict');
   assert(cookie.expires > Date.now() / 1000 + 100 * 86400);
   await page.reload();
@@ -86,12 +86,12 @@ async function preventsDuplicateSignOut() {
 }
 
 async function revokesOtherDevices() {
-  const other = await browser.newContext({ userAgent: 'Julim second Playwright device' });
+  const other = await browser.newContext({ userAgent: 'Justobox second Playwright device' });
   const second = await other.newPage(); await second.goto(config.url);
   await signIn(second, 'one@example.test');
   await second.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Devices and sign-ins', exact: true }).click();
-  const device = page.getByRole('listitem').filter({ hasText: 'Julim second Playwright device' }).filter({ has: page.getByRole('button', { name: 'Revoke session', exact: true }) });
+  const device = page.getByRole('listitem').filter({ hasText: 'Justobox second Playwright device' }).filter({ has: page.getByRole('button', { name: 'Revoke session', exact: true }) });
   await device.getByRole('button', { name: 'Revoke session', exact: true }).click();
   await page.getByRole('status').filter({ hasText: 'Session revoked' }).waitFor();
   await second.reload();

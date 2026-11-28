@@ -25,7 +25,7 @@ struct Session {
 }
 
 fn store() -> Result<Store, Error> {
-    let mut client = database::connect("julim_runtime", "julim-smtp")?;
+    let mut client = database::connect("justobox_runtime", "justobox-smtp")?;
     client.batch_execute("SET transaction_timeout = '10s'")?;
     Ok(Store::new(client))
 }
@@ -173,12 +173,12 @@ impl Session {
                 self.greeted = true;
                 if verb == "EHLO" {
                     if self.submission {
-                        "250-julim.local\r\n250-AUTH PLAIN\r\n250 SIZE 10485760\r\n"
+                        "250-justobox.local\r\n250-AUTH PLAIN\r\n250 SIZE 10485760\r\n"
                     } else {
-                        "250-julim.local\r\n250 SIZE 10485760\r\n"
+                        "250-justobox.local\r\n250 SIZE 10485760\r\n"
                     }
                 } else {
-                    "250 julim.local\r\n"
+                    "250 justobox.local\r\n"
                 }
             }
             "MAIL" => self.mail(argument),
@@ -202,7 +202,7 @@ impl Session {
     }
 
     fn run(&mut self) -> io::Result<()> {
-        self.wire.reply("220 julim.local ESMTP\r\n")?;
+        self.wire.reply("220 justobox.local ESMTP\r\n")?;
         for _ in 0..200 {
             let line = match self.wire.line(512, self.wire.deadline(5)) {
                 Ok(line) if line.is_ascii() && !line.contains(&0) => line,
@@ -240,12 +240,12 @@ fn handle(stream: TcpStream) {
 }
 
 pub fn run() -> Result<(), Error> {
-    let password = std::fs::read(std::env::var("JULIM_DB_PASSWORD_FILE")?)?;
+    let password = std::fs::read(std::env::var("JUSTOBOX_DB_PASSWORD_FILE")?)?;
     if password.is_empty() || password.len() > 1024 {
         return Err("invalid secret length".into());
     }
     let listener = TcpListener::bind(
-        std::env::var("JULIM_SMTP_BIND").unwrap_or_else(|_| "0.0.0.0:2525".into()),
+        std::env::var("JUSTOBOX_SMTP_BIND").unwrap_or_else(|_| "0.0.0.0:2525".into()),
     )?;
     workers::serve(listener, handle)?;
     Ok(())
@@ -257,7 +257,7 @@ pub fn check() -> Result<(), Error> {
     if !wire.line(512, wire.deadline(2))?.starts_with(b"220 ") {
         return Err("SMTP unavailable".into());
     }
-    database::connect("julim_runtime", "julim-smtp-check")?;
+    database::connect("justobox_runtime", "justobox-smtp-check")?;
     Ok(())
 }
 

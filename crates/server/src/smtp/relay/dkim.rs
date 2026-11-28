@@ -130,8 +130,8 @@ fn read_key(path: &str) -> Result<RsaKeyPair, Error> {
 
 pub fn configured(sender: &str) -> Result<Option<Signer>, Error> {
     match (
-        std::env::var_os("JULIM_DKIM_SELECTOR"),
-        std::env::var_os("JULIM_DKIM_KEY_FILE"),
+        std::env::var_os("JUSTOBOX_DKIM_SELECTOR"),
+        std::env::var_os("JUSTOBOX_DKIM_KEY_FILE"),
     ) {
         (None, None) => Ok(None),
         (Some(selector), Some(path)) => Ok(Some(Signer::load(
@@ -149,14 +149,14 @@ pub fn record() -> Result<(), Error> {
 }
 
 fn operator_signer() -> Result<Signer, Error> {
-    let result = std::env::var("JULIM_OUTBOUND_SENDER")
+    let result = std::env::var("JUSTOBOX_OUTBOUND_SENDER")
         .map_err(Into::into)
         .and_then(|sender| configured(&sender))
         .and_then(|signer| signer.ok_or_else(|| "DKIM configuration required".into()));
     match result {
         Ok(signer) => Ok(signer),
         Err(_) => {
-            eprintln!("DKIM: set a valid JULIM_OUTBOUND_SENDER, JULIM_DKIM_SELECTOR and readable JULIM_DKIM_KEY_FILE (unencrypted RSA PKCS8 PEM, 2048-4096 bits, at most 16 KiB).");
+            eprintln!("DKIM: set a valid JUSTOBOX_OUTBOUND_SENDER, JUSTOBOX_DKIM_SELECTOR and readable JUSTOBOX_DKIM_KEY_FILE (unencrypted RSA PKCS8 PEM, 2048-4096 bits, at most 16 KiB).");
             Err("invalid DKIM configuration".into())
         }
     }

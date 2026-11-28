@@ -51,7 +51,7 @@ printf '\n'
 printf '%s' "$password" | docker compose run --rm -T --no-deps app password-hash
 unset password
 
-docker compose exec db psql -U julim_bootstrap -d julim -v ON_ERROR_STOP=1
+docker compose exec db psql -U justobox_bootstrap -d justobox -v ON_ERROR_STOP=1
 ```
 
 In that administrator SQL session, substitute the intended existing tenant/account,
@@ -59,10 +59,10 @@ username, and printed PHC hash. Use SQL literals with proper escaping:
 
 ```sql
 BEGIN;
-INSERT INTO julim.auth_identities (tenant_id, account_id, method, subject)
+INSERT INTO justobox.auth_identities (tenant_id, account_id, method, subject)
 VALUES (1, 1, 'password', 'one@example.test') RETURNING id;
 -- Use the returned identity id:
-INSERT INTO julim.password_credentials (identity_id, password_hash)
+INSERT INTO justobox.password_credentials (identity_id, password_hash)
 VALUES (1, 'PHC_HASH_FROM_ABOVE');
 COMMIT;
 ```
@@ -75,7 +75,7 @@ active-account verification behavior is unchanged.
 
 ## Session and browser request contract
 
-Open `http://127.0.0.1:8080/`. Set `JULIM_BROWSER_ORIGIN` to the exact browser
+Open `http://127.0.0.1:8080/`. Set `JUSTOBOX_BROWSER_ORIGIN` to the exact browser
 origin when changing host or port. It defaults to that loopback URL. No HTTP or
 SMTP TLS is provided; retain the host loopback binding. This development profile
 must not be exposed to an untrusted network. Future Internet deployment must
@@ -92,7 +92,7 @@ local throttle can be exhausted by another local caller; distributed abuse
 controls remain necessary before hosted use.
 
 Success creates a new random 256-bit session and stores only its SHA-256 hash.
-The host-only `julim_session` cookie uses `HttpOnly; SameSite=Strict; Path=/`
+The host-only `justobox_session` cookie uses `HttpOnly; SameSite=Strict; Path=/`
 and a 180-day Max-Age. It gains `Secure` when the configured origin is HTTPS;
 that configuration alone does not enable TLS. Sessions expire after 30 days
 without authorized activity or after 180 days absolutely, whichever comes first.

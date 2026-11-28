@@ -1,4 +1,4 @@
-use julim_server::{auth, mailbox::Error};
+use justobox_server::{auth, mailbox::Error};
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
@@ -225,7 +225,7 @@ fn parse_fields<'a>(
 impl Request {
     pub(crate) fn identity(&self) -> Result<auth::Identity, Response> {
         let result = if let Some(token) = &self.session {
-            julim_server::browser_auth::authenticate(token)
+            justobox_server::browser_auth::authenticate(token)
         } else if let Some(token) = auth::bearer(self.authorization.as_deref()) {
             auth::authenticate(token)
         } else {

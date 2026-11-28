@@ -21,7 +21,7 @@ Passwords use independent 32–128 character alphanumeric, underscore or hyphen
 values. The RustFS access key uses 20–64 uppercase letters and digits. Retain
 backups and never check secrets into Git. Do not enable Ansible debug logging.
 
-Supply reviewed **raw Linux executables** for Julim and RustFS. Julim is copied
+Supply reviewed **raw Linux executables** for Justobox and RustFS. Justobox is copied
 from the controller; RustFS is downloaded from an immutable HTTPS artifact URL.
 Extract upstream archives into your artifact store first. Neither role runs a
 remote installer or builds on the server. Match CPU architecture and libc to
@@ -32,7 +32,7 @@ mainline repository for the target distribution/codename. Independently verify
 the repository signing key and supply its SHA-256.
 
 PostgreSQL, Certbot and utilities follow distribution package policies.
-`julim_certbot_package` may specify an exact APT version. PostgreSQL must be 15+
+`justobox_certbot_package` may specify an exact APT version. PostgreSQL must be 15+
 on port 5432 and listen only on loopback; its OS-managed policy is not rewritten.
 Both distinct web and mail hostnames must resolve to this VM. Every published
 address must reach NGINX on port 80 for HTTP-01. Configure cloud firewalls
@@ -51,53 +51,53 @@ a disposable VM before using real data.
 
 ## Managed services
 
-- Root-owned binaries/configuration and separate `julim`, `julim-migrator`, and
+- Root-owned binaries/configuration and separate `justobox`, `justobox-migrator`, and
   `rustfs` accounts. Listeners have only the capability to bind low ports.
 - Distribution PostgreSQL, restricted migration/runtime roles, and existing
   migrations. Existing passwords are **not** rotated by replacing Vault values:
   rotate database passwords and credential files together. Runtime services
   cannot read the migration password.
 - Single-node RustFS: API `127.0.0.1:9000`, console `127.0.0.1:9001`, storage under
-  `/var/lib/rustfs`. There is no redundancy, and Julim does not yet consume RustFS.
+  `/var/lib/rustfs`. There is no redundancy, and Justobox does not yet consume RustFS.
   Mount storage before provisioning and arrange independent backups. Use an SSH
   tunnel for console access.
-- NGINX HTTPS to Julim HTTP on `127.0.0.1:8080`, including WebSocket forwarding.
+- NGINX HTTPS to Justobox HTTP on `127.0.0.1:8080`, including WebSocket forwarding.
   Ansible owns the complete NGINX configuration; use a dedicated host.
-- `julim-http`, `julim-smtp` (25), and `julim-submission` (implicit TLS on 465).
+- `justobox-http`, `justobox-smtp` (25), and `justobox-submission` (implicit TLS on 465).
   No outbound worker is enabled; review the [relay contract](../docs/outbound.md)
   before enabling delivery. Port 25 remains the plaintext development receiver
   without STARTTLS. IMAP/POP and submission on 587 are not implemented.
 
 ## Firewall
 
-The `inet julim` nftables table defaults to dropping inbound IPv4/IPv6 traffic.
+The `inet justobox` nftables table defaults to dropping inbound IPv4/IPv6 traffic.
 It accepts loopback, established/related flows, ICMP (including IPv6 discovery
-and path-MTU traffic), DHCP client responses, SSH from `julim_admin_networks`,
-HTTP on 80 for ACME, and ports 25/443/465 from `julim_client_networks`. Other
+and path-MTU traffic), DHCP client responses, SSH from `justobox_admin_networks`,
+HTTP on 80 for ACME, and ports 25/443/465 from `justobox_client_networks`. Other
 TCP/UDP ports stay closed, including 5432, 8080, 9000 and 9001. Outbound traffic
 is unrestricted; existing established sessions remain until they close.
 
-Set your actual SSH port (`ansible_port` or `julim_ssh_port`) and administration
+Set your actual SSH port (`ansible_port` or `justobox_ssh_port`) and administration
 source ranges **before applying**. SSH ranges default to all addresses to reduce
 accidental lockout; narrow them in inventory. Keep an out-of-band console.
-Public application access requires `julim_allow_public_access: true` and public
+Public application access requires `justobox_allow_public_access: true` and public
 client CIDRs. Port 80 stays public for ACME even with private application access.
 
 The role atomically reloads its owned table on every run, repairing kernel drift,
 and persists it with
-`julim-firewall.service`. It refuses other existing nftables tables. Reconcile
+`justobox-firewall.service`. It refuses other existing nftables tables. Reconcile
 UFW, firewalld, iptables, Docker networking and other managers before using this
 dedicated host. The distribution `nftables.service` loader is disabled without
 flushing rules. Forwarding and provider firewalls are outside this role. Console
 recovery: correct inventory and reapply, or temporarily remove only this table
-with `nft delete table inet julim`.
+with `nft delete table inet justobox`.
 
 ## Certificates and updates
 
 NGINX first serves challenge webroots. Certbot obtains separate `web` and `mail`
-lineages before HTTPS and Julim listeners start. Web state stays root-owned under
-`/var/lib/julim-web-acme`; mail state and generations stay private to Julim under
-`/var/lib/julim`. Separate twice-daily timers use explicit hooks and isolated
+lineages before HTTPS and Justobox listeners start. Web state stays root-owned under
+`/var/lib/justobox-web-acme`; mail state and generations stay private to Justobox under
+`/var/lib/justobox`. Separate twice-daily timers use explicit hooks and isolated
 state. The web hook validates/reloads NGINX; the mail hook reuses the existing
 [`certificate-install`](../docs/submission.md#managed-certificates) and hot reload.
 Provisioning replays hooks to recover failed deployment without reissuing; this
@@ -108,11 +108,11 @@ in the isolated state before retrying. Lineages are not silently reused for new 
 
 Perform the [staging drill](../docs/acme-renewal.md#authorized-staging-drill) with
 disposable DNS/state and matching staging trust roots before live issuance.
-`julim_acme_directory` selects the endpoint; `julim_tls_trust_file` must trust its
+`justobox_acme_directory` selects the endpoint; `justobox_tls_trust_file` must trust its
 issuer. Do not switch staging/live against an existing lineage in place.
 
-Monitor journal output and failures from `julim-acme-web`, `julim-acme-mail`, and
-`julim-certificate-status`. Certbot may return success after a failed deploy hook;
+Monitor journal output and failures from `justobox-acme-web`, `justobox-acme-mail`, and
+`justobox-certificate-status`. Certbot may return success after a failed deploy hook;
 the hourly status timer checks the certificate actually loaded by submission.
 Connect these results to operator alerting; externally monitor NGINX's certificate
 too. Prune retired generations only after confirming a replacement is active,
@@ -120,11 +120,11 @@ keeping protected known-good backups.
 
 Update artifact/package pins and rerun to deploy approved versions. NGINX's exact
 version preference prevents ordinary APT upgrades advancing it past the approved
-version. Successful provisioning restarts NGINX, RustFS and Julim even when files
+version. Successful provisioning restarts NGINX, RustFS and Justobox even when files
 are unchanged, so retries activate files left by an interrupted earlier run.
 Expect a brief service interruption; certificate renewal itself still uses hot
 reload. RustFS readiness is checked before continuing. Migrations run before
-Julim listener startup/restart. This is not a zero-downtime database upgrade:
+Justobox listener startup/restart. This is not a zero-downtime database upgrade:
 schedule maintenance, stop existing listeners if schema compatibility requires
 it, and back up PostgreSQL/RustFS first. No automatic downgrades, database restore,
 storage deletion or certificate pruning occurs. See the
@@ -137,7 +137,7 @@ nftables, OpenSSL, Bash, and the pinned controller tools, with this checkout as
 its working directory. It refuses ordinary host execution. Inside that container:
 
 ```sh
-JULIM_VALIDATION_DISPOSABLE=1 bash ansible/tests/check.sh
+JUSTOBOX_VALIDATION_DISPOSABLE=1 bash ansible/tests/check.sh
 ```
 
 Checks exercise safe/unsafe inventories, actual kernel firewall loading, NGINX

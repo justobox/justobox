@@ -1,7 +1,7 @@
 ---
 - name: Install distribution-maintained prerequisites
   ansible.builtin.apt:
-    name: [acl, ca-certificates, openssl, python3-debian, postgresql, nftables, "{{ julim_certbot_package }}"]
+    name: [acl, ca-certificates, openssl, python3-debian, postgresql, nftables, "{{ justobox_certbot_package }}"]
     state: present
     update_cache: true
     cache_valid_time: 3600
@@ -13,7 +13,7 @@
     create_home: false
     home: "/var/lib/{{ item }}"
     shell: /usr/sbin/nologin
-  loop: [julim, julim-migrator, rustfs]
+  loop: [justobox, justobox-migrator, rustfs]
 
 - name: Create root-managed configuration and executable directories
   ansible.builtin.file:
@@ -22,7 +22,7 @@
     owner: root
     group: root
     mode: '0755'
-  loop: [/etc/julim, /usr/local/lib/julim, /etc/apt/keyrings]
+  loop: [/etc/justobox, /usr/local/lib/justobox, /etc/apt/keyrings]
 
 - name: Create private service state
   ansible.builtin.file:
@@ -32,18 +32,18 @@
     group: "{{ item.owner }}"
     mode: '0700'
   loop:
-    - {path: /var/lib/julim, owner: julim}
-    - {path: /var/lib/julim/tls, owner: julim}
-    - {path: /var/lib/julim/acme, owner: julim}
-    - {path: /var/lib/julim-web-acme, owner: root}
+    - {path: /var/lib/justobox, owner: justobox}
+    - {path: /var/lib/justobox/tls, owner: justobox}
+    - {path: /var/lib/justobox/acme, owner: justobox}
+    - {path: /var/lib/justobox-web-acme, owner: root}
     - {path: /var/lib/rustfs, owner: rustfs}
-    - {path: "{{ julim_rustfs_data }}", owner: rustfs}
+    - {path: "{{ justobox_rustfs_data }}", owner: rustfs}
 
 - name: Prepare separate ACME challenge webroots
   ansible.builtin.file:
-    path: "/var/www/julim-acme/{{ item.name }}"
+    path: "/var/www/justobox-acme/{{ item.name }}"
     state: directory
     owner: "{{ item.user }}"
     group: "{{ item.user }}"
     mode: '0755'
-  loop: "{{ julim_certificates }}"
+  loop: "{{ justobox_certificates }}"

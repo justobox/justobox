@@ -1,5 +1,5 @@
 use crate::http::{read_body, Request, Response};
-use julim_server::{
+use justobox_server::{
     browser_auth::{self, LoginFailure},
     mailbox::Error,
 };
@@ -27,7 +27,7 @@ pub(crate) fn asset(path: &str) -> Option<Response> {
 }
 
 pub(crate) fn origin() -> String {
-    std::env::var("JULIM_BROWSER_ORIGIN").unwrap_or_else(|_| "http://127.0.0.1:8080".into())
+    std::env::var("JUSTOBOX_BROWSER_ORIGIN").unwrap_or_else(|_| "http://127.0.0.1:8080".into())
 }
 
 pub(crate) fn same_origin(request: &Request) -> bool {
@@ -56,7 +56,7 @@ pub(crate) fn session_cookie(header: Option<&str>) -> Result<Option<String>, Err
         let Some((name, value)) = cookie.trim().split_once('=') else {
             continue;
         };
-        if name != "julim_session" {
+        if name != "justobox_session" {
             continue;
         }
         if found.is_some()
@@ -79,7 +79,7 @@ fn cookie(token: &str, clear: bool) -> String {
     } else {
         ""
     };
-    format!("julim_session={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}")
+    format!("justobox_session={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}")
 }
 
 pub(crate) fn post(stream: &mut TcpStream, request: &Request) -> Response {

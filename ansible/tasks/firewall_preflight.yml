@@ -30,7 +30,7 @@
 - name: Require exclusive ownership of host input filtering
   ansible.builtin.assert:
     that:
-      - "(item.stdout_lines | difference(['table inet julim']) | length == 0) if item.item.item == '/usr/sbin/nft' else (item.stdout_lines | select('match', '^\\*') | list | length == 0)"
+      - "(item.stdout_lines | difference(['table inet justobox']) | length == 0) if item.item.item == '/usr/sbin/nft' else (item.stdout_lines | select('match', '^\\*') | list | length == 0)"
     fail_msg: Existing firewall policies require operator reconciliation; no rules were changed.
   loop: "{{ existing_firewalls.results }}"
   loop_control:

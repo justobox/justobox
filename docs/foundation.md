@@ -6,7 +6,7 @@ acceptance tests and their fixtures now live in Rust; see the current
 Python automation.
 
 The first implementation round stops at stage 1 of [the plan](plan.md).
-Mailbox, calendar, drive, synchronization, encryption/key recovery, and Julim's
+Mailbox, calendar, drive, synchronization, encryption/key recovery, and Justobox's
 own license remain decisions for the stages that need them. No user content is
 stored in this round. Ordinary inbound mail's server readability remains as
 described in the plan; no client-side encryption promise is introduced.

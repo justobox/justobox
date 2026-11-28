@@ -8,7 +8,7 @@ Go challenging and re-asking on sub-optimal, contradictory behaviour.
 
 Start every new feature in a dedicated Git worktree and feature branch before editing. Inspect existing worktrees and choose the correct base; preserve unrelated work. Keep implementation, tests, reviews, and the final diff in that worktree. Do not commit or merge without the applicable authorization.
 
-Keep application behavior and acceptance tests, protocol clients, domain fixtures, and database fixtures in the implementation language (Rust for Julim). Keep Python tests for Python automation. A deployment script may start tools, but must not become a parallel application test framework. Preserve coverage when migrating existing tests.
+Keep application behavior and acceptance tests, protocol clients, domain fixtures, and database fixtures in the implementation language (Rust for Justobox). Keep Python tests for Python automation. A deployment script may start tools, but must not become a parallel application test framework. Preserve coverage when migrating existing tests.
 
 Keep instructions and documentation portable. Use relative links for repository files and skill names for installed skills; do not hard-code usernames, drive letters, or machine-specific absolute paths. Prefer Unix-style paths with forward slashes. Resolve local paths from the current environment when needed.
 
@@ -26,7 +26,7 @@ When designing a new table, account for PostgreSQL's row alignment and padding. 
 
 ## Licensing
 
-Approved scope exception (2026-11-22): independently distributed build tools and OS packages may use GPL-family terms. Julim's own code and Rust crate dependencies must remain free of GPL-family terms. Record those OS/tool components and their obligations as described in docs/licenses.md; this exception does not waive redistribution requirements.
+Approved scope exception (2026-11-22): independently distributed build tools and OS packages may use GPL-family terms. Justobox's own code and Rust crate dependencies must remain free of GPL-family terms. Record those OS/tool components and their obligations as described in docs/licenses.md; this exception does not waive redistribution requirements.
 
 - Do not adopt GPL, LGPL, or AGPL terms, including all versions, later-version grants, and variants with exceptions.
 - Review direct and transitive dependencies, build and test dependencies, forks, copied code, web assets, and components distributed in installers or container images before adding or updating them.

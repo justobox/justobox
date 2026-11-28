@@ -16,12 +16,12 @@ const MISSING: &str =
 
 pub fn check() -> Result<(), Error> {
     let signer = super::operator_signer()?;
-    let server: SocketAddr = std::env::var("JULIM_DNS_SERVER")
+    let server: SocketAddr = std::env::var("JUSTOBOX_DNS_SERVER")
         .ok()
         .and_then(|value| value.parse().ok())
         .filter(|address: &SocketAddr| address.port() != 0 && !address.ip().is_unspecified())
         .ok_or_else(|| {
-            eprintln!("DKIM: set JULIM_DNS_SERVER to a trusted DNS resolver IP:port (for example 1.1.1.1:53).");
+            eprintln!("DKIM: set JUSTOBOX_DNS_SERVER to a trusted DNS resolver IP:port (for example 1.1.1.1:53).");
             "invalid DNS resolver configuration"
         })?;
     let runtime = tokio::runtime::Builder::new_current_thread()

@@ -20,31 +20,31 @@ http {
         server_name _;
         return 404;
     }
-{% for certificate in julim_certificates %}
+{% for certificate in justobox_certificates %}
     server {
         listen 80;
         listen [::]:80;
         server_name {{ certificate.hostname }};
         location ^~ /.well-known/acme-challenge/ {
-            root /var/www/julim-acme/{{ certificate.name }};
+            root /var/www/justobox-acme/{{ certificate.name }};
             default_type text/plain;
             try_files $uri =404;
         }
-        location / { return 301 https://{{ julim_web_hostname }}$request_uri; }
+        location / { return 301 https://{{ justobox_web_hostname }}$request_uri; }
     }
 {% endfor %}
 {% if nginx_tls %}
     server {
         listen 443 ssl;
         listen [::]:443 ssl;
-        server_name {{ julim_web_hostname }};
-        ssl_certificate /var/lib/julim-web-acme/config/live/web/fullchain.pem;
-        ssl_certificate_key /var/lib/julim-web-acme/config/live/web/privkey.pem;
+        server_name {{ justobox_web_hostname }};
+        ssl_certificate /var/lib/justobox-web-acme/config/live/web/fullchain.pem;
+        ssl_certificate_key /var/lib/justobox-web-acme/config/live/web/privkey.pem;
         ssl_protocols TLSv1.2 TLSv1.3;
         location / {
             proxy_pass http://127.0.0.1:8080;
             proxy_http_version 1.1;
-            proxy_set_header Host {{ julim_web_hostname }};
+            proxy_set_header Host {{ justobox_web_hostname }};
             proxy_set_header X-Forwarded-Proto https;
             proxy_set_header X-Forwarded-For $remote_addr;
             proxy_set_header Upgrade $http_upgrade;

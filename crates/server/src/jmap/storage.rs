@@ -1,4 +1,4 @@
-use julim_server::{auth::Identity, database, mailbox::Error};
+use justobox_server::{auth::Identity, database, mailbox::Error};
 use postgres::Client;
 
 pub struct Snapshot {
@@ -8,15 +8,15 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn new(identity: &Identity) -> Result<Self, Error> {
-        let mut client = database::connect("julim_runtime", "julim-jmap")?;
+        let mut client = database::connect("justobox_runtime", "justobox-jmap")?;
         client.batch_execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")?;
         client.query_one(
-            "SELECT set_config('julim.tenant_id',$1,true), set_config('julim.account_id',$2,true)",
+            "SELECT set_config('justobox.tenant_id',$1,true), set_config('justobox.account_id',$2,true)",
             &[&identity.tenant.to_string(), &identity.account.to_string()],
         )?;
         // Messages are immutable and append-only through the runtime role. Count sees
         // late commits even when their sequence identifiers precede earlier commits.
-        let row = client.query_one("SELECT count(*) FROM julim.messages", &[])?;
+        let row = client.query_one("SELECT count(*) FROM justobox.messages", &[])?;
         Ok(Self {
             client,
             state: row.get::<_, i64>(0).to_string(),
@@ -27,7 +27,7 @@ impl Snapshot {
         Ok(self
             .client
             .query(
-                "SELECT id FROM julim.messages ORDER BY id DESC LIMIT $1 OFFSET $2",
+                "SELECT id FROM justobox.messages ORDER BY id DESC LIMIT $1 OFFSET $2",
                 &[&limit, &position],
             )?
             .iter()
@@ -39,7 +39,7 @@ impl Snapshot {
         Ok(self
             .client
             .query(
-                "SELECT id,octet_length(raw_message) FROM julim.messages WHERE id = ANY($1)",
+                "SELECT id,octet_length(raw_message) FROM justobox.messages WHERE id = ANY($1)",
                 &[&ids],
             )?
             .iter()

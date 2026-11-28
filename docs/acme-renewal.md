@@ -12,16 +12,16 @@ the designated challenge directory. Protect the webroot and its ancestors from u
 directory and the trust bundle outside the webroot. Use a service-owned,
 non-public environment file with the following variables exported:
 
-- `PATH` with trusted directories containing the pinned Certbot and `julim-server`.
-- `JULIM_TLS_HOSTNAME`, `JULIM_TLS_GENERATIONS` and `JULIM_TLS_TRUST_FILE` as
+- `PATH` with trusted directories containing the pinned Certbot and `justobox-server`.
+- `JUSTOBOX_TLS_HOSTNAME`, `JUSTOBOX_TLS_GENERATIONS` and `JUSTOBOX_TLS_TRUST_FILE` as
   described in the [submission contract](submission.md#managed-certificates).
-- `JULIM_CERTBOT_LINEAGE` set to the full expected path under the selected
-  Certbot configuration directory, for example `/srv/julim/acme/config/live/mail`.
+- `JUSTOBOX_CERTBOT_LINEAGE` set to the full expected path under the selected
+  Certbot configuration directory, for example `/srv/justobox/acme/config/live/mail`.
 
 The examples use an isolated Certbot state directory and a fixed certificate
 name. Set `ACME_STATE`, `ACME_WEBROOT`, `ACME_EMAIL`, `ACME_DIRECTORY` and
-`JULIM_HOOK` in the operator environment. Use an absolute, shell-safe executable
-path for `JULIM_HOOK` pointing to the installed `scripts/certbot-deploy.sh`.
+`JUSTOBOX_HOOK` in the operator environment. Use an absolute, shell-safe executable
+path for `JUSTOBOX_HOOK` pointing to the installed `scripts/certbot-deploy.sh`.
 Set the ACME directory explicitly for each environment.
 
 Issue the first certificate before starting submission:
@@ -30,8 +30,8 @@ Issue the first certificate before starting submission:
 certbot certonly --non-interactive --agree-tos --email "$ACME_EMAIL" \
   --config-dir "$ACME_STATE/config" --work-dir "$ACME_STATE/work" \
   --logs-dir "$ACME_STATE/log" --no-directory-hooks --server "$ACME_DIRECTORY" \
-  --cert-name mail --webroot -w "$ACME_WEBROOT" -d "$JULIM_TLS_HOSTNAME" \
-  --deploy-hook "$JULIM_HOOK"
+  --cert-name mail --webroot -w "$ACME_WEBROOT" -d "$JUSTOBOX_TLS_HOSTNAME" \
+  --deploy-hook "$JUSTOBOX_HOOK"
 ```
 
 Verify the installer succeeded before starting submission. Schedule the
@@ -43,17 +43,17 @@ Run only one scheduler per Certbot state directory.
 certbot renew --non-interactive --cert-name mail --no-directory-hooks \
   --config-dir "$ACME_STATE/config" --work-dir "$ACME_STATE/work" \
   --logs-dir "$ACME_STATE/log" --server "$ACME_DIRECTORY" \
-  --deploy-hook "$JULIM_HOOK"
+  --deploy-hook "$JUSTOBOX_HOOK"
 ```
 
 Certbot can report a successful renewal when its deploy hook fails. Monitor
-hook stderr and run `julim-server certificate-status` independently. When
+hook stderr and run `justobox-server certificate-status` independently. When
 Certbot has a valid new pair and deployment failed, fix the reported cause and
 rerun the installer without requesting another certificate:
 
 ```sh
-RENEWED_LINEAGE="$JULIM_CERTBOT_LINEAGE" "$JULIM_HOOK"
-julim-server certificate-status
+RENEWED_LINEAGE="$JUSTOBOX_CERTBOT_LINEAGE" "$JUSTOBOX_HOOK"
+justobox-server certificate-status
 ```
 
 ### Authorized staging drill
@@ -68,7 +68,7 @@ and run the scheduled command once with `--force-renewal` in staging. Confirm
 the generation changes, the open session continues, and a fresh session sees
 the replacement.
 
-Perform a second forced staging renewal with JULIM_TLS_TRUST_FILE pointed at
+Perform a second forced staging renewal with JUSTOBOX_TLS_TRUST_FILE pointed at
 a nonexistent file for the Certbot process only. Keep the running listener's
 environment intact. Check Certbot's hook failure output and confirm the old
 generation still serves a fresh handshake. Restore the valid trust path

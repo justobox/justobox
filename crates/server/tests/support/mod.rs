@@ -21,16 +21,16 @@ impl Service {
         let address = listener.local_addr().unwrap();
         drop(listener);
         let secret = std::env::temp_dir().join(format!(
-            "julim-http-test-{}-{}",
+            "justobox-http-test-{}-{}",
             std::process::id(),
             address.port()
         ));
         std::fs::write(&secret, "test-password-never-log").unwrap();
-        let child = Command::new(env!("CARGO_BIN_EXE_julim-server"))
-            .env("JULIM_BIND", address.to_string())
-            .env("JULIM_DB_HOST", "127.0.0.1")
-            .env("JULIM_DB_PORT", "1")
-            .env("JULIM_DB_PASSWORD_FILE", &secret)
+        let child = Command::new(env!("CARGO_BIN_EXE_justobox-server"))
+            .env("JUSTOBOX_BIND", address.to_string())
+            .env("JUSTOBOX_DB_HOST", "127.0.0.1")
+            .env("JUSTOBOX_DB_PORT", "1")
+            .env("JUSTOBOX_DB_PASSWORD_FILE", &secret)
             .stdout(Stdio::null())
             .stderr(Stdio::inherit())
             .spawn()

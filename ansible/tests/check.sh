@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ "${JULIM_VALIDATION_DISPOSABLE:-}" != 1 || ! -f /.dockerenv ]]; then
-    echo 'Run only in a disposable Docker container with JULIM_VALIDATION_DISPOSABLE=1 and NET_ADMIN.' >&2
+if [[ "${JUSTOBOX_VALIDATION_DISPOSABLE:-}" != 1 || ! -f /.dockerenv ]]; then
+    echo 'Run only in a disposable Docker container with JUSTOBOX_VALIDATION_DISPOSABLE=1 and NET_ADMIN.' >&2
     exit 1
 fi
 cd "$(dirname "$0")/../.."
@@ -28,13 +28,13 @@ reject() {
 
 preflight
 preflight -e '{"ansible_distribution":"Ubuntu","ansible_distribution_version":"24.04"}'
-preflight -e '{"julim_allow_public_access":true,"julim_client_networks":["0.0.0.0/0","::/0"]}'
-reject '{"julim_client_networks":["0.0.0.0/0"]}' 'Public client networks require'
-reject '{"julim_admin_networks":["not-a-network"]}' 'does not appear to be an IPv4 or IPv6 network'
-reject '{"julim_web_hostname":"bad;hostname"}' 'Supply supported OS'
-reject '{"julim_runtime_password":"short"}' 'censored'
-reject '{"julim_migrator_password":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' 'censored'
-reject '{"julim_binary_sha256":"missing"}' 'Supply supported OS'
+preflight -e '{"justobox_allow_public_access":true,"justobox_client_networks":["0.0.0.0/0","::/0"]}'
+reject '{"justobox_client_networks":["0.0.0.0/0"]}' 'Public client networks require'
+reject '{"justobox_admin_networks":["not-a-network"]}' 'does not appear to be an IPv4 or IPv6 network'
+reject '{"justobox_web_hostname":"bad;hostname"}' 'Supply supported OS'
+reject '{"justobox_runtime_password":"short"}' 'censored'
+reject '{"justobox_migrator_password":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' 'censored'
+reject '{"justobox_binary_sha256":"missing"}' 'Supply supported OS'
 reject '{"ansible_distribution":"Ubuntu","ansible_distribution_version":"22.04"}' 'Supply supported OS'
 "$playbook" -i ansible/inventory.example.yml ansible/site.yml --syntax-check
 "$playbook" ansible/tests/firewall_preflight.yml

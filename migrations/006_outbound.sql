@@ -1,10 +1,10 @@
-ALTER TABLE julim.outbound_queue ADD COLUMN IF NOT EXISTS completed_at timestamptz;
-CREATE INDEX IF NOT EXISTS outbound_pending ON julim.outbound_queue(tenant_id,account_id,id) WHERE completed_at IS NULL;
-CREATE INDEX IF NOT EXISTS outbound_terminal_cleanup ON julim.outbound_queue(tenant_id,account_id,completed_at,id) WHERE completed_at IS NOT NULL;
-ALTER POLICY outbound_scope ON julim.outbound_queue TO julim_runtime,julim_migrator;
+ALTER TABLE justobox.outbound_queue ADD COLUMN IF NOT EXISTS completed_at timestamptz;
+CREATE INDEX IF NOT EXISTS outbound_pending ON justobox.outbound_queue(tenant_id,account_id,id) WHERE completed_at IS NULL;
+CREATE INDEX IF NOT EXISTS outbound_terminal_cleanup ON justobox.outbound_queue(tenant_id,account_id,completed_at,id) WHERE completed_at IS NOT NULL;
+ALTER POLICY outbound_scope ON justobox.outbound_queue TO justobox_runtime,justobox_migrator;
 
-CREATE TABLE IF NOT EXISTS julim.outbound_deliveries (
-    queue_id bigint NOT NULL REFERENCES julim.outbound_queue(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS justobox.outbound_deliveries (
+    queue_id bigint NOT NULL REFERENCES justobox.outbound_queue(id) ON DELETE CASCADE,
     tenant_id bigint NOT NULL,
     account_id bigint NOT NULL,
     recipient text NOT NULL,
@@ -14,16 +14,16 @@ CREATE TABLE IF NOT EXISTS julim.outbound_deliveries (
     last_code integer CHECK(last_code BETWEEN 200 AND 599),
     PRIMARY KEY(queue_id,recipient)
 );
-ALTER TABLE julim.outbound_deliveries ENABLE ROW LEVEL SECURITY;
-ALTER TABLE julim.outbound_deliveries FORCE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS delivery_scope ON julim.outbound_deliveries;
-CREATE POLICY delivery_scope ON julim.outbound_deliveries TO julim_runtime,julim_migrator
-USING(tenant_id=NULLIF(current_setting('julim.tenant_id',true),'')::bigint
-  AND account_id=NULLIF(current_setting('julim.account_id',true),'')::bigint)
-WITH CHECK(tenant_id=NULLIF(current_setting('julim.tenant_id',true),'')::bigint
-  AND account_id=NULLIF(current_setting('julim.account_id',true),'')::bigint);
-REVOKE SELECT ON julim.outbound_deliveries FROM julim_runtime;
+ALTER TABLE justobox.outbound_deliveries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE justobox.outbound_deliveries FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS delivery_scope ON justobox.outbound_deliveries;
+CREATE POLICY delivery_scope ON justobox.outbound_deliveries TO justobox_runtime,justobox_migrator
+USING(tenant_id=NULLIF(current_setting('justobox.tenant_id',true),'')::bigint
+  AND account_id=NULLIF(current_setting('justobox.account_id',true),'')::bigint)
+WITH CHECK(tenant_id=NULLIF(current_setting('justobox.tenant_id',true),'')::bigint
+  AND account_id=NULLIF(current_setting('justobox.account_id',true),'')::bigint);
+REVOKE SELECT ON justobox.outbound_deliveries FROM justobox_runtime;
 GRANT SELECT(queue_id,tenant_id,account_id,recipient,status,attempts,next_attempt_at,last_code)
-ON julim.outbound_deliveries TO julim_runtime;
+ON justobox.outbound_deliveries TO justobox_runtime;
 
-INSERT INTO julim.schema_version(version) VALUES(6) ON CONFLICT DO NOTHING;
+INSERT INTO justobox.schema_version(version) VALUES(6) ON CONFLICT DO NOTHING;

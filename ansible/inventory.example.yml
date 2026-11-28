@@ -1,31 +1,31 @@
 ---
-julim:
+justobox:
   hosts:
     mail1:
       ansible_host: 192.0.2.10
       ansible_user: deploy
       ansible_port: 22
-      julim_web_hostname: inbox.example.com
-      julim_mail_hostname: mail.example.com
-      julim_acme_email: admin@example.com
+      justobox_web_hostname: inbox.example.com
+      justobox_mail_hostname: mail.example.com
+      justobox_acme_email: admin@example.com
       # Restrict SSH to your actual administration networks before provisioning.
-      julim_admin_networks: ['192.0.2.0/24']
+      justobox_admin_networks: ['192.0.2.0/24']
       # Private clients by default. Public service is an explicit opt-in:
-      # julim_allow_public_access: true
-      # julim_client_networks: ['0.0.0.0/0', '::/0']
+      # justobox_allow_public_access: true
+      # justobox_client_networks: ['0.0.0.0/0', '::/0']
       # Exact Debian package version from the official NGINX stable repository.
-      julim_nginx_version: REPLACE_WITH_REVIEWED_PACKAGE_VERSION
-      julim_nginx_key_sha256: REPLACE_WITH_REVIEWED_KEY_SHA256
+      justobox_nginx_version: REPLACE_WITH_REVIEWED_PACKAGE_VERSION
+      justobox_nginx_key_sha256: REPLACE_WITH_REVIEWED_KEY_SHA256
       # Absolute or controller-relative path to the independently built Linux executable.
-      julim_binary_source: /srv/artifacts/julim-server
-      julim_binary_sha256: REPLACE_WITH_ARTIFACT_SHA256
-      julim_binary_review: REPLACE_WITH_LICENSE_AND_BUILD_REVIEW_REFERENCE
+      justobox_binary_source: /srv/artifacts/justobox-server
+      justobox_binary_sha256: REPLACE_WITH_ARTIFACT_SHA256
+      justobox_binary_review: REPLACE_WITH_LICENSE_AND_BUILD_REVIEW_REFERENCE
       # Supply an extracted raw ELF binary at an immutable HTTPS artifact URL.
-      julim_rustfs_url: https://artifacts.example.com/rustfs/REVIEWED_VERSION/linux-amd64/rustfs
-      julim_rustfs_sha256: REPLACE_WITH_ARTIFACT_SHA256
-      julim_rustfs_review: REPLACE_WITH_EXACT_RELEASE_LICENSE_REVIEW_REFERENCE
+      justobox_rustfs_url: https://artifacts.example.com/rustfs/REVIEWED_VERSION/linux-amd64/rustfs
+      justobox_rustfs_sha256: REPLACE_WITH_ARTIFACT_SHA256
+      justobox_rustfs_review: REPLACE_WITH_EXACT_RELEASE_LICENSE_REVIEW_REFERENCE
       # Put all four values in an encrypted Vault file instead of this inventory:
-      # julim_runtime_password: independently generated 32+ character base64url value
-      # julim_migrator_password: independently generated 32+ character base64url value
-      # julim_rustfs_access_key: independently generated 20+ uppercase alphanumeric value
-      # julim_rustfs_secret_key: independently generated 32+ character base64url value
+      # justobox_runtime_password: independently generated 32+ character base64url value
+      # justobox_migrator_password: independently generated 32+ character base64url value
+      # justobox_rustfs_access_key: independently generated 20+ uppercase alphanumeric value
+      # justobox_rustfs_secret_key: independently generated 32+ character base64url value

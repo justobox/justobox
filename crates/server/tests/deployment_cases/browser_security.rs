@@ -7,7 +7,7 @@ fn when_an_identity_is_rebound_its_previous_accounts_authentication_history_stay
     let browser = Browser::given();
     browser.cookie("one@example.test");
     let other = browser.cookie("other@example.test");
-    browser.accounts.stack.sql("UPDATE julim.auth_identities SET tenant_id=2,account_id=1 WHERE subject='one@example.test'");
+    browser.accounts.stack.sql("UPDATE justobox.auth_identities SET tenant_id=2,account_id=1 WHERE subject='one@example.test'");
     let events = browser.request("/auth/events", Some(&other), None).json();
     assert_eq!(events["events"].as_array().unwrap().len(), 1);
 }
@@ -35,7 +35,7 @@ fn when_delivered_mail_is_crashed_and_restored_new_sessions_can_read_its_body_an
     empty.restore(&browser.accounts.stack.backup());
     assert_eq!(
         empty
-            .sql("SELECT count(*) FROM julim.browser_sessions")
+            .sql("SELECT count(*) FROM justobox.browser_sessions")
             .trim(),
         "0"
     );
@@ -81,23 +81,23 @@ fn when_activity_continues_idle_expiry_moves_but_absolute_expiry_and_identity_ch
     browser
         .accounts
         .stack
-        .sql("UPDATE julim.browser_sessions SET last_seen=now()-interval '29 days'");
+        .sql("UPDATE justobox.browser_sessions SET last_seen=now()-interval '29 days'");
     assert_eq!(browser.request("/account", Some(&cookie), None).status, 200);
     assert_eq!(
         browser
             .accounts
             .stack
-            .sql("SELECT last_seen>now()-interval '1 minute' FROM julim.browser_sessions")
+            .sql("SELECT last_seen>now()-interval '1 minute' FROM justobox.browser_sessions")
             .trim(),
         "t"
     );
     browser
         .accounts
         .stack
-        .sql("UPDATE julim.browser_sessions SET expires_at=now()-interval '1 second'");
+        .sql("UPDATE justobox.browser_sessions SET expires_at=now()-interval '1 second'");
     assert_eq!(browser.request("/account", Some(&cookie), None).status, 401);
     let disabled = browser.cookie("one@example.test");
-    browser.accounts.stack.sql("UPDATE julim.auth_identities SET enabled=false; UPDATE julim.auth_identities SET enabled=true");
+    browser.accounts.stack.sql("UPDATE justobox.auth_identities SET enabled=false; UPDATE justobox.auth_identities SET enabled=true");
     assert_eq!(
         browser.request("/account", Some(&disabled), None).status,
         401
@@ -122,7 +122,7 @@ fn when_concurrent_logins_compete_only_eight_sessions_are_issued() {
         browser
             .accounts
             .stack
-            .sql("SELECT count(*) FROM julim.browser_sessions WHERE NOT revoked")
+            .sql("SELECT count(*) FROM justobox.browser_sessions WHERE NOT revoked")
             .trim(),
         "8"
     );
@@ -151,8 +151,8 @@ fn when_authentication_history_is_read_it_contains_scoped_failures_and_no_reusab
         .iter()
         .all(|e| e["method"] == "password"));
     assert!(!events.to_string().contains(PASSWORD));
-    let privileges = browser.accounts.stack.sql("SELECT bool_and(NOT has_table_privilege('julim_runtime','julim.'||t,p)) FROM unnest(ARRAY['auth_identities','password_credentials','browser_sessions','auth_events','login_budget']) t CROSS JOIN unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) p");
+    let privileges = browser.accounts.stack.sql("SELECT bool_and(NOT has_table_privilege('justobox_runtime','justobox.'||t,p)) FROM unnest(ARRAY['auth_identities','password_credentials','browser_sessions','auth_events','login_budget']) t CROSS JOIN unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) p");
     assert_eq!(privileges.trim(), "t");
-    let public_grants = browser.accounts.stack.sql("SELECT count(*) FROM pg_proc f JOIN pg_namespace n ON n.oid=f.pronamespace CROSS JOIN LATERAL aclexplode(f.proacl) a WHERE n.nspname='julim' AND f.prosecdef AND a.grantee=0 AND a.privilege_type='EXECUTE'");
+    let public_grants = browser.accounts.stack.sql("SELECT count(*) FROM pg_proc f JOIN pg_namespace n ON n.oid=f.pronamespace CROSS JOIN LATERAL aclexplode(f.proacl) a WHERE n.nspname='justobox' AND f.prosecdef AND a.grantee=0 AND a.privilege_type='EXECUTE'");
     assert_eq!(public_grants.trim(), "0");
 }

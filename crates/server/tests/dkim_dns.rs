@@ -2,19 +2,19 @@ use std::process::{Command, Output};
 mod dns_support;
 
 fn check() -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_julim-server"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_justobox-server"));
     command
         .arg("dkim-check")
-        .env("JULIM_OUTBOUND_SENDER", "one@example.test")
-        .env("JULIM_DKIM_SELECTOR", "nov2026")
+        .env("JUSTOBOX_OUTBOUND_SENDER", "one@example.test")
+        .env("JUSTOBOX_DKIM_SELECTOR", "nov2026")
         .env(
-            "JULIM_DKIM_KEY_FILE",
+            "JUSTOBOX_DKIM_KEY_FILE",
             concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/tests/submission_support/key.pem"
             ),
         )
-        .env_remove("JULIM_DB_PASSWORD_FILE");
+        .env_remove("JUSTOBOX_DB_PASSWORD_FILE");
     command
 }
 
@@ -32,7 +32,7 @@ fn lookup(records: Vec<String>, code: u8) -> Output {
 
 fn query(dns: &dns_support::Server) -> Output {
     check()
-        .env("JULIM_DNS_SERVER", dns.address().to_string())
+        .env("JUSTOBOX_DNS_SERVER", dns.address().to_string())
         .output()
         .unwrap()
 }
@@ -239,9 +239,9 @@ fn oversized_record_and_excessive_record_count_fail_with_bounded_response_guidan
 fn dns_failures_and_invalid_operator_configuration_do_not_leak_inputs() {
     denied(lookup(vec![], 2), "DNS lookup failed");
     for (name, value) in [
-        ("JULIM_DNS_SERVER", "private-infrastructure-name"),
-        ("JULIM_DKIM_KEY_FILE", "private-key-path"),
-        ("JULIM_DKIM_SELECTOR", "injected\nselector"),
+        ("JUSTOBOX_DNS_SERVER", "private-infrastructure-name"),
+        ("JUSTOBOX_DKIM_KEY_FILE", "private-key-path"),
+        ("JUSTOBOX_DKIM_SELECTOR", "injected\nselector"),
     ] {
         let output = check().env(name, value).output().unwrap();
         assert!(!output.status.success());
@@ -249,7 +249,7 @@ fn dns_failures_and_invalid_operator_configuration_do_not_leak_inputs() {
         assert!(!String::from_utf8_lossy(&output.stderr).contains(value));
     }
     denied(
-        check().env_remove("JULIM_DNS_SERVER").output().unwrap(),
-        "JULIM_DNS_SERVER",
+        check().env_remove("JUSTOBOX_DNS_SERVER").output().unwrap(),
+        "JUSTOBOX_DNS_SERVER",
     );
 }

@@ -1,5 +1,5 @@
 use super::{arguments::*, storage::Snapshot};
-use julim_server::{auth::Identity, mailbox::Error};
+use justobox_server::{auth::Identity, mailbox::Error};
 use serde_json::{json, Value};
 
 pub fn invoke(

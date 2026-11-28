@@ -2,10 +2,10 @@
 services:
   outbound:
     environment:
-      JULIM_DKIM_SELECTOR: ${JULIM_DKIM_SELECTOR:?supply the published DKIM selector}
-      JULIM_DKIM_KEY_FILE: /run/secrets/dkim-key
+      JUSTOBOX_DKIM_SELECTOR: ${JUSTOBOX_DKIM_SELECTOR:?supply the published DKIM selector}
+      JUSTOBOX_DKIM_KEY_FILE: /run/secrets/dkim-key
     secrets: [dkim-key]
 
 secrets:
   dkim-key:
-    file: ${JULIM_DKIM_KEY_FILE:?supply a private RSA PKCS8 PEM key file}
+    file: ${JUSTOBOX_DKIM_KEY_FILE:?supply a private RSA PKCS8 PEM key file}

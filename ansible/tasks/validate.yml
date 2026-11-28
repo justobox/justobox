@@ -4,37 +4,37 @@
     that:
       - ansible_service_mgr == 'systemd'
       - "(ansible_distribution == 'Debian' and ansible_distribution_major_version in ['12', '13']) or (ansible_distribution == 'Ubuntu' and ansible_distribution_version == '24.04')"
-      - julim_web_hostname is match('^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$')
-      - julim_mail_hostname is match('^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$')
-      - julim_web_hostname != julim_mail_hostname
-      - julim_acme_email is match('^[a-zA-Z0-9_.+%-]+@[a-zA-Z0-9.-]+$')
-      - julim_acme_directory is match('^https://[a-zA-Z0-9./_-]+$')
-      - julim_tls_trust_file is match('^/[a-zA-Z0-9/_.-]+$')
-      - julim_ssh_port | int > 0 and julim_ssh_port | int < 65536
-      - julim_admin_networks | length > 0
-      - julim_client_networks | length > 0
-      - julim_nginx_channel in ['stable', 'mainline']
-      - julim_nginx_version is match('^[0-9][a-zA-Z0-9.+:~_-]+$')
-      - julim_nginx_key_sha256 is match('^[a-f0-9]{64}$')
-      - julim_binary_source | length > 0
-      - julim_binary_sha256 is match('^[a-f0-9]{64}$')
-      - julim_binary_review | length > 0
-      - julim_rustfs_url is match('^https://[^\s]+$')
-      - "'/latest/' not in julim_rustfs_url"
-      - julim_rustfs_sha256 is match('^[a-f0-9]{64}$')
-      - julim_rustfs_review | length > 0
-      - julim_rustfs_data is match('^/var/lib/rustfs/[a-zA-Z0-9/_-]+$')
+      - justobox_web_hostname is match('^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$')
+      - justobox_mail_hostname is match('^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$')
+      - justobox_web_hostname != justobox_mail_hostname
+      - justobox_acme_email is match('^[a-zA-Z0-9_.+%-]+@[a-zA-Z0-9.-]+$')
+      - justobox_acme_directory is match('^https://[a-zA-Z0-9./_-]+$')
+      - justobox_tls_trust_file is match('^/[a-zA-Z0-9/_.-]+$')
+      - justobox_ssh_port | int > 0 and justobox_ssh_port | int < 65536
+      - justobox_admin_networks | length > 0
+      - justobox_client_networks | length > 0
+      - justobox_nginx_channel in ['stable', 'mainline']
+      - justobox_nginx_version is match('^[0-9][a-zA-Z0-9.+:~_-]+$')
+      - justobox_nginx_key_sha256 is match('^[a-f0-9]{64}$')
+      - justobox_binary_source | length > 0
+      - justobox_binary_sha256 is match('^[a-f0-9]{64}$')
+      - justobox_binary_review | length > 0
+      - justobox_rustfs_url is match('^https://[^\s]+$')
+      - "'/latest/' not in justobox_rustfs_url"
+      - justobox_rustfs_sha256 is match('^[a-f0-9]{64}$')
+      - justobox_rustfs_review | length > 0
+      - justobox_rustfs_data is match('^/var/lib/rustfs/[a-zA-Z0-9/_-]+$')
     fail_msg: Supply supported OS, reviewed versioned artifacts, hostnames and certificate settings.
 
 - name: Require independent strong secrets without environment-file delimiters
   ansible.builtin.assert:
     that:
-      - julim_runtime_password is match('^[a-zA-Z0-9_-]{32,128}$')
-      - julim_migrator_password is match('^[a-zA-Z0-9_-]{32,128}$')
-      - julim_runtime_password != julim_migrator_password
-      - julim_rustfs_access_key is match('^[A-Z0-9]{20,64}$')
-      - julim_rustfs_secret_key is match('^[a-zA-Z0-9_-]{32,128}$')
-      - julim_rustfs_secret_key not in [julim_runtime_password, julim_migrator_password]
+      - justobox_runtime_password is match('^[a-zA-Z0-9_-]{32,128}$')
+      - justobox_migrator_password is match('^[a-zA-Z0-9_-]{32,128}$')
+      - justobox_runtime_password != justobox_migrator_password
+      - justobox_rustfs_access_key is match('^[A-Z0-9]{20,64}$')
+      - justobox_rustfs_secret_key is match('^[a-zA-Z0-9_-]{32,128}$')
+      - justobox_rustfs_secret_key not in [justobox_runtime_password, justobox_migrator_password]
     fail_msg: Supply independent Vault secrets in the documented format.
   no_log: true
 
@@ -55,7 +55,7 @@
                 allowed = any(network.version == p.version and network.subnet_of(p)
                               for p in private)
                 if name == 'clients' and not value['public'] and not allowed:
-                    sys.exit('Public client networks require julim_allow_public_access=true')
-    stdin: "{{ {'admin': julim_admin_networks, 'clients': julim_client_networks, 'public': julim_allow_public_access | bool} | to_json }}"
+                    sys.exit('Public client networks require justobox_allow_public_access=true')
+    stdin: "{{ {'admin': justobox_admin_networks, 'clients': justobox_client_networks, 'public': justobox_allow_public_access | bool} | to_json }}"
   changed_when: false
   check_mode: false

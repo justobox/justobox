@@ -71,7 +71,7 @@ fn when_sessions_are_revoked_expired_or_password_changes_access_stops() {
     browser
         .accounts
         .stack
-        .sql("UPDATE julim.browser_sessions SET last_seen=now()-interval '31 days'");
+        .sql("UPDATE justobox.browser_sessions SET last_seen=now()-interval '31 days'");
     assert_eq!(
         browser.request("/account", Some(&expired), None).status,
         401
@@ -80,7 +80,7 @@ fn when_sessions_are_revoked_expired_or_password_changes_access_stops() {
     browser
         .accounts
         .stack
-        .sql("UPDATE julim.password_credentials SET password_hash=password_hash");
+        .sql("UPDATE justobox.password_credentials SET password_hash=password_hash");
     assert_eq!(
         browser.request("/account", Some(&rotated), None).status,
         401
@@ -104,7 +104,7 @@ fn when_viewing_devices_and_events_only_the_accounts_sessions_are_visible_and_re
     assert_eq!(sessions["sessions"].as_array().unwrap().len(), 2);
     assert_eq!(
         sessions["sessions"][0]["browser"],
-        "Julim acceptance browser"
+        "Justobox acceptance browser"
     );
     assert!(sessions["sessions"][0]["ip"].is_string());
     let own = sessions["sessions"]
@@ -161,7 +161,7 @@ fn when_session_capacity_or_login_rate_is_exceeded_work_stays_bounded() {
     browser
         .accounts
         .stack
-        .sql("UPDATE julim.login_budget SET attempts=60");
+        .sql("UPDATE justobox.login_budget SET attempts=60");
     assert_eq!(browser.login("two@example.test", PASSWORD).status, 429);
     assert_eq!(browser.request("/live", None, None).status, 200);
 }

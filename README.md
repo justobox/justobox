@@ -1,4 +1,11 @@
-# Julim
+# Justobox
+
+Justobox uses the `justobox.com` product domain and the
+[justobox/justobox](https://github.com/justobox/justobox) repository.
+
+The rename requires a fresh PostgreSQL volume and deployment configuration
+using the current names below. Export any data you need from an earlier
+installation before provisioning a fresh stack.
 
 Self-hosted Rust mail, calendar, and drive suite. The current implementation
 provides the Docker/PostgreSQL foundation, mailbox storage, a bounded local
@@ -19,7 +26,7 @@ All product code is intended to be open source except the separate email
 antifraud service, which may use standard free or SaaS integrations. See
 [scope and tentative pricing](docs/plan.md#open-source-scope-and-tentative-pricing)
 for the initial EUR 12/year antifraud and EUR 25 full SaaS price guesses and
-the remaining pricing decisions. Julim's own license has not yet been selected.
+the remaining pricing decisions. Justobox's own license has not yet been selected.
 
 Requires Docker Engine with Compose v2, Linux containers, and Python 3.11+ on the
 host. From a clean checkout:
@@ -35,7 +42,7 @@ On Windows, invoke the available Python executable if it is named differently.
 No local Rust installation or Python packages are required to start the stack.
 
 Readiness is at <http://127.0.0.1:8080/ready>; it returns `schema_version=7` with
-HTTP 200 after reading PostgreSQL as `julim_runtime`, or HTTP 503 on failure.
+HTTP 200 after reading PostgreSQL as `justobox_runtime`, or HTTP 503 on failure.
 `/live` reports process liveness independently of PostgreSQL. Both are small
 operational endpoints, bound to host loopback.
 
@@ -50,7 +57,7 @@ Authenticated message bodies and attachment downloads use the separate local
 Open <http://127.0.0.1:8080/> for the inbox after an operator
 [provisions a password identity](docs/browser-inbox.md#local-provisioning-and-recovery).
 Sessions last up to 180 days, with a 30-day inactivity limit and revocation controls.
-Set `JULIM_BROWSER_ORIGIN` to the exact browser origin when changing host or port.
+Set `JUSTOBOX_BROWSER_ORIGIN` to the exact browser origin when changing host or port.
 SSO and two-factor authentication are planned extensions; neither is available yet.
 
 The local SMTP receiver listens at `127.0.0.1:2525`. Only active, provisioned
@@ -58,9 +65,9 @@ recipient addresses are accepted. See [local SMTP](docs/smtp.md) for setup,
 supported commands, resource limits, and crash/acknowledgement behavior. It is a
 development receiver without authentication or TLS; keep the host binding private.
 
-Set `JULIM_HTTP_PORT` or `JULIM_SMTP_PORT` to change the corresponding port.
+Set `JUSTOBOX_HTTP_PORT` or `JUSTOBOX_SMTP_PORT` to change the corresponding port.
 Use `--secret-directory /private/path`
-or `JULIM_SECRET_DIR` to supply an existing credential directory. The files
+or `JUSTOBOX_SECRET_DIR` to supply an existing credential directory. The files
 `bootstrap`, `migrator`, and `runtime` must each contain 32–1024 bytes without
 newlines or NULs. Keep these files private and backed up alongside the database.
 The startup helper restricts directory access to the current user (Unix mode
@@ -106,7 +113,7 @@ database fixtures, and disposable-volume cleanup, including on test failure.
 It covers HTTP authentication/JMAP, SMTP, migrations, privileges, crash durability,
 and backup restoration. It also runs the Rust storage cases in Docker through
 `compose.test.yaml`. No production data or existing deployment is used.
-If Python is not named `python3`, `python`, or `py`, set `JULIM_TEST_PYTHON` to
+If Python is not named `python3`, `python`, or `py`, set `JUSTOBOX_TEST_PYTHON` to
 its executable path. See [testing and migration coverage](docs/testing.md).
 
 Ordinary `cargo test --locked` runs local HTTP-boundary tests; deployment and

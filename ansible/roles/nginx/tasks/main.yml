@@ -3,14 +3,14 @@
   ansible.builtin.get_url:
     url: https://nginx.org/keys/nginx_signing.key
     dest: /etc/apt/keyrings/nginx.asc
-    checksum: "sha256:{{ julim_nginx_key_sha256 }}"
+    checksum: "sha256:{{ justobox_nginx_key_sha256 }}"
     mode: '0644'
 
 - name: Configure the official repository for this distribution
   ansible.builtin.deb822_repository:
     name: nginx
     types: [deb]
-    uris: "https://nginx.org/packages/{{ 'mainline/' if julim_nginx_channel == 'mainline' else '' }}{{ ansible_distribution | lower }}"
+    uris: "https://nginx.org/packages/{{ 'mainline/' if justobox_nginx_channel == 'mainline' else '' }}{{ ansible_distribution | lower }}"
     suites: ["{{ ansible_distribution_release }}"]
     components: [nginx]
     signed_by: /etc/apt/keyrings/nginx.asc
@@ -18,18 +18,18 @@
 - name: Prefer official NGINX packages
   ansible.builtin.template:
     src: nginx.pref.j2
-    dest: /etc/apt/preferences.d/julim-nginx
+    dest: /etc/apt/preferences.d/justobox-nginx
     mode: '0644'
 
 - name: Install the approved NGINX package
   ansible.builtin.apt:
-    name: "nginx={{ julim_nginx_version }}"
+    name: "nginx={{ justobox_nginx_version }}"
     update_cache: true
     state: present
 
 - name: Determine whether HTTPS can be enabled already
   ansible.builtin.stat:
-    path: /var/lib/julim-web-acme/config/live/web/fullchain.pem
+    path: /var/lib/justobox-web-acme/config/live/web/fullchain.pem
   register: web_certificate
 
 - name: Prepare NGINX firewall dependency directory
@@ -40,8 +40,8 @@
 
 - name: Require a loaded firewall before starting NGINX
   ansible.builtin.copy:
-    dest: /etc/systemd/system/nginx.service.d/julim-firewall.conf
-    content: "[Unit]\nRequires=julim-firewall.service\nAfter=julim-firewall.service\n"
+    dest: /etc/systemd/system/nginx.service.d/justobox-firewall.conf
+    content: "[Unit]\nRequires=justobox-firewall.service\nAfter=justobox-firewall.service\n"
     mode: '0644'
 
 - name: Install the dedicated NGINX configuration

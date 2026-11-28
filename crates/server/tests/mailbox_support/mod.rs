@@ -1,4 +1,4 @@
-use julim_server::mailbox::{Mailbox, Store};
+use justobox_server::mailbox::{Mailbox, Store};
 use postgres::{Client, Config, NoTls};
 use std::env;
 
@@ -18,11 +18,11 @@ impl MailboxFixture {
     }
 
     fn connect() -> Store {
-        let password = std::fs::read(env::var("JULIM_DB_PASSWORD_FILE").unwrap()).unwrap();
+        let password = std::fs::read(env::var("JUSTOBOX_DB_PASSWORD_FILE").unwrap()).unwrap();
         let client: Client = Config::new()
             .host("db")
-            .dbname("julim")
-            .user("julim_runtime")
+            .dbname("justobox")
+            .user("justobox_runtime")
             .password(password)
             .options("-c statement_timeout=2000 -c search_path=pg_catalog")
             .connect(NoTls)

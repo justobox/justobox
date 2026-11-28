@@ -5,20 +5,20 @@ hook="$(cd "$(dirname "$0")/.." && pwd)/scripts/certbot-deploy.sh"
 fixture="$(mktemp -d)"
 trap 'rm -rf -- "$fixture"' EXIT
 export PATH="$fixture:$PATH"
-export JULIM_CERTBOT_LINEAGE="$fixture/live mail"
-export RENEWED_LINEAGE="$JULIM_CERTBOT_LINEAGE"
+export JUSTOBOX_CERTBOT_LINEAGE="$fixture/live mail"
+export RENEWED_LINEAGE="$JUSTOBOX_CERTBOT_LINEAGE"
 export FIXTURE="$fixture"
 
-cat > "$fixture/julim-server" <<'INSTALLER'
+cat > "$fixture/justobox-server" <<'INSTALLER'
 #!/usr/bin/env bash
 set -eu
 [[ "$1" == certificate-install ]]
-[[ "$JULIM_TLS_CERT_FILE" == "$JULIM_CERTBOT_LINEAGE/fullchain.pem" ]]
-[[ "$JULIM_TLS_KEY_FILE" == "$JULIM_CERTBOT_LINEAGE/privkey.pem" ]]
+[[ "$JUSTOBOX_TLS_CERT_FILE" == "$JUSTOBOX_CERTBOT_LINEAGE/fullchain.pem" ]]
+[[ "$JUSTOBOX_TLS_KEY_FILE" == "$JUSTOBOX_CERTBOT_LINEAGE/privkey.pem" ]]
 touch "$FIXTURE/called"
 exit "${INSTALL_RESULT:-0}"
 INSTALLER
-chmod +x "$fixture/julim-server"
+chmod +x "$fixture/justobox-server"
 
 bash "$hook"
 test -f "$fixture/called"
