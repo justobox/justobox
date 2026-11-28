@@ -16,13 +16,14 @@ cp ansible/inventory.example.yml /private/path/inventory.yml
 .venv-ansible/bin/ansible-vault create /private/path/secrets.yml
 ```
 
-Fill in the example inventory. Put its four secret variables in the Vault file.
+Fill in the example inventory. Put the database and object storage credentials
+for your selected mode in the Vault file.
 Passwords use independent 32–128 character alphanumeric, underscore or hyphen
 values. The RustFS access key uses 20–64 uppercase letters and digits. Retain
 backups and never check secrets into Git. Do not enable Ansible debug logging.
 
-Supply reviewed **raw Linux executables** for Justobox and RustFS. Justobox is copied
-from the controller; RustFS is downloaded from an immutable HTTPS artifact URL.
+Supply a reviewed **raw Linux executable** for Justobox. With managed RustFS,
+supply its reviewed executable through an immutable HTTPS artifact URL.
 Extract upstream archives into your artifact store first. Neither role runs a
 remote installer or builds on the server. Match CPU architecture and libc to
 the VM. Supply SHA-256 values and exact-release license/build review references;
@@ -30,6 +31,29 @@ there is no unaudited default RustFS release. Preserve artifact notices when
 distributing. Choose an exact NGINX package version from its official stable or
 mainline repository for the target distribution/codename. Independently verify
 the repository signing key and supply its SHA-256.
+
+### Object storage
+
+- `justobox_storage_backend: rustfs` installs the managed RustFS role and
+  configures the HTTP service to use its loopback endpoint. Supply the RustFS
+  artifact settings and RustFS administrator credentials listed in the example inventory.
+- `justobox_storage_backend: external` skips the RustFS role. Set
+  `justobox_s3_endpoint` to the provider's HTTPS endpoint with a trusted
+  certificate. An existing managed RustFS service
+  and its data are preserved when switching inventory modes.
+
+For either mode, set `justobox_s3_region` and `justobox_s3_bucket` to match the
+provider and put a bucket-scoped `justobox_s3_access_key` and
+`justobox_s3_secret_key` in Vault. Create the private bucket and grant that pair
+access to it. For managed RustFS, run the playbook first and use its
+administrator credentials on port 9000 on the server or through SSH forwarding.
+Then verify the configured credentials and bucket as the service account:
+
+```sh
+sudo systemd-run --wait --pipe --collect --uid=justobox \
+  --property=EnvironmentFile=/etc/justobox/http.env \
+  /usr/local/lib/justobox/justobox-server storage-check
+```
 
 PostgreSQL, Certbot and utilities follow distribution package policies.
 `justobox_certbot_package` may specify an exact APT version. PostgreSQL must be 15+
@@ -57,8 +81,8 @@ a disposable VM before using real data.
   migrations. Existing passwords are **not** rotated by replacing Vault values:
   rotate database passwords and credential files together. Runtime services
   cannot read the migration password.
-- Single-node RustFS: API `127.0.0.1:9000`, console `127.0.0.1:9001`, storage under
-  `/var/lib/rustfs`. There is no redundancy, and Justobox does not yet consume RustFS.
+- When managed RustFS is selected, the API listens on `127.0.0.1:9000`, the
+  console on `127.0.0.1:9001`, and data lives under `/var/lib/rustfs` without redundancy.
   Mount storage before provisioning and arrange independent backups. Use an SSH
   tunnel for console access.
 - NGINX HTTPS to Justobox HTTP on `127.0.0.1:8080`, including WebSocket forwarding.

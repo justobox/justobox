@@ -276,6 +276,14 @@ and signing-key checksum are likewise inventory inputs. NGINX uses its BSD-like
 license; review the chosen package's complete notices and any modules before use.
 Preserve upstream provenance and attribution with distributed binaries.
 
+The local Compose storage overlay likewise takes an operator-selected RustFS
+image digest. Before selecting it, review the exact image contents, binary
+dependency graph, bundled assets, OS packages, and redistribution obligations.
+The application's S3 client uses `object_store` 0.12.4 from crates.io under
+Apache-2.0, the grant provided in the archive's `LICENSE.txt`.
+The locked dependency review records transitive selections and preserves notices
+in the distribution's third-party directory.
+
 Each provisioned host records exact binary/source package versions, hashes of
 installed copyright files, and artifact review references under
 `/var/lib/justobox-deployment`. OS package terms remain authoritative in

@@ -30,7 +30,9 @@ class ImageReview(unittest.TestCase):
             review_images.subprocess, "run", return_value=SimpleNamespace(stdout=inventory)
         ):
             review_images.main()
-        self.assertEqual(len(self.exported_inventories()), 2)
+        self.assertEqual(
+            {path.stem for path in self.exported_inventories()}, set(review_images.IMAGES)
+        )
         for path in self.exported_inventories():
             self.assertEqual(path.read_text(), inventory)
         self.assertFalse((self.root / "third-party").exists())

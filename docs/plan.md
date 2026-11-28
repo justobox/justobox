@@ -321,6 +321,9 @@ and replay after a lost HTTP response. See [browser submission](outbound.md#brow
 
 ### 4. S3-compatible outbound attachments
 
+- [x] **Add base S3 configuration and connectivity checks.** Use the Rust S3
+  client with [local RustFS](../README.md#local-s3-storage) or [managed RustFS
+  and external S3 on Ansible](../ansible/README.md#object-storage).
 - [ ] **Upload and finalize attachments before submission.** Reuse the
   [object storage plan](#where-reads-get-message-bodies-html-and-blobs) for backend evaluation and backup
   design. Add authenticated upload preparation and completion in the Rust HTTP

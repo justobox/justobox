@@ -2,6 +2,10 @@ use serde_json::Value;
 use std::{path::Path, process::Command};
 
 fn model(options: &[&str], settings: &[(&str, &str)]) -> Value {
+    model_with_files(&["--file", "compose.yaml"], options, settings)
+}
+
+fn model_with_files(files: &[&str], options: &[&str], settings: &[(&str, &str)]) -> Value {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut compose = Command::new("docker");
     for (name, _) in std::env::vars_os() {
@@ -13,7 +17,8 @@ fn model(options: &[&str], settings: &[(&str, &str)]) -> Value {
     let output = compose
         .current_dir(root)
         .env("COMPOSE_DISABLE_ENV_FILE", "1")
-        .args(["compose", "--file", "compose.yaml"])
+        .arg("compose")
+        .args(files)
         .args(options)
         .args(["config", "--format", "json"])
         .envs(settings.iter().copied())
@@ -21,6 +26,35 @@ fn model(options: &[&str], settings: &[(&str, &str)]) -> Value {
         .unwrap();
     assert!(output.status.success(), "Compose could not load the stack");
     serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+#[ignore = "requires the Docker Compose CLI"]
+fn local_object_storage_uses_a_private_network_and_persistent_data() {
+    let stack = model_with_files(
+        &["--file", "compose.yaml", "--file", "compose.storage.yaml"],
+        &[],
+        &[
+            ("JUSTOBOX_RUSTFS_IMAGE", "example.test/rustfs:fixture"),
+            ("JUSTOBOX_RUSTFS_ACCESS_KEY", "fixture-admin-access-key"),
+            ("JUSTOBOX_RUSTFS_SECRET_KEY", "fixture-admin-secret-key"),
+            ("JUSTOBOX_S3_ACCESS_KEY", "fixture-access-key"),
+            ("JUSTOBOX_S3_SECRET_KEY", "fixture-secret-key"),
+        ],
+    );
+    let services = &stack["services"];
+    assert_eq!(
+        services["app"]["environment"]["JUSTOBOX_S3_ENDPOINT"],
+        "http://rustfs:9000"
+    );
+    assert!(services["app"]["networks"].get("object-storage").is_some());
+    assert_eq!(
+        services["app"]["environment"]["JUSTOBOX_S3_ACCESS_KEY"],
+        "fixture-access-key"
+    );
+    assert!(services["smtp"]["networks"].get("object-storage").is_none());
+    assert_eq!(services["rustfs"]["ports"][0]["host_ip"], "127.0.0.1");
+    assert_eq!(services["rustfs"]["volumes"][0]["source"], "object-data");
 }
 
 #[test]

@@ -42,14 +42,8 @@
     - {name: migrator, owner: justobox-migrator, secret: "{{ justobox_migrator_password }}"}
   no_log: true
 
-- name: Configure isolated listeners
-  ansible.builtin.template:
-    src: listener.env.j2
-    dest: "/etc/justobox/{{ listener.name }}.env"
-    mode: '0644'
-  loop: "{{ justobox_listeners }}"
-  loop_control:
-    loop_var: listener
+- name: Configure listener environments
+  ansible.builtin.import_tasks: listener_environment.yml
 
 - name: Install listener units
   ansible.builtin.template:

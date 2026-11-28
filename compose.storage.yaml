@@ -1,0 +1,30 @@
+# Local object storage, layered onto compose.yaml.
+services:
+  app:
+    environment:
+      JUSTOBOX_S3_ENDPOINT: http://rustfs:9000
+      JUSTOBOX_S3_REGION: us-east-1
+      JUSTOBOX_S3_BUCKET: ${JUSTOBOX_S3_BUCKET:-justobox}
+      JUSTOBOX_S3_ACCESS_KEY: ${JUSTOBOX_S3_ACCESS_KEY:?Set a local RustFS access key}
+      JUSTOBOX_S3_SECRET_KEY: ${JUSTOBOX_S3_SECRET_KEY:?Set a local RustFS secret key}
+    networks: [object-storage]
+
+  rustfs:
+    image: ${JUSTOBOX_RUSTFS_IMAGE:?Set a reviewed RustFS image by digest}
+    command: [/data]
+    environment:
+      RUSTFS_ACCESS_KEY: ${JUSTOBOX_RUSTFS_ACCESS_KEY:?Set a local RustFS administrator access key}
+      RUSTFS_SECRET_KEY: ${JUSTOBOX_RUSTFS_SECRET_KEY:?Set a local RustFS administrator secret key}
+      RUSTFS_CONSOLE_ENABLE: "false"
+    ports: ["127.0.0.1:${JUSTOBOX_S3_PORT:-9000}:9000"]
+    networks: [object-storage]
+    volumes:
+      - object-data:/data
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+
+networks:
+  object-storage:
+
+volumes:
+  object-data:

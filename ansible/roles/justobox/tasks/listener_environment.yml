@@ -1,0 +1,13 @@
+---
+- name: Configure isolated listeners
+  ansible.builtin.template:
+    src: listener.env.j2
+    dest: "/etc/justobox/{{ listener.name }}.env"
+    owner: root
+    group: root
+    mode: "{{ '0600' if listener.name == 'http' else '0644' }}"
+  no_log: true
+  diff: false
+  loop: "{{ justobox_listeners }}"
+  loop_control:
+    loop_var: listener

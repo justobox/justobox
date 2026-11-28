@@ -78,6 +78,13 @@ fn run() -> Result<(), Error> {
         }
         Some("dkim-record") => smtp::relay::dkim::record(),
         Some("dkim-check") => smtp::relay::dkim::dns::check(),
+        Some("storage-check") => {
+            if let Err(error) = justobox_server::storage::check() {
+                eprintln!("justobox: {error}");
+                std::process::exit(1);
+            }
+            Ok(())
+        }
         Some("smtp-check") => smtp::check(),
         Some("check") => ready().then_some(()).ok_or_else(|| "unavailable".into()),
         Some(_) => Err("unknown command".into()),

@@ -21,6 +21,12 @@ justobox:
       justobox_binary_sha256: REPLACE_WITH_ARTIFACT_SHA256
       justobox_binary_review: REPLACE_WITH_LICENSE_AND_BUILD_REVIEW_REFERENCE
       # Supply an extracted raw ELF binary at an immutable HTTPS artifact URL.
+      justobox_storage_backend: rustfs
+      justobox_s3_bucket: justobox
+      justobox_s3_region: us-east-1
+      # External mode also requires justobox_s3_endpoint (HTTPS).
+      # Both modes require bucket-scoped Vault credentials:
+      # justobox_s3_access_key and justobox_s3_secret_key.
       justobox_rustfs_url: https://artifacts.example.com/rustfs/REVIEWED_VERSION/linux-amd64/rustfs
       justobox_rustfs_sha256: REPLACE_WITH_ARTIFACT_SHA256
       justobox_rustfs_review: REPLACE_WITH_EXACT_RELEASE_LICENSE_REVIEW_REFERENCE

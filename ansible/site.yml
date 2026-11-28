@@ -12,7 +12,8 @@
     - baseline
     - firewall
     - postgres
-    - rustfs
+    - role: rustfs
+      when: justobox_storage_backend == 'rustfs'
     - justobox
     - nginx
     - acme

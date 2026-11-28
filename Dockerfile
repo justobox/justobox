@@ -35,6 +35,9 @@ COPY tests/ui/http.mjs ./tests/ui/
 RUN node tests/ui/http.mjs
 
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=http-check /build/target/release/justobox-server /usr/local/bin/justobox-server
 COPY --from=build /build/target/third-party /usr/share/justobox/third-party
 COPY --from=web-build /build/web-export /usr/share/justobox/web

@@ -8,5 +8,6 @@ pub mod mail_submission;
 pub mod mailbox;
 pub mod mime;
 pub mod smtp;
+pub mod storage;
 pub mod web_assets;
 pub mod workers;

@@ -13,7 +13,7 @@
     create_home: false
     home: "/var/lib/{{ item }}"
     shell: /usr/sbin/nologin
-  loop: [justobox, justobox-migrator, rustfs]
+  loop: [justobox, justobox-migrator]
 
 - name: Create root-managed configuration and executable directories
   ansible.builtin.file:
@@ -36,8 +36,6 @@
     - {path: /var/lib/justobox/tls, owner: justobox}
     - {path: /var/lib/justobox/acme, owner: justobox}
     - {path: /var/lib/justobox-web-acme, owner: root}
-    - {path: /var/lib/rustfs, owner: rustfs}
-    - {path: "{{ justobox_rustfs_data }}", owner: rustfs}
 
 - name: Prepare separate ACME challenge webroots
   ansible.builtin.file:

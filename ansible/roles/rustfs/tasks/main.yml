@@ -1,4 +1,21 @@
 ---
+- name: Create the RustFS service account
+  ansible.builtin.user:
+    name: rustfs
+    system: true
+    create_home: false
+    home: /var/lib/rustfs
+    shell: /usr/sbin/nologin
+
+- name: Create private RustFS storage directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: rustfs
+    group: rustfs
+    mode: '0700'
+  loop: [/var/lib/rustfs, "{{ justobox_rustfs_data }}"]
+
 - name: Install the reviewed standalone RustFS binary
   ansible.builtin.get_url:
     url: "{{ justobox_rustfs_url }}"
