@@ -271,6 +271,10 @@ impl Stack {
         self.replace("app");
     }
 
+    pub fn configure_origin(&mut self, origin: &str) {
+        self.browser_origin = origin.into();
+    }
+
     pub fn wait_ready(&self, status: u16) {
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {

@@ -80,11 +80,35 @@ fn serve_http() -> Result<(), Error> {
     configuration::Database::load()?.password()?;
     let settings = configuration::Http::load()?;
     let listener = TcpListener::bind(&settings.bind)?;
+    announce_startup(&settings);
     events::initialize();
     workers::serve(listener, move |stream| {
         http::handle(stream, &settings.origin)
     })?;
     Ok(())
+}
+
+fn announce_startup(settings: &configuration::Http) {
+    println!(
+        "justobox-http listening on {} (browser origin {})",
+        settings.bind,
+        settings.origin.as_str()
+    );
+    // Startup tolerates an offline database; the health check reports readiness.
+    if let Ok(mut db) = database::connect("justobox_runtime", "justobox-http") {
+        // First-run registration stays possible only while no account exists; operator
+        // provisioning of any account closes it permanently.
+        let account_exists = db
+            .query_one("SELECT EXISTS (SELECT 1 FROM justobox.accounts)", &[])
+            .map(|row| row.get::<_, bool>(0))
+            .unwrap_or(true);
+        if !account_exists && settings.origin.allows_setup() {
+            println!(
+                "First-run setup pending; the setup link is printed by the migration command \
+                 (docker compose logs migrate)."
+            );
+        }
+    }
 }
 
 fn main() {

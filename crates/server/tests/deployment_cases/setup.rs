@@ -1,4 +1,6 @@
-use crate::fixture::{wire, HttpResponse, Stack, PASSWORD};
+use crate::fixture::{
+    reissue_link, register_account, setup_token, wire, HttpResponse, Stack, PASSWORD,
+};
 use serde_json::{json, Value};
 
 const EMAIL: &str = "first@example.test";
@@ -10,12 +12,12 @@ fn when_an_empty_instance_is_claimed_only_one_admin_is_created_and_can_sign_in()
     let startup = stack.compose(&["logs", "--no-log-prefix", "migrate"]);
     let initial = setup_token(&startup, stack.browser_origin());
     stack.enable_browser();
-    let token = reissue(&stack);
+    let token = reissue_link(&stack);
     assert!(initial != token);
     assert_registration_requires_a_claim(&stack);
-    assert_eq!(register(&stack, &"0".repeat(64)).status, 403);
+    assert_eq!(register_account(&stack, EMAIL, &"0".repeat(64)).status, 403);
     let (first, second) = std::thread::scope(|scope| {
-        let request = || register(&stack, &token).status;
+        let request = || register_account(&stack, EMAIL, &token).status;
         let first = scope.spawn(request);
         let second = request();
         (first.join().unwrap(), second)
@@ -42,7 +44,7 @@ fn when_an_empty_instance_is_claimed_only_one_admin_is_created_and_can_sign_in()
     assert!(!stack
         .compose(&["run", "--rm", "--no-deps", "migrate", "setup-link"])
         .contains("/setup#"));
-    assert_eq!(register(&stack, &token).status, 403);
+    assert_eq!(register_account(&stack, EMAIL, &token).status, 403);
 }
 
 #[test]
@@ -50,20 +52,20 @@ fn when_an_empty_instance_is_claimed_only_one_admin_is_created_and_can_sign_in()
 fn when_a_setup_link_expires_the_operator_can_issue_a_new_link() {
     let mut stack = Stack::start();
     stack.enable_browser();
-    let expired = reissue(&stack);
+    let expired = reissue_link(&stack);
     stack.sql("UPDATE justobox.first_run_setup SET expires_at = now() - interval '1 minute'");
-    assert_eq!(register(&stack, &expired).status, 403);
+    assert_eq!(register_account(&stack, EMAIL, &expired).status, 403);
     stack.replace("app");
-    let fresh = reissue(&stack);
-    assert_eq!(register(&stack, &expired).status, 403);
+    let fresh = reissue_link(&stack);
+    assert_eq!(register_account(&stack, EMAIL, &expired).status, 403);
     stack.sql("ALTER TABLE justobox.password_credentials ADD CONSTRAINT fixture_reject CHECK (false) NOT VALID");
-    assert_eq!(register(&stack, &fresh).status, 503);
+    assert_eq!(register_account(&stack, EMAIL, &fresh).status, 503);
     assert_eq!(
         stack.sql("SELECT count(*) FROM justobox.accounts").trim(),
         "0"
     );
     stack.sql("ALTER TABLE justobox.password_credentials DROP CONSTRAINT fixture_reject");
-    assert_eq!(register(&stack, &fresh).json()["username"], EMAIL);
+    assert_eq!(register_account(&stack, EMAIL, &fresh).json()["username"], EMAIL);
 }
 
 fn assert_registration_requires_a_claim(stack: &Stack) {
@@ -83,30 +85,6 @@ fn assert_registration_requires_a_claim(stack: &Stack) {
          ROLLBACK;",
     );
     assert!(attempt.lines().any(|line| line == "44000"));
-}
-
-fn reissue(stack: &Stack) -> String {
-    let output = stack.compose(&["run", "--rm", "--no-deps", "migrate", "setup-link"]);
-    setup_token(&output, stack.browser_origin())
-}
-
-fn setup_token(log: &str, origin: &str) -> String {
-    let prefix = format!("{origin}/setup#");
-    let token = log
-        .lines()
-        .find_map(|line| line.split_once(&prefix))
-        .map(|(_, token)| token)
-        .expect("app startup announces the setup link");
-    assert_eq!(token.len(), 64);
-    token.into()
-}
-
-fn register(stack: &Stack, token: &str) -> HttpResponse {
-    post(
-        stack,
-        "/setup",
-        json!({"token": token, "email": EMAIL, "password": PASSWORD}),
-    )
 }
 
 fn post(stack: &Stack, path: &str, body: Value) -> HttpResponse {

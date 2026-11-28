@@ -24,3 +24,5 @@ mod submission;
 
 #[path = "deployment_cases/setup.rs"]
 mod setup;
+#[path = "deployment_cases/startup.rs"]
+mod startup;
