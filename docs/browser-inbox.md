@@ -206,6 +206,28 @@ for revocation, logout, suspension, expiry, and database failure under saturatio
 Invalid/overloaded upgrades currently return a generic failure when verification
 cannot establish an authorized live state. Sockets do not carry mail content.
 
+## TypeScript sources and runtime validation
+
+First-party browser code is TypeScript, compiled to the committed plain scripts
+the Rust server embeds. `crates/server/web/inbox.ts` and `setup.ts` are strictly
+type-checked (strict mode, `noUncheckedIndexedAccess`, and unused-code checks)
+without Node typings, so browser code cannot silently use host APIs. Their
+compiled `inbox.js`/`setup.js` are committed at the same paths the Rust binary
+embeds, keeping the Rust build free of Node; regenerate them with `npm run
+build` in `tests/ui`. The Playwright runner source is `tests/ui/inbox.mts`,
+compiled to the committed `inbox.mjs` the Rust fixture starts directly.
+
+UI state is typed through an `InboxState` interface with `ThisType`, matching
+Alpine's per-instance data factory; the integration declares only the reviewed
+CSP bundle's `data` registration call. Every untrusted payload is validated at
+runtime before it reaches UI state: the `/account` identity, the JMAP
+`Email/query` framing and identifiers, message body text and attachments,
+session and authentication-event listings, the setup response, and WebSocket
+frames, where only a literal `resync` hint is honored. A payload that fails
+validation produces the existing inline, recoverable status errors instead of
+rendering unvalidated data; a malformed identity never creates a half-signed-in
+state.
+
 ## Backup, runtime privilege, and verification boundaries
 
 Runtime table access to password material, sessions, audit history, and rate state
@@ -227,7 +249,8 @@ Playwright is explicitly requested for headless UI acceptance; its small UI
 runner uses Rust-provisioned accounts and requests SMTP delivery from its Rust
 fixture. No application assertions or protocol fixture migration to Python is
 introduced. Install the locked test tool with `npm ci --ignore-scripts
---omit=optional` in `tests/ui`, then `npx playwright install chromium`.
+--omit=optional` in `tests/ui`, then `npx playwright install chromium`, and
+check/build the TypeScript sources with `npm run typecheck` and `npm run build`.
 Run `cargo test --locked --test deployment -- --ignored --test-threads=2` for
 isolated deployment acceptance, including the Playwright case. Browser tooling
 is host-only and is not added to the production image.
@@ -260,6 +283,48 @@ The main affected command is:
 ```bash
 cargo test --locked --test deployment browser::when_using_the_browser -- --ignored --test-threads=1
 ```
+
+## TypeScript migration evidence
+
+The migration's new public-boundary regression is the `malformed server data`
+Playwright scenario. Its red run routed `/jmap` to an object where the
+identifier list belongs and waited for the inline recoverable error: against
+the previous untyped inbox the status stayed clear, the malformed object
+reached message-list state, and the scenario failed by timeout before reaching
+the message-body case. After typed runtime validation, the same scenario
+passes: the inbox query and message body are rejected with the documented
+inline errors, the message pane stays empty, and normal serving resumes after
+the interception is removed. Review extended the scenario to four rejection
+paths: a malformed session list shows the sessions error, and a malformed
+identity response on reload leaves the sign-in view instead of a half-signed-in
+state. The runner deadline rose from two to three minutes for the longer
+scenario list.
+
+- The full extended Playwright case passed after the correction: all eight
+  scenarios, including the new malformed-payload rejection, run against the
+  compiled TypeScript assets embedded by the Rust server.
+- `npm run typecheck` and `npm run build` in `tests/ui` pass for both strict
+  configurations: the browser sources compile without Node typings and the
+  Node runner compiles against them. Compiled output is committed at the
+  served paths; regenerate it with the build command after source edits.
+  `scripts/check-web-typescript.sh` type-checks both projects and fails when
+  the committed output no longer matches the sources; its drift failure was
+  exercised by corrupting a compiled file before rerunning it green, and it is
+  now part of `scripts/check-linux.sh`.
+- `cargo test --locked` passes all active local checks, formatting and
+  all-target Clippy with warnings denied pass, and the 205-crate license gate
+  is unchanged because no Rust dependency was added. The two npm dev-dependency
+  additions (TypeScript 5.9.3, @types/node 24.19.4) are recorded in
+  [licensing](licenses.md) as host-only tools.
+- A full local run first failed for environment reasons: the host disk filled
+  during verification, producing transient compiler crashes and link errors
+  unrelated to the change. After removing only regenerable test artifacts
+  (accumulated `*-test-*` Compose images, build cache, and previous sessions'
+  worktree build directories), every check above passed without source
+  changes.
+- The 126-case deployment suite was not rerun in full for this increment; the
+  affected browser case and the local suites cover the changed behavior, and
+  no Rust runtime code changed.
 
 TDD first reproduced the missing inbox/Origin/cookie boundary through HTTP and
 an unauthorized socket route. Later public regressions reproduced audit history

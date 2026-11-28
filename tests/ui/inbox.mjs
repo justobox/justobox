@@ -2,212 +2,288 @@
 import assert from 'node:assert/strict';
 import { createInterface } from 'node:readline';
 import { chromium } from 'playwright';
-
 const input = createInterface({ input: process.stdin });
 const lines = input[Symbol.asyncIterator]();
-const config = JSON.parse((await lines.next()).value);
+const config = JSON.parse((await lines.next()).value ?? '');
 const browser = await chromium.launch({ headless: true });
-const deadline = setTimeout(() => { console.error('UI acceptance exceeded two minutes'); process.exit(1); }, 120000);
+const deadline = setTimeout(() => { console.error('UI acceptance exceeded three minutes'); process.exit(1); }, 180000);
 const errors = [], external = [];
 const context = await browser.newContext({ acceptDownloads: true });
 const page = await context.newPage();
 page.on('pageerror', error => errors.push(error.message));
-page.on('request', request => { if (!request.url().startsWith(config.url)) external.push(request.url()); });
+page.on('request', request => { if (!request.url().startsWith(config.url))
+    external.push(request.url()); });
 page.on('dialog', () => { throw new Error('Product confirmation dialogs are forbidden'); });
-
 async function signIn(target, username, password = config.password) {
-  await target.getByLabel('Username', { exact: true }).fill(username);
-  await target.getByLabel('Password', { exact: true }).fill(password);
-  await target.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await target.getByLabel('Username', { exact: true }).fill(username);
+    await target.getByLabel('Password', { exact: true }).fill(password);
+    await target.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
-
 async function rejectsBadPassword() {
-  await page.goto(config.url);
-  await page.getByLabel('Username', { exact: true }).focus();
-  await page.keyboard.press('Tab');
-  assert.equal(await page.getByLabel('Password', { exact: true }).evaluate(input => input === document.activeElement), true);
-  await signIn(page, 'one@example.test', 'incorrect password');
-  await page.getByRole('status').filter({ hasText: 'credentials incorrect' }).waitFor();
-  assert.equal(await page.getByLabel('Password', { exact: true }).inputValue(), '');
+    await page.goto(config.url);
+    await page.getByLabel('Username', { exact: true }).focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await page.getByLabel('Password', { exact: true }).evaluate(input => input === document.activeElement), true);
+    await signIn(page, 'one@example.test', 'incorrect password');
+    await page.getByRole('status').filter({ hasText: 'credentials incorrect' }).waitFor();
+    assert.equal(await page.getByLabel('Password', { exact: true }).inputValue(), '');
 }
-
 async function readsAndDownloads() {
-  await signIn(page, 'one@example.test');
-  await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
-  const cookie = (await context.cookies()).find(cookie => cookie.name === 'justobox_session');
-  assert(cookie.httpOnly && cookie.sameSite === 'Strict');
-  assert(cookie.expires > Date.now() / 1000 + 100 * 86400);
-  await page.reload();
-  await page.locator('.message').first().click();
-  await page.locator('pre').filter({ hasText: 'Hello inbox <img' }).waitFor();
-  assert.equal(await page.locator('article img, article [x-data]').count(), 0);
-  assert.equal(await page.evaluate(() => window.mailExecuted), undefined);
-  const downloadEvent = page.waitForEvent('download');
-  await page.getByRole('link', { name: 'report.bin' }).click();
-  const stream = await (await downloadEvent).createReadStream();
-  const parts = []; for await (const part of stream) parts.push(part);
-  assert.deepEqual(Buffer.concat(parts), Buffer.from([0,255,128,65,66,67]));
+    await signIn(page, 'one@example.test');
+    await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
+    const cookie = (await context.cookies()).find(cookie => cookie.name === 'justobox_session');
+    assert(cookie !== undefined && cookie.httpOnly && cookie.sameSite === 'Strict');
+    assert(cookie !== undefined && cookie.expires > Date.now() / 1000 + 100 * 86400);
+    await page.reload();
+    await page.locator('.message').first().click();
+    await page.locator('pre').filter({ hasText: 'Hello inbox <img' }).waitFor();
+    assert.equal(await page.locator('article img, article [x-data]').count(), 0);
+    assert.equal(await page.evaluate(() => window.mailExecuted), undefined);
+    const downloadEvent = page.waitForEvent('download');
+    await page.getByRole('link', { name: 'report.bin' }).click();
+    const stream = await (await downloadEvent).createReadStream();
+    if (stream === null)
+        throw new Error('attachment download stream unavailable');
+    const parts = [];
+    for await (const part of stream)
+        parts.push(part);
+    assert.deepEqual(Buffer.concat(parts), Buffer.from([0, 255, 128, 65, 66, 67]));
 }
-
-async function reconnectsAndReceivesMail() {
-  await page.getByText('Live updates connected', { exact: true }).waitFor();
-  await context.setOffline(true);
-  // Reload while offline drops the old document/socket; reconnect must fetch current state.
-  process.stdout.write('{"action":"deliver"}\n');
-  assert(JSON.parse((await lines.next()).value).delivered);
-  await context.setOffline(false);
-  await page.reload();
-  await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
-  await page.locator('.message').first().click();
-  await page.locator('pre').filter({ hasText: 'Delivered during reconnect' }).waitFor();
-}
-
-async function preventsDuplicateSignOut() {
-  let finish; const responseReady = new Promise(resolve => { finish = resolve; });
-  let requests = 0;
-  await page.route('**/session/logout', async route => {
-    requests++; await responseReady;
-    const response = await route.fetch(); await route.fulfill({ response });
-  });
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  const retry = page.getByRole('button', { name: 'Retry sign-out', exact: true });
-  await retry.waitFor();
-  const retryEnabled = await retry.isEnabled();
-  if (retryEnabled) await retry.click();
-  await new Promise(resolve => setTimeout(resolve, 150));
-  const count = requests; finish();
-  await page.getByRole('status').filter({ hasText: 'Signed out.' }).waitFor();
-  await page.unrouteAll({ behavior: 'wait' });
-  assert.equal(count, 1, 'Sign-out issued concurrent requests');
-  assert.equal(retryEnabled, false, 'Retry was enabled before the first sign-out completed');
-  await signIn(page, 'one@example.test');
-  await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
-  assert.equal((await context.request.get(`${config.url}/account`)).status(), 200);
-}
-
-async function revokesOtherDevices() {
-  const other = await browser.newContext({ userAgent: 'Justobox second Playwright device' });
-  const second = await other.newPage(); await second.goto(config.url);
-  await signIn(second, 'one@example.test');
-  await second.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Devices and sign-ins', exact: true }).click();
-  const device = page.getByRole('listitem').filter({ hasText: 'Justobox second Playwright device' }).filter({ has: page.getByRole('button', { name: 'Revoke session', exact: true }) });
-  await device.getByRole('button', { name: 'Revoke session', exact: true }).click();
-  await page.getByRole('status').filter({ hasText: 'Session revoked' }).waitFor();
-  await second.reload();
-  await second.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
-  await other.close();
-}
-
-async function discardsLateMailAfterSignOut() {
-  try { await page.locator('.message').first().waitFor({ timeout: 10000 }); }
-  catch (error) {
-    console.error(JSON.stringify({ stage: 'late-response setup',
-      identity: await (await context.request.get(`${config.url}/account`)).json(),
-      status: await page.getByRole('status').textContent(),
-      connection: await page.locator('.connection').textContent(), errors,
-      state: await page.evaluate(() => {
-        const state = window.Alpine.$data(document.querySelector('main'));
-        return { account: state.account, messages: state.messages, epoch: state.epoch,
-          refreshing: state.refreshing, refreshAgain: state.refreshAgain };
-      }) }));
-    throw error;
-  }
-  let release; const ready = new Promise(resolve => { release = resolve; });
-  let fetched; const pending = new Promise(resolve => { fetched = resolve; });
-  await page.route('**/messages/*/body', async route => {
-    const response = await route.fetch(); fetched(); await ready;
-    await route.fulfill({ response });
-  });
-  await page.locator('.message').first().click(); await pending;
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await page.getByRole('status').filter({ hasText: 'Signed out.' }).waitFor();
-  release(); await page.unrouteAll({ behavior: 'wait' });
-  await signIn(page, 'other@example.test');
-  await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
-  assert.equal(await page.locator('.message').count(), 0);
-  assert.equal(await page.locator('pre').textContent(), '');
-}
-
-async function clearsPrivateStateWhenAnotherTabChangesAccount() {
-  const sibling = await context.newPage(); await sibling.goto(config.url);
-  await sibling.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
-  let signedIn; const changed = new Promise(resolve => { signedIn = resolve; });
-  let identityRequested; const requested = new Promise(resolve => { identityRequested = resolve; });
-  let releaseIdentity; const verified = new Promise(resolve => { releaseIdentity = resolve; });
-  let identityDelivered; const delivered = new Promise(resolve => { identityDelivered = resolve; });
-  let reconnected = false;
-  const reconnecting = () => { reconnected = true; };
-  page.on('websocket', reconnecting);
-  // Delay the reconnect identity response until the new shared cookie is established.
-  await page.route('**/account', async route => {
-    identityRequested();
-    await changed;
-    await verified;
-    const response = await context.request.get(`${config.url}/account`);
-    await route.fulfill({ response });
-    identityDelivered();
-  });
-  await sibling.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await sibling.getByRole('status').filter({ hasText: 'Signed out.' }).waitFor();
-  await signIn(sibling, 'other@example.test');
-  await sibling.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
-  signedIn();
-  let prematureReconnect;
-  let oldInbox;
-  try {
-    await requested;
-    await new Promise(resolve => setTimeout(resolve, 1600));
-    prematureReconnect = reconnected;
-    oldInbox = await holdNextInboxResponse();
-  } finally {
-    releaseIdentity(); page.off('websocket', reconnecting);
-    await delivered;
+async function rejectsMalformedServerData() {
+    await page.route('**/jmap', async (route) => {
+        await route.fulfill({ status: 200, contentType: 'application/json',
+            body: JSON.stringify({ methodResponses: [['Email/query', { ids: { unexpected: true } }, 'inbox']] }) });
+    });
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: 'Unable to read inbox. Please retry.' }).waitFor();
+    await page.unroute('**/jmap');
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await page.locator('.message').first().waitFor();
+    await page.route('**/messages/*/body', async (route) => {
+        await route.fulfill({ status: 200, contentType: 'application/json',
+            body: JSON.stringify({ text: 123, attachments: 'not-a-list' }) });
+    });
+    await page.locator('.message').first().click();
+    await page.getByRole('status').filter({ hasText: 'Unable to read this message. Please retry.' }).waitFor();
+    assert.equal(await page.locator('article pre').textContent(), '');
+    await page.unroute('**/messages/*/body');
+    await page.route('**/sessions', async (route) => {
+        await route.fulfill({ status: 200, contentType: 'application/json',
+            body: JSON.stringify({ sessions: 'not-a-list' }) });
+    });
+    await page.getByRole('button', { name: 'Devices and sign-ins', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: 'Unable to read your sessions. Please retry.' }).waitFor();
+    await page.unroute('**/sessions');
+    await page.getByRole('button', { name: 'Devices and sign-ins', exact: true }).click();
+    await page.locator('[aria-label="Devices and sign-ins"]').waitFor();
+    await page.route('**/account', async (route) => {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: '{"tenantId":7}' });
+    });
+    await page.reload();
+    await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
     await page.unroute('**/account');
-  }
-  assert.equal(prematureReconnect, false, 'Reconnect started before current identity was verified');
-  await oldInbox.arrived;
-  console.error('UI: previous inbox response is held');
-  try {
-  await page.waitForFunction(() => !document.querySelector('article pre')?.textContent);
-  await sibling.close();
-  if (await page.getByRole('button', { name: 'Sign out', exact: true }).count()) {
+    await page.reload();
+    await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
+    await page.locator('.message').first().waitFor();
+}
+async function reconnectsAndReceivesMail() {
+    await page.getByText('Live updates connected', { exact: true }).waitFor();
+    await context.setOffline(true);
+    // Reload while offline drops the old document/socket; reconnect must fetch current state.
+    process.stdout.write('{"action":"deliver"}\n');
+    const delivery = JSON.parse((await lines.next()).value ?? '');
+    assert(delivery.delivered);
+    await context.setOffline(false);
+    await page.reload();
+    await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
+    await page.locator('.message').first().click();
+    await page.locator('pre').filter({ hasText: 'Delivered during reconnect' }).waitFor();
+}
+async function preventsDuplicateSignOut() {
+    let finish;
+    const responseReady = new Promise(resolve => { finish = resolve; });
+    let requests = 0;
+    await page.route('**/session/logout', async (route) => {
+        requests++;
+        await responseReady;
+        const response = await route.fetch();
+        await route.fulfill({ response });
+    });
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    const retry = page.getByRole('button', { name: 'Retry sign-out', exact: true });
+    await retry.waitFor();
+    const retryEnabled = await retry.isEnabled();
+    if (retryEnabled)
+        await retry.click();
+    await new Promise(resolve => setTimeout(resolve, 150));
+    const count = requests;
+    finish();
+    await page.getByRole('status').filter({ hasText: 'Signed out.' }).waitFor();
+    await page.unrouteAll({ behavior: 'wait' });
+    assert.equal(count, 1, 'Sign-out issued concurrent requests');
+    assert.equal(retryEnabled, false, 'Retry was enabled before the first sign-out completed');
+    await signIn(page, 'one@example.test');
+    await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
+    assert.equal((await context.request.get(`${config.url}/account`)).status(), 200);
+}
+async function revokesOtherDevices() {
+    const other = await browser.newContext({ userAgent: 'Justobox second Playwright device' });
+    const second = await other.newPage();
+    await second.goto(config.url);
+    await signIn(second, 'one@example.test');
+    await second.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Devices and sign-ins', exact: true }).click();
+    const device = page.getByRole('listitem').filter({ hasText: 'Justobox second Playwright device' }).filter({ has: page.getByRole('button', { name: 'Revoke session', exact: true }) });
+    await device.getByRole('button', { name: 'Revoke session', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: 'Session revoked' }).waitFor();
+    await second.reload();
+    await second.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+    await other.close();
+}
+async function discardsLateMailAfterSignOut() {
+    try {
+        await page.locator('.message').first().waitFor({ timeout: 10000 });
+    }
+    catch (error) {
+        console.error(JSON.stringify({ stage: 'late-response setup',
+            identity: await (await context.request.get(`${config.url}/account`)).json(),
+            status: await page.getByRole('status').textContent(),
+            connection: await page.locator('.connection').textContent(), errors,
+            state: await page.evaluate(() => {
+                const state = window.Alpine.$data(document.querySelector('main'));
+                return { account: state.account, messages: state.messages, epoch: state.epoch,
+                    refreshing: state.refreshing, refreshAgain: state.refreshAgain };
+            }) }));
+        throw error;
+    }
+    let release;
+    const ready = new Promise(resolve => { release = resolve; });
+    let fetched;
+    const pending = new Promise(resolve => { fetched = resolve; });
+    await page.route('**/messages/*/body', async (route) => {
+        const response = await route.fetch();
+        fetched();
+        await ready;
+        await route.fulfill({ response });
+    });
+    await page.locator('.message').first().click();
+    await pending;
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await page.getByRole('status').filter({ hasText: 'Signed out.' }).waitFor();
-  }
-  await signIn(page, 'one@example.test');
-  await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
-  console.error('UI: first account signed in again');
-  await page.locator('.message').first().waitFor({ timeout: 10000 });
-  } finally {
-    oldInbox.release();
-    await oldInbox.finished;
+    release();
     await page.unrouteAll({ behavior: 'wait' });
-  }
+    await signIn(page, 'other@example.test');
+    await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
+    assert.equal(await page.locator('.message').count(), 0);
+    assert.equal(await page.locator('pre').textContent(), '');
 }
-
+async function clearsPrivateStateWhenAnotherTabChangesAccount() {
+    const sibling = await context.newPage();
+    await sibling.goto(config.url);
+    await sibling.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
+    let signedIn;
+    const changed = new Promise(resolve => { signedIn = resolve; });
+    let identityRequested;
+    const requested = new Promise(resolve => { identityRequested = resolve; });
+    let releaseIdentity;
+    const verified = new Promise(resolve => { releaseIdentity = resolve; });
+    let identityDelivered;
+    const delivered = new Promise(resolve => { identityDelivered = resolve; });
+    let reconnected = false;
+    const reconnecting = () => { reconnected = true; };
+    page.on('websocket', reconnecting);
+    // Delay the reconnect identity response until the new shared cookie is established.
+    await page.route('**/account', async (route) => {
+        identityRequested();
+        await changed;
+        await verified;
+        const response = await context.request.get(`${config.url}/account`);
+        await route.fulfill({ response });
+        identityDelivered();
+    });
+    await sibling.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await sibling.getByRole('status').filter({ hasText: 'Signed out.' }).waitFor();
+    await signIn(sibling, 'other@example.test');
+    await sibling.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
+    signedIn();
+    let prematureReconnect;
+    let oldInbox;
+    try {
+        await requested;
+        await new Promise(resolve => setTimeout(resolve, 1600));
+        prematureReconnect = reconnected;
+        oldInbox = await holdNextInboxResponse();
+    }
+    finally {
+        releaseIdentity();
+        page.off('websocket', reconnecting);
+        await delivered;
+        await page.unroute('**/account');
+    }
+    assert.equal(prematureReconnect, false, 'Reconnect started before current identity was verified');
+    await oldInbox.arrived;
+    console.error('UI: previous inbox response is held');
+    try {
+        await page.waitForFunction(() => !document.querySelector('article pre')?.textContent);
+        await sibling.close();
+        if (await page.getByRole('button', { name: 'Sign out', exact: true }).count()) {
+            await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+            await page.getByRole('status').filter({ hasText: 'Signed out.' }).waitFor();
+        }
+        await signIn(page, 'one@example.test');
+        await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
+        console.error('UI: first account signed in again');
+        await page.locator('.message').first().waitFor({ timeout: 10000 });
+    }
+    finally {
+        oldInbox.release();
+        await oldInbox.finished;
+        await page.unrouteAll({ behavior: 'wait' });
+    }
+}
 async function holdNextInboxResponse() {
-  let release; const ready = new Promise(resolve => { release = resolve; });
-  let arrived; const received = new Promise(resolve => { arrived = resolve; });
-  let finished; const completed = new Promise(resolve => { finished = resolve; });
-  let held = false;
-  await page.route('**/jmap', async route => {
-    if (held) { await route.continue(); return; }
-    held = true;
-    const response = await route.fetch(); arrived(); await ready;
-    try { await route.fulfill({ response }); }
-    finally { finished(); }
-  });
-  return { arrived: received, release, finished: completed };
+    let release;
+    const ready = new Promise(resolve => { release = resolve; });
+    let arrived;
+    const received = new Promise(resolve => { arrived = resolve; });
+    let finished;
+    const completed = new Promise(resolve => { finished = resolve; });
+    let held = false;
+    await page.route('**/jmap', async (route) => {
+        if (held) {
+            await route.continue();
+            return;
+        }
+        held = true;
+        const response = await route.fetch();
+        arrived();
+        await ready;
+        try {
+            await route.fulfill({ response });
+        }
+        finally {
+            finished();
+        }
+    });
+    return { arrived: received, release, finished: completed };
 }
-
 try {
-  for (const [name, run] of [
-    ['password rejection', rejectsBadPassword], ['read and download', readsAndDownloads],
-    ['serialized sign-out', preventsDuplicateSignOut], ['reconnect', reconnectsAndReceivesMail],
-    ['device revocation', revokesOtherDevices], ['account switch', clearsPrivateStateWhenAnotherTabChangesAccount],
-    ['late response', discardsLateMailAfterSignOut]
-  ]) { console.error(`UI: ${name}`); await run(); }
-  assert.deepEqual(errors, []); assert.deepEqual(external, []);
-  process.stdout.write('{"action":"passed"}\n');
-} finally { clearTimeout(deadline); input.close(); await browser.close(); }
+    const scenarios = [
+        ['password rejection', rejectsBadPassword], ['read and download', readsAndDownloads],
+        ['malformed server data', rejectsMalformedServerData], ['serialized sign-out', preventsDuplicateSignOut],
+        ['reconnect', reconnectsAndReceivesMail], ['device revocation', revokesOtherDevices],
+        ['account switch', clearsPrivateStateWhenAnotherTabChangesAccount], ['late response', discardsLateMailAfterSignOut]
+    ];
+    for (const [name, run] of scenarios) {
+        console.error(`UI: ${name}`);
+        await run();
+    }
+    assert.deepEqual(errors, []);
+    assert.deepEqual(external, []);
+    process.stdout.write('{"action":"passed"}\n');
+}
+finally {
+    clearTimeout(deadline);
+    input.close();
+    await browser.close();
+}

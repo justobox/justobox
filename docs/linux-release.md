@@ -4,8 +4,11 @@ Before pushing a tag for external distribution, select Justobox's own license as
 described in [Licensing](licenses.md).
 
 Push a version tag such as `v0.1.0` on the commit you want to release.
-The workflow builds Justobox on Ubuntu 24.04 for x86-64, runs Clippy and Cargo
-tests, and publishes these assets to the GitHub release for that tag:
+The workflow builds Justobox on Ubuntu 24.04 for x86-64, runs Clippy, Cargo
+tests, and the TypeScript source/output checks (`scripts/check-linux.sh` calls
+`scripts/check-web-typescript.sh`, which needs Node.js 18+ and the pinned
+`tests/ui` toolchain), and publishes these assets to the GitHub release for
+that tag:
 
 - `justobox-server-ubuntu-24.04-x86_64.tar.gz` contains `justobox-server` and third-party
   notices.
