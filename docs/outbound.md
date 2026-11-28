@@ -58,14 +58,26 @@ resolution error records a durable retry and cannot bypass local expiry. At
 most four resolved addresses are tried, with three-second TCP connection budgets
 and one absolute 30-second connection/TLS/SMTP budget.
 
+## Browser submission
+
+In the inbox, select **Compose** to send plain-text mail. Compose can
+submit to an enabled local recipient. External submission requires
+`JUSTOBOX_OUTBOUND_SENDER` to match the signed-in sender. Run the outbound
+worker for that account to dispatch queued mail.
+
+The browser retries unconfirmed submissions with the same `Idempotency-Key`.
+A successful send records the result for seven days, scoped to the sending
+account. Local delivery, enqueueing, and the idempotency record commit together.
+The composer rejects an unknown or disabled recipient at a hosted domain.
+
 ## Envelope and message policy
 
 Submission still commits local copies and the external queue atomically. Dispatch
 uses the stored envelope and exact MIME bytes, with SMTP dot transparency. DKIM
 prepends a signature only to the relay copy, preserving stored bytes. The
 initial subset requires one bare `From: person@example.org` matching the sender;
-display names, folded headers, duplicate From headers, Sender, Resent-* and Bcc
-headers are unsupported. Header bytes are bounded to 16 KiB. Invalid messages
+Only Subject may use folding. The relay rejects display names, duplicate From
+headers, and Sender, Resent-* and Bcc headers. Header bytes are bounded to 16 KiB. Invalid messages
 fail locally with numeric 550 evidence rather than being rewritten or relayed.
 
 A recipient domain appearing in any provisioned account address is treated as
@@ -91,8 +103,8 @@ or other-account queue IDs. Cancellation and dispatch serialize on the account:
 an already-started attempt may finish before cancellation. Known delivered or
 failed recipients retain their evidence. A lost acknowledgement can mean the
 relay already accepted mail despite a locally pending state; cancellation cannot
-recall it. Cancellation releases the pending quota. Browser composition, queue
-management and visible Undo controls remain subsequent increments; this command
+recall it. Cancellation releases the pending quota. Browser composition uses this queue. Browser queue management and visible Undo
+controls remain subsequent increments; this command
 is an operator recovery interface.
 
 Recipient progress lives in `justobox.outbound_deliveries`, scoped to the queue's

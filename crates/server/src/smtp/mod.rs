@@ -112,7 +112,7 @@ impl Session {
         let reply = match self.message() {
             Ok(message) => {
                 let result = if self.submission {
-                    submission::accept(
+                    crate::mail_submission::accept_smtp(
                         self.credential.as_ref().expect("authenticated envelope"),
                         &self.recipients,
                         &message,

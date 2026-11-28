@@ -107,6 +107,19 @@ function parseList<T>(value: unknown, field: string, parseItem: (item: unknown) 
   return parsed;
 }
 
+interface SendOutcome {
+  local: number;
+  queued: number;
+}
+
+function parseSendOutcome(value: unknown): SendOutcome | null {
+  if (!isObject(value)) return null;
+  const local = value["local"], queued = value["queued"];
+  return typeof local === "number" && Number.isSafeInteger(local) && local >= 0
+      && typeof queued === "number" && Number.isSafeInteger(queued) && queued >= 0 && local + queued > 0
+    ? { local, queued } : null;
+}
+
 interface InboxState {
   account: Account | null;
   status: string;
@@ -114,6 +127,14 @@ interface InboxState {
   busy: boolean;
   pendingLogout: boolean;
   signingOut: boolean;
+  composing: boolean;
+  sending: boolean;
+  sendKey: string | null;
+  sendStatus: string;
+  sendPayload: string | null;
+  to: string;
+  subject: string;
+  message: string;
   messages: string[];
   text: string;
   attachments: Attachment[];
@@ -138,6 +159,8 @@ interface InboxState {
   init(): Promise<void>;
   clearAccount(): void;
   api(path: string, body?: unknown, epoch?: number): Promise<unknown>;
+  resetComposer(): void;
+  sendMail(): Promise<void>;
   signIn(event: Event): Promise<void>;
   signOut(): Promise<void>;
   refresh(): Promise<void>;
@@ -159,6 +182,8 @@ document.addEventListener('alpine:init', () => {
 function inboxState(): InboxState & ThisType<InboxState> {
   return {
     account: null, status: '', connection: '', busy: false, pendingLogout: false, signingOut: false,
+    composing: false, sending: false, sendKey: null, sendStatus: "", sendPayload: null,
+    to: "", subject: "", message: "",
     messages: [], text: '', attachments: [], selected: null, position: 0,
     devices: [], events: [], showSecurity: false, epoch: 0, selection: 0,
     socket: null, retry: null, retryDelay: 1000, refreshing: false, refreshAgain: false,
@@ -180,6 +205,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
     },
     clearAccount() {
       this.requests.abort(); this.requests = new AbortController();
+      this.resetComposer();
       this.epoch++; this.selection++; this.account = null; this.messages = [];
       this.refreshing = false; this.refreshAgain = false;
       this.text = ''; this.attachments = []; this.selected = null; this.position = 0;
@@ -205,6 +231,57 @@ function inboxState(): InboxState & ThisType<InboxState> {
         throw new Error(message);
       }
       return response.json();
+    },
+    resetComposer() {
+      this.composing = false; this.sending = false; this.sendKey = null; this.sendPayload = null;
+      this.sendStatus = ''; this.to = ''; this.subject = ''; this.message = '';
+    },
+    async sendMail() {
+      if (!this.account || this.sending) return;
+      const epoch = this.epoch;
+      if (!this.sendKey) {
+        this.sendPayload = JSON.stringify({
+          tenantId: this.account.tenantId, accountId: this.account.accountId,
+          recipients: this.to.split(',').map(address => address.trim()),
+          subject: this.subject, message: this.message
+        });
+        this.sendKey = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+          byte => byte.toString(16).padStart(2, '0')).join('');
+      }
+      this.sending = true;
+      this.sendStatus = 'Submitting message...';
+      try {
+        const response = await fetch('/compose', {
+          method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: this.requests.signal,
+          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': this.sendKey ?? '' },
+          body: this.sendPayload
+        });
+        if (epoch !== this.epoch) return;
+        if (!response.ok) {
+          const detail = await response.text();
+          if (epoch !== this.epoch) return;
+          if ([400, 409, 413, 415, 422].includes(response.status)) {
+            this.sendKey = null; this.sendPayload = null;
+            this.sendStatus = detail;
+          } else if (response.status === 401) {
+            this.sendStatus = 'Your session ended. Copy your message before signing out.';
+          } else {
+            this.sendStatus = 'Sending could not be confirmed. Retry the same message.';
+          }
+          return;
+        }
+        const outcome = parseSendOutcome(await response.json());
+        if (epoch !== this.epoch) return;
+        if (!outcome) throw new Error("Invalid send response");
+        const { local, queued } = outcome;
+        this.resetComposer();
+        this.sendStatus = [local && 'Delivered locally.', queued && 'Queued for external delivery.']
+          .filter(Boolean).join(' ');
+      } catch {
+        if (epoch === this.epoch) this.sendStatus = 'Sending could not be confirmed. Retry the same message.';
+      } finally {
+        if (epoch === this.epoch) this.sending = false;
+      }
     },
     async signIn(event) {
       if (this.busy || this.pendingLogout) return;

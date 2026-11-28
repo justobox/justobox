@@ -25,8 +25,21 @@
   </template>
   <template x-if="account">
     <section>
-      <nav aria-label="Account"><span x-text="accountLabel"></span><button x-on:click="refresh">Refresh</button><button x-on:click="security">Devices and sign-ins</button><button x-on:click="signOut">Sign out</button></nav>
+      <nav aria-label="Account"><span x-text="accountLabel"></span><button x-on:click="composing = true">Compose</button><button x-on:click="refresh">Refresh</button><button x-on:click="security">Devices and sign-ins</button><button x-on:click="signOut">Sign out</button></nav>
       <p class="connection" x-text="connection"></p>
+      <template x-if="sendStatus"><p role="status" x-text="sendStatus"></p></template>
+      <template x-if="composing">
+        <section aria-labelledby="compose-title">
+          <h2 id="compose-title">Compose</h2>
+          <form x-on:submit.prevent="sendMail">
+            <label>To <input x-model="to" x-bind:readonly="sendKey !== null" required maxlength="10240" placeholder="Separate addresses with commas"></label>
+            <label>Subject <input x-model="subject" x-bind:readonly="sendKey !== null" maxlength="256"></label>
+            <label>Message <textarea x-model="message" x-bind:readonly="sendKey !== null" rows="8" maxlength="65536"></textarea></label>
+            <button type="submit" x-bind:disabled="sending" x-text="sendKey && !sending ? 'Retry send' : 'Send'"></button>
+            <button type="button" x-on:click="resetComposer" x-bind:disabled="sending">Close</button>
+          </form>
+        </section>
+      </template>
       <div class="mail">
         <section aria-label="Inbox messages">
           <h2>Inbox</h2>

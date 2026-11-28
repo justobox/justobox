@@ -172,7 +172,8 @@ fn parse(headers: &str) -> Result<Request, Error> {
     parse_fields(&mut request, lines)?;
     if request.length > 0
         && !(request.method == "POST"
-            && (request.path == "/jmap" || crate::browser::accepts_post(&request.path)))
+            && (matches!(request.path.as_str(), "/jmap" | "/compose")
+                || crate::browser::accepts_post(&request.path)))
     {
         return Err("unexpected body".into());
     }
@@ -259,7 +260,7 @@ fn route(request: &Request, assets: &justobox_server::web_assets::Assets) -> Res
     }
     match request.path.as_str() {
         "/live" => Response::text("200 OK", "alive\n"),
-        "/ready" if crate::ready() => Response::text("200 OK", "schema_version=9\n"),
+        "/ready" if crate::ready() => Response::text("200 OK", "schema_version=10\n"),
         "/ready" => Response::text("503 Service Unavailable", "unavailable\n"),
         "/account" => account(request),
         path if path.starts_with("/messages/") => match request.identity() {
@@ -323,6 +324,9 @@ pub fn handle(
 ) {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     let response = match read_headers(&mut stream).and_then(|headers| parse(&headers)) {
+        Ok(request) if request.method == "POST" && request.path == "/compose" => {
+            crate::compose::send(&mut stream, &request, origin)
+        }
         Ok(request) if request.method == "POST" && request.path == "/jmap" => {
             if request.session.is_some() && !crate::browser::same_origin(&request, origin) {
                 crate::browser::forbidden()

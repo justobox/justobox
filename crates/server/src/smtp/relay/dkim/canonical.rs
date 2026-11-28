@@ -1,16 +1,16 @@
 use crate::mailbox::Error;
 
-// The relay policy already enforces ASCII, CRLF, no header folding and 16 KiB.
+// The relay policy already enforces ASCII, CRLF, Subject-only folding and 16 KiB.
 // Bound the generated h= list separately, and leave mutable transit fields out.
 pub(super) fn headers(bytes: &[u8]) -> Result<(String, Vec<u8>), Error> {
     let text = std::str::from_utf8(bytes)?;
-    let lines: Vec<_> = text.split("\r\n").collect();
-    if lines.len() > 128 {
+    if text.split("\r\n").count() > 128 {
         return Err("too many DKIM headers".into());
     }
     let mut names = Vec::new();
     let mut input = Vec::new();
-    for line in lines.into_iter().rev() {
+    let unfolded = text.replace("\r\n ", " ").replace("\r\n\t", "\t");
+    for line in unfolded.rsplit("\r\n") {
         let (name, _) = line.split_once(':').ok_or("invalid DKIM header")?;
         if name.len() > 64 {
             return Err("DKIM header name too long".into());

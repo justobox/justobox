@@ -93,6 +93,7 @@ impl Stack {
                 "compose.test.yaml",
             ])
             .env("COMPOSE_PROFILES", "")
+            .env("JUSTOBOX_OUTBOUND_SENDER", "one@example.test")
             .env("COMPOSE_DISABLE_ENV_FILE", "1")
             .env_remove("COMPOSE_ENV_FILES")
             .env("JUSTOBOX_SECRET_DIR", &self.directory)

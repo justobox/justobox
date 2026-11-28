@@ -1,5 +1,5 @@
 // Deliberately strict initial submission subset: one bare From address,
-// no folding, Sender, Resent-* or Bcc headers. Never rewrite immutable MIME.
+// only Subject may fold. Reject Sender, Resent-* and Bcc. Preserve immutable MIME.
 pub(super) fn allowed(sender: &str, recipient: &str, bytes: &[u8]) -> bool {
     if super::super::command::address(recipient).as_deref() != Some(recipient)
         || bytes.len() > crate::mailbox::MAX_MESSAGE_BYTES
@@ -16,12 +16,21 @@ pub(super) fn allowed(sender: &str, recipient: &str, bytes: &[u8]) -> bool {
     let Ok(headers) = std::str::from_utf8(&bytes[..end]) else {
         return false;
     };
+    allowed_headers(sender, headers)
+}
+
+fn allowed_headers(sender: &str, headers: &str) -> bool {
     let mut from = 0;
+    let mut in_subject = false;
     for line in headers.split("\r\n") {
+        if in_subject && line.starts_with([' ', '\t']) {
+            continue;
+        }
         let Some((name, value)) = line.split_once(':') else {
             return false;
         };
         let name = name.to_ascii_lowercase();
+        in_subject = name == "subject";
         if name == "from" {
             if value.trim() != sender {
                 return false;

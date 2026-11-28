@@ -41,7 +41,7 @@ and waits for the application to become healthy. Existing credentials are reused
 On Windows, invoke the available Python executable if it is named differently.
 No local Rust installation or Python packages are required to start the stack.
 
-Readiness is at <http://127.0.0.1:8080/ready>; it returns `schema_version=9` with
+Readiness is at <http://127.0.0.1:8080/ready>; it returns `schema_version=10` with
 HTTP 200 after reading PostgreSQL as `justobox_runtime`, or HTTP 503 on failure.
 `/live` reports process liveness independently of PostgreSQL. Both are small
 operational endpoints, bound to host loopback.

@@ -229,6 +229,40 @@ status and evidence links when an increment is complete.
 
   **Complete when:** Restore one tenant without disturbing another, contain a compromised sender, and recover from a failed upgrade with accepted mail intact. Set recovery targets and measure them before public signup.
 
+## Browser composition and outbound delivery
+
+- [x] **Compose and send plain-text mail.** Add a signed-in composer with To,
+  Subject, and Message. Derive the sender from the session and build MIME in
+  Rust. Reuse the SMTP submission transaction for local delivery and durable
+  outbound enqueueing. The existing worker submits queued mail to the configured
+  relay over verified TLS. Show local delivery and external queue acceptance
+  separately, and preserve the composition when submission fails.
+- [x] **Make browser sends idempotent.** Generate one `Idempotency-Key` per
+  send intent and reuse it for repeated clicks and retries of the same payload.
+  Require the key on the server and persist it with the authenticated account,
+  request fingerprint, and result in the same PostgreSQL transaction as local
+  delivery and outbound enqueueing. Concurrent repeats return the committed
+  result. Reject reuse with a different payload. Retain send results for seven days.
+  Verify replay after a lost HTTP response. SMTP acknowledgement loss remains
+  a separate retry boundary where duplicate external delivery is possible.
+- [ ] **Add message encryption next.** The first increment sends ordinary MIME
+  over the existing TLS transport. Define recipient key discovery, key trust,
+  and how the composer reports missing keys before adding encrypted messages.
+- [ ] **Support outbound attachments through S3-compatible storage.** Upload
+  files to durable storage before accepting the send. Store tenant-scoped,
+  immutable object references on the outbound queue entry. The worker resolves
+  those references and adds the files as MIME attachments before signing and
+  relay submission. Keep objects available through retries, bound upload and
+  message sizes, and cover cleanup and restore in the object-storage plan below.
+- [ ] **Add Cc and Bcc.** Include both in envelope routing and keep Bcc addresses
+  out of recipient-visible MIME headers. Verify local and external copies.
+
+The isolated acceptance cases cover queued MIME, local delivery, relay retry,
+and replay after a lost HTTP response. See [browser submission](outbound.md#browser-submission).
+
+- [ ] **Verify the live relay route.** Send to a controlled external mailbox and
+  confirm receipt in an authorized deployment.
+
 ## Planned SSO and email processing rules
 
 These are planned capabilities, not implemented behavior. Keep the stage 2

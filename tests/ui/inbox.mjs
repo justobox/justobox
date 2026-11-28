@@ -241,6 +241,35 @@ async function clearsPrivateStateWhenAnotherTabChangesAccount() {
         await page.unrouteAll({ behavior: 'wait' });
     }
 }
+async function composesAndRetriesAfterLostReply() {
+    const attempts = [];
+    await page.route('**/compose', async (route) => {
+        const request = route.request();
+        attempts.push([request.headers()['idempotency-key'], request.postData()]);
+        if (attempts.length > 1) {
+            await route.continue();
+            return;
+        }
+        const response = await route.fetch();
+        assert.equal(response.status(), 200);
+        await route.abort();
+    });
+    try {
+        await page.getByRole('button', { name: 'Compose', exact: true }).click();
+        await page.getByLabel('To', { exact: true }).fill('two@example.test');
+        await page.getByLabel('Subject', { exact: true }).fill('Sent from the inbox');
+        await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Hello from the composer');
+        await page.getByRole('button', { name: 'Send', exact: true }).click();
+        await page.getByRole('button', { name: 'Retry send', exact: true }).click();
+        await page.getByRole('status').filter({ hasText: 'Delivered locally.' }).waitFor();
+        assert.equal(attempts.length, 2);
+        assert.match(attempts[0]?.[0] ?? "", /^[0-9a-f]{32}$/);
+        assert.deepEqual(attempts[0], attempts[1]);
+    }
+    finally {
+        await page.unroute('**/compose');
+    }
+}
 async function holdNextInboxResponse() {
     let release;
     const ready = new Promise(resolve => { release = resolve; });
@@ -272,7 +301,7 @@ try {
         ['password rejection', rejectsBadPassword], ['read and download', readsAndDownloads],
         ['malformed server data', rejectsMalformedServerData], ['serialized sign-out', preventsDuplicateSignOut],
         ['reconnect', reconnectsAndReceivesMail], ['device revocation', revokesOtherDevices],
-        ['account switch', clearsPrivateStateWhenAnotherTabChangesAccount], ['late response', discardsLateMailAfterSignOut]
+        ['account switch', clearsPrivateStateWhenAnotherTabChangesAccount], ['late response', discardsLateMailAfterSignOut], ['compose retry', composesAndRetriesAfterLostReply]
     ];
     for (const [name, run] of scenarios) {
         console.error(`UI: ${name}`);

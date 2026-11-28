@@ -26,3 +26,6 @@ mod submission;
 mod setup;
 #[path = "deployment_cases/startup.rs"]
 mod startup;
+
+#[path = "deployment_cases/compose.rs"]
+mod compose;

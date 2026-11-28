@@ -4,6 +4,7 @@ use justobox_server::{browser_auth, configuration, database, smtp, workers};
 use std::env;
 use std::net::TcpListener;
 mod browser;
+mod compose;
 mod content;
 mod events;
 mod http;
@@ -24,6 +25,9 @@ fn migrate() -> Result<(), Error> {
     transaction.batch_execute(include_str!("../../../migrations/007_relay_scheduling.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/008_first_run_setup.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/009_admin_reset.sql"))?;
+    transaction.batch_execute(include_str!(
+        "../../../migrations/010_browser_submission.sql"
+    ))?;
     transaction.commit()?;
     setup::announce(&mut db)
 }
@@ -33,12 +37,12 @@ fn ready() -> bool {
         return false;
     };
     let Ok(row) = db.query_one(
-        "SELECT version, current_user::text FROM justobox.schema_version WHERE version = 9 AND (SELECT count(*) FROM justobox.schema_version WHERE version BETWEEN 3 AND 9)=7",
+        "SELECT version, current_user::text FROM justobox.schema_version WHERE version = 10 AND (SELECT count(*) FROM justobox.schema_version WHERE version BETWEEN 3 AND 10)=8",
         &[],
     ) else {
         return false;
     };
-    row.get::<_, i32>(0) == 9 && row.get::<_, String>(1) == "justobox_runtime"
+    row.get::<_, i32>(0) == 10 && row.get::<_, String>(1) == "justobox_runtime"
 }
 
 fn password_hash() -> Result<(), Error> {

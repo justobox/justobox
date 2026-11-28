@@ -60,6 +60,7 @@ services:
     environment:
       JUSTOBOX_DB_PASSWORD_FILE: /run/secrets/runtime
       JUSTOBOX_BROWSER_ORIGIN: ${JUSTOBOX_BROWSER_ORIGIN:-}
+      JUSTOBOX_OUTBOUND_SENDER: ${JUSTOBOX_OUTBOUND_SENDER:-}
     ports: ["127.0.0.1:${JUSTOBOX_HTTP_PORT:-8080}:8080"]
     healthcheck:
       test: [CMD, /usr/local/bin/justobox-server, check]

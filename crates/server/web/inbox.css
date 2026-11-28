@@ -12,7 +12,8 @@ section, article { min-width: 0; }
 .dns-setup dd p:first-child { margin-top: 0; }
 .dns-setup code, #records-heading { overflow-wrap: anywhere; }
 label { display: block; margin-bottom: 1rem; } input { display: block; box-sizing: border-box; width: 100%; padding: .6rem; }
-button, input { font: inherit; } button { cursor: pointer; padding: .4rem .8rem; border: 1px solid #8b9ca7; border-radius: .25rem; background: white; color: #172b38; }
+textarea { display: block; box-sizing: border-box; width: 100%; padding: .6rem; resize: vertical; }
+button, input, textarea { font: inherit; } button { cursor: pointer; padding: .4rem .8rem; border: 1px solid #8b9ca7; border-radius: .25rem; background: white; color: #172b38; }
 button:disabled { cursor: default; opacity: .55; } :focus-visible { outline: 3px solid #007e85; outline-offset: 3px; }
 nav { display: flex; gap: .75rem; flex-wrap: wrap; align-items: center; } nav span { margin-right: auto; }
 .mail { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr); gap: 1.5rem; margin: 1rem 0; }

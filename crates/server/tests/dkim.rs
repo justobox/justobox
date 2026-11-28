@@ -41,8 +41,17 @@ fn signed_mail_preserves_original_bytes_and_authenticates_headers_and_complete_b
 }
 
 #[test]
+fn folded_subject_is_signed_without_changing_the_message_bytes() {
+    let raw = b"From: one@example.test\r\nSubject: =?UTF-8?B?aGVsbG8=?=\r\n =?UTF-8?B?IHdvcmxk?=\r\n\r\nbody\r\n";
+    let signed = signer().sign(raw).expect("a folded Subject can be signed");
+    assert!(signed.ends_with(raw));
+    assert!(dkim_support::verifies(&signed, &signer().dns_record()));
+}
+
+#[test]
 fn forged_from_and_invalid_mime_cannot_obtain_a_signature() {
     for raw in [
+        &b"From:\r\n one@example.test\r\n\r\nbody\r\n"[..],
         &b"From: other@example.test\r\n\r\nbody\r\n"[..],
         &b"From: one@example.test\r\nFrom: one@example.test\r\n\r\nbody\r\n"[..],
         &b"From: one@example.test\r\nBcc: secret@provider.test\r\n\r\nbody\r\n"[..],
