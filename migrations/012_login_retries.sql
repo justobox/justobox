@@ -56,4 +56,4 @@ BEGIN
     FROM justobox.session_identity(token) caller WHERE caller.identity_id=owner.id;
 END $fn$;
 
-INSERT INTO justobox.schema_version(version) VALUES(11) ON CONFLICT DO NOTHING;
+INSERT INTO justobox.schema_version(version) VALUES(12) ON CONFLICT DO NOTHING;

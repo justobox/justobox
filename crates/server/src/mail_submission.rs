@@ -1,4 +1,5 @@
 mod repository;
+pub mod sent;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
@@ -15,9 +16,12 @@ pub struct Composition {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Outcome {
     pub local: i32,
     pub queued: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub send_id: Option<String>,
 }
 
 pub enum BrowserError {

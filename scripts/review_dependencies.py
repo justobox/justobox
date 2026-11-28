@@ -10,6 +10,10 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED = {
+    "Apache-2.0",
+    "Apache-2.0 / MIT",
+    "Apache-2.0 OR BSL-1.0",
+    "MIT OR Apache-2.0 OR Zlib",
     "Unicode-3.0",
     "(MIT OR Apache-2.0) AND Apache-2.0",
     "Unlicense/MIT",
@@ -49,11 +53,23 @@ SUPPLEMENTAL_NOTICES = {
         "0.4.1",
     ): "https://raw.githubusercontent.com/jni-rs/jni-sys/64d77b7a5f119d7b55b4e2c169a4668067ff59e6/LICENSE-MIT",
 }
+APACHE_SELECTIONS = {"Apache-2.0", "Apache-2.0 OR BSL-1.0"}
+PACKAGE_SELECTIONS = {
+    ("object_store", "0.12.4", "MIT/Apache-2.0"): "Apache-2.0",
+}
 
 
-def selected_terms(declared):
+def selected_terms(declared, package=()):
     if declared not in ALLOWED:
         raise ValueError(f"Unreviewed license expression: {declared}")
+    if selected := PACKAGE_SELECTIONS.get((*package, declared)):
+        return selected
+    return declared_selection(declared)
+
+
+def declared_selection(declared):
+    if declared in APACHE_SELECTIONS:
+        return "Apache-2.0"
     if declared in {"BSD-3-Clause", "ISC", "Apache-2.0 AND ISC", "Unicode-3.0"}:
         return declared
     if "AND Unicode-3.0" in declared:
@@ -114,7 +130,7 @@ def source_details(directory):
 
 def review_package(package):
     name, version = package["name"], package["version"]
-    selected = selected_terms(package["license"])
+    selected = selected_terms(package["license"], (name, version))
     destination = ROOT / "target/third-party/crates" / f"{name}-{version}"
     notice_source = preserve_notices(package, destination)
     text = "\n".join(

@@ -22,6 +22,7 @@ pub(super) fn maintain(tx: &mut Transaction<'_>) -> Result<(), Error> {
         )",
         &[],
     )?;
+    crate::mail_submission::sent::purge_expired(tx)?;
     initialize(tx, None)
 }
 
@@ -67,6 +68,7 @@ pub(super) fn cancel(tx: &mut Transaction<'_>, sender: &str, id: i64) -> Result<
         "UPDATE justobox.outbound_deliveries SET status='cancelled' WHERE queue_id=$1 AND status='pending'",
         &[&id],
     )?;
+    crate::mail_submission::sent::sync_cancellation(tx, id)?;
     complete(tx, id)
 }
 
@@ -79,15 +81,14 @@ pub(super) fn record(
 ) -> Result<(), Error> {
     let id: i64 = row.get("queue_id");
     let recipient: &str = row.get("recipient");
-    let saved = tx.execute(
+    let saved = tx.query_opt(
         "UPDATE justobox.outbound_deliveries SET status=$3,attempts=least(32,attempts+1),last_code=$4,
             next_attempt_at=CASE WHEN $3='pending' THEN now()+make_interval(secs=>$5) ELSE now() END
-        WHERE queue_id=$1 AND recipient=$2 AND status='pending'",
+        WHERE queue_id=$1 AND recipient=$2 AND status='pending' RETURNING attempts",
         &[&id, &recipient, &status, &code, &retry_delay],
     )?;
-    if saved != 1 {
-        return Err("outbound delivery unavailable".into());
-    }
+    let attempts: i32 = saved.ok_or("outbound delivery unavailable")?.get(0);
+    crate::mail_submission::sent::sync_delivery(tx, id, recipient, status, code, attempts)?;
     complete(tx, id)
 }
 

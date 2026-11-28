@@ -45,6 +45,29 @@ class LicenseReview(unittest.TestCase):
     def test_when_legacy_alternative_allows_mit_its_independent_grant_is_selected(self):
         self.assertEqual(selected_terms("Unlicense/MIT"), "MIT")
 
+    def test_when_the_s3_archive_only_ships_apache_its_exact_release_selects_that_grant(self):
+        self.assertEqual(selected_terms("MIT/Apache-2.0", ("object_store", "0.12.4")), "Apache-2.0")
+        self.assertEqual(selected_terms("MIT/Apache-2.0", ("another-crate", "0.12.4")), "MIT")
+        with self.assertRaises(ValueError):
+            selected_terms("MIT AND GPL-2.0-only", ("object_store", "0.12.4"))
+        with self.assertRaises(ValueError):
+            verify_notices("Apache-2.0", "Permission is hereby granted, free of charge")
+        verify_notices("Apache-2.0", "Apache License Version 2.0")
+
+    def test_when_a_crate_grants_apache_only_its_notice_is_required(self):
+        self.assertEqual(selected_terms("Apache-2.0"), "Apache-2.0")
+        with self.assertRaises(ValueError):
+            verify_notices("Apache-2.0", "Permission is hereby granted, free of charge")
+
+    def test_when_bsl_is_an_alternative_the_independent_apache_grant_is_selected(self):
+        self.assertEqual(selected_terms("Apache-2.0 OR BSL-1.0"), "Apache-2.0")
+
+    def test_when_zlib_is_an_alternative_independent_mit_terms_are_selected(self):
+        self.assertEqual(selected_terms("MIT OR Apache-2.0 OR Zlib"), "MIT")
+
+    def test_when_a_legacy_slash_declaration_offers_mit_its_independent_grant_is_selected(self):
+        self.assertEqual(selected_terms("Apache-2.0 / MIT"), "MIT")
+
     def test_when_android_archive_omits_its_license_the_exact_release_notice_is_preserved(self):
         with tempfile.TemporaryDirectory() as directory:
             build = NoticeBuild(Path(directory))

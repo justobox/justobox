@@ -28,7 +28,8 @@ fn migrate() -> Result<(), Error> {
     transaction.batch_execute(include_str!(
         "../../../migrations/010_browser_submission.sql"
     ))?;
-    transaction.batch_execute(include_str!("../../../migrations/011_login_retries.sql"))?;
+    transaction.batch_execute(include_str!("../../../migrations/011_sent.sql"))?;
+    transaction.batch_execute(include_str!("../../../migrations/012_login_retries.sql"))?;
     transaction.commit()?;
     setup::announce(&mut db)
 }
@@ -38,12 +39,12 @@ fn ready() -> bool {
         return false;
     };
     let Ok(row) = db.query_one(
-        "SELECT version, current_user::text FROM justobox.schema_version WHERE version = 11 AND (SELECT count(*) FROM justobox.schema_version WHERE version BETWEEN 3 AND 11)=9",
+        "SELECT version, current_user::text FROM justobox.schema_version WHERE version = 12 AND (SELECT count(*) FROM justobox.schema_version WHERE version BETWEEN 3 AND 12)=10",
         &[],
     ) else {
         return false;
     };
-    row.get::<_, i32>(0) == 11 && row.get::<_, String>(1) == "justobox_runtime"
+    row.get::<_, i32>(0) == 12 && row.get::<_, String>(1) == "justobox_runtime"
 }
 
 fn password_hash() -> Result<(), Error> {
@@ -79,6 +80,13 @@ fn run() -> Result<(), Error> {
         }
         Some("dkim-record") => smtp::relay::dkim::record(),
         Some("dkim-check") => smtp::relay::dkim::dns::check(),
+        Some("storage-check") => {
+            if let Err(error) = justobox_server::storage::check() {
+                eprintln!("justobox: {error}");
+                std::process::exit(1);
+            }
+            Ok(())
+        }
         Some("smtp-check") => smtp::check(),
         Some("check") => ready().then_some(()).ok_or_else(|| "unavailable".into()),
         Some(_) => Err("unknown command".into()),

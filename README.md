@@ -41,7 +41,7 @@ and waits for the application to become healthy. Existing credentials are reused
 On Windows, invoke the available Python executable if it is named differently.
 No local Rust installation or Python packages are required to start the stack.
 
-Readiness is at <http://127.0.0.1:8080/ready>; it returns `schema_version=11` with
+Readiness is at <http://127.0.0.1:8080/ready>; it returns `schema_version=12` with
 HTTP 200 after reading PostgreSQL as `justobox_runtime`, or HTTP 503 on failure.
 `/live` reports process liveness independently of PostgreSQL. Both are small
 operational endpoints, bound to host loopback.
@@ -114,6 +114,33 @@ Database connections use SCRAM authentication over the private Docker network,
 without transport encryption. Do not expose PostgreSQL or these HTTP endpoints
 to an untrusted network. The foundation is for local development; internet
 deployment, TLS, production backups, and upgrades follow the plan.
+
+## Local S3 storage
+
+To run RustFS alongside the development stack, choose an image digest reviewed
+under the [license policy](docs/licenses.md). Set `JUSTOBOX_RUSTFS_IMAGE` to
+`rustfs/rustfs@sha256:<reviewed-digest>`. In your shell or private Compose
+environment file, set `JUSTOBOX_RUSTFS_ACCESS_KEY` and
+`JUSTOBOX_RUSTFS_SECRET_KEY` for RustFS administration and a separate pair,
+`JUSTOBOX_S3_ACCESS_KEY` and `JUSTOBOX_S3_SECRET_KEY`, for the application.
+
+```sh
+docker compose -f compose.yaml -f compose.storage.yaml up -d --build
+```
+
+From the host, use an S3 administration client with the RustFS administrator
+credentials and the endpoint `http://127.0.0.1:9000` to create a private
+`justobox` bucket and grant the application credentials access to that bucket. Set
+`JUSTOBOX_S3_BUCKET` to use a different bucket and `JUSTOBOX_S3_PORT` to change
+the published host port. Compose stores RustFS data in the `object-data` volume.
+Verify the application can authenticate and list the bucket:
+
+```sh
+docker compose -f compose.yaml -f compose.storage.yaml run --rm --no-deps app storage-check
+```
+
+The S3 client and check are the foundation for [outbound attachments](docs/plan.md#4-s3-compatible-outbound-attachments).
+Message delivery still uses its existing storage.
 
 ## Build a Linux distribution
 

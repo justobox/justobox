@@ -40,7 +40,32 @@
           </form>
         </section>
       </template>
-      <div class="mail">
+      <nav aria-label="Mail folders">
+        <button x-on:click="showSent = false" x-bind:aria-pressed="!showSent">Inbox</button>
+        <button x-on:click="loadSent()" x-bind:aria-pressed="showSent">Sent</button>
+      </nav>
+      <template x-if="showSent">
+        <section aria-label="Sent messages">
+          <h2>Sent</h2>
+          <p>Relay acceptance means the relay took responsibility for delivery.</p>
+          <p role="status" x-text="sentStatus"></p>
+          <ul><template x-for="item in sentItems" x-bind:key="item.id">
+            <li>
+              <button class="message" x-on:click="readSent(item.id)" x-text="item.subject || '(No subject)'"></button>
+              <time x-bind:datetime="item.sentAt" x-text="item.sentAt"></time>
+              <ul><template x-for="recipient in item.recipients" x-bind:key="recipient.address">
+                <li><span x-text="recipient.address"></span> <span x-text="deliveryLabel(recipient)"></span></li>
+              </template></ul>
+            </li>
+          </template></ul>
+          <nav aria-label="Sent pages">
+            <button x-on:click="loadSent()" x-bind:disabled="loadingSent">Refresh Sent</button>
+            <button x-on:click="loadSent(sentNext)" x-bind:disabled="loadingSent || !sentNext">Older messages</button>
+          </nav>
+          <template x-if="sentBody !== null"><pre aria-label="Sent message body" x-text="sentBody"></pre></template>
+        </section>
+      </template>
+      <div class="mail" x-show="!showSent">
         <section aria-label="Inbox messages">
           <h2>Inbox</h2>
           <template x-if="empty"><p>No messages on this page.</p></template>

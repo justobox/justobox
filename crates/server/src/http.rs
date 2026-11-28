@@ -251,6 +251,55 @@ fn account(request: &Request) -> Response {
     }
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SentResponse<T> {
+    tenant_id: String,
+    account_id: String,
+    #[serde(flatten)]
+    data: T,
+}
+
+fn sent_response(identity: &auth::Identity, data: impl serde::Serialize) -> Response {
+    Response::json(SentResponse {
+        tenant_id: identity.tenant.to_string(),
+        account_id: identity.account.to_string(),
+        data,
+    })
+}
+
+fn sent(request: &Request, before: Option<i64>) -> Response {
+    let identity = match request.identity() {
+        Ok(identity) => identity,
+        Err(response) => return response,
+    };
+    match justobox_server::mail_submission::sent::list(identity.tenant, identity.account, before) {
+        Ok(sends) => sent_response(&identity, sends),
+        Err(_) => Response::text(
+            "503 Service Unavailable",
+            "Unable to load Sent. Please retry.\n",
+        ),
+    }
+}
+
+fn sent_message(request: &Request, id: &str) -> Response {
+    let identity = match request.identity() {
+        Ok(identity) => identity,
+        Err(response) => return response,
+    };
+    let Ok(id) = id.parse::<i64>() else {
+        return Response::text("404 Not Found", "Sent message unavailable.\n");
+    };
+    match justobox_server::mail_submission::sent::read(identity.tenant, identity.account, id) {
+        Ok(Some(message)) => sent_response(&identity, message),
+        Ok(None) => Response::text("404 Not Found", "Sent message unavailable.\n"),
+        Err(_) => Response::text(
+            "503 Service Unavailable",
+            "Unable to load message. Please retry.\n",
+        ),
+    }
+}
+
 fn route(request: &Request, assets: &justobox_server::web_assets::Assets) -> Response {
     if request.method != "GET" {
         return Response::text("405 Method Not Allowed", "method not allowed\n");
@@ -260,9 +309,19 @@ fn route(request: &Request, assets: &justobox_server::web_assets::Assets) -> Res
     }
     match request.path.as_str() {
         "/live" => Response::text("200 OK", "alive\n"),
-        "/ready" if crate::ready() => Response::text("200 OK", "schema_version=11\n"),
+        "/ready" if crate::ready() => Response::text("200 OK", "schema_version=12\n"),
         "/ready" => Response::text("503 Service Unavailable", "unavailable\n"),
         "/account" => account(request),
+        "/sent" => sent(request, None),
+        path if path.starts_with("/sent/message/") => {
+            sent_message(request, &path["/sent/message/".len()..])
+        }
+        path if path.starts_with("/sent/before/") => {
+            match path["/sent/before/".len()..].parse::<i64>() {
+                Ok(before) if before > 0 => sent(request, Some(before)),
+                _ => Response::text("400 Bad Request", "Invalid Sent page.\n"),
+            }
+        }
         path if path.starts_with("/messages/") => match request.identity() {
             Ok(identity) => crate::content::read(path, &identity),
             Err(response) => response,

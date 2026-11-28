@@ -20,11 +20,18 @@ pub(super) fn send(
         tx.commit()?;
         return Ok(outcome);
     }
-    let outcome = submit_composition(&mut tx, &sender, composition)?;
+    super::sent::purge_expired(&mut tx)?;
+    let retained = tx
+        .query_one("SELECT count(*) FROM justobox.browser_send_keys", &[])?
+        .get::<_, i64>(0);
+    if retained >= 10_000 {
+        return Err(BrowserError::Unavailable);
+    }
+    let (outcome, send_id) = submit_composition(&mut tx, &sender, composition)?;
     tx.execute(
-        "INSERT INTO justobox.browser_send_keys(tenant_id,account_id,key,fingerprint,local_count,queued_count)
-         VALUES($1,$2,$3,$4,$5,$6)",
-        &[&sender.tenant, &sender.account, &key, &fingerprint, &outcome.local, &outcome.queued],
+        "INSERT INTO justobox.browser_send_keys(tenant_id,account_id,key,fingerprint,local_count,queued_count,send_id)
+         VALUES($1,$2,$3,$4,$5,$6,$7)",
+        &[&sender.tenant, &sender.account, &key, &fingerprint, &outcome.local, &outcome.queued, &send_id],
     )?;
     tx.commit()?;
     Ok(outcome)
@@ -60,13 +67,7 @@ fn submit_composition(
     tx: &mut Transaction<'_>,
     sender: &BrowserSender,
     composition: &Composition,
-) -> Result<Outcome, BrowserError> {
-    let retained = tx
-        .query_one("SELECT count(*) FROM justobox.browser_send_keys", &[])?
-        .get::<_, i64>(0);
-    if retained >= 10_000 {
-        return Err(BrowserError::Unavailable);
-    }
+) -> Result<(Outcome, i64), BrowserError> {
     let message = composition.mime(&sender.address, &sender.date, &sender.message_id);
     let (local, remote) = deliver_local(
         tx,
@@ -74,24 +75,75 @@ fn submit_composition(
         message.as_bytes(),
     )?;
     scope(tx, sender.tenant, sender.account)?;
-    if !remote.is_empty() {
+    let queue_id = if remote.is_empty() {
+        None
+    } else {
         reject_missing_local_recipients(tx, &remote)?;
         if std::env::var("JUSTOBOX_OUTBOUND_SENDER").ok().as_deref() != Some(&sender.address) {
             return Err(BrowserError::OutboundDisabled);
         }
-        enqueue(
+        Some(enqueue(
             tx,
             sender.tenant,
             sender.account,
             &sender.address,
             &remote,
             message.as_bytes(),
-        )?;
-    }
-    Ok(Outcome {
-        local,
-        queued: i32::try_from(remote.len()).expect("bounded recipients"),
-    })
+        )?)
+    };
+    let send_id = save_sent(
+        tx,
+        sender,
+        composition,
+        queue_id,
+        message.as_bytes(),
+        &remote,
+    )?;
+    Ok((
+        Outcome {
+            send_id: Some(send_id.to_string()),
+            local,
+            queued: i32::try_from(remote.len()).expect("bounded recipients"),
+        },
+        send_id,
+    ))
+}
+
+fn save_sent(
+    tx: &mut Transaction<'_>,
+    sender: &BrowserSender,
+    composition: &Composition,
+    queue_id: Option<i64>,
+    bytes: &[u8],
+    remote: &[String],
+) -> Result<i64, postgres::Error> {
+    let id = tx
+        .query_one(
+            "INSERT INTO justobox.sent_messages(tenant_id,account_id,queue_id,subject,raw_message)
+         VALUES($1,$2,$3,$4,$5) RETURNING id",
+            &[
+                &sender.tenant,
+                &sender.account,
+                &queue_id,
+                &composition.subject,
+                &bytes,
+            ],
+        )?
+        .get::<_, i64>(0);
+    tx.execute(
+        "INSERT INTO justobox.sent_recipients(send_id,tenant_id,account_id,recipient,kind,status)
+         SELECT $1,$2,$3,address, CASE WHEN address=ANY($4) THEN 'remote' ELSE 'local' END,
+         CASE WHEN address=ANY($4) THEN 'pending' ELSE 'delivered' END
+         FROM unnest($5::text[]) AS r(address)",
+        &[
+            &id,
+            &sender.tenant,
+            &sender.account,
+            &remote,
+            &composition.recipients,
+        ],
+    )?;
+    Ok(id)
 }
 
 fn reject_missing_local_recipients(
@@ -125,7 +177,7 @@ fn replay(
         &[],
     )?;
     let row = tx.query_opt(
-        "SELECT fingerprint,local_count,queued_count FROM justobox.browser_send_keys WHERE key=$1",
+        "SELECT fingerprint,local_count,queued_count,send_id FROM justobox.browser_send_keys WHERE key=$1",
         &[&key],
     )?;
     row.map(|row| {
@@ -135,6 +187,7 @@ fn replay(
         Ok(Outcome {
             local: row.get(1),
             queued: row.get(2),
+            send_id: row.get::<_, Option<i64>>(3).map(|id| id.to_string()),
         })
     })
     .transpose()
@@ -208,7 +261,7 @@ fn enqueue(
     sender: &str,
     remote: &[String],
     bytes: &[u8],
-) -> Result<(), Error> {
+) -> Result<i64, Error> {
     scope(tx, tenant, account)?;
     let usage = tx.query_one("SELECT count(*),COALESCE(sum(octet_length(raw_message)),0)::bigint FROM justobox.outbound_queue WHERE tenant_id=$1 AND account_id=$2 AND completed_at IS NULL", &[&tenant,&account])?;
     if usage.get::<_, i64>(0) >= 100
@@ -216,8 +269,7 @@ fn enqueue(
     {
         return Err("outbound queue full".into());
     }
-    tx.execute("INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message) VALUES($1,$2,$3,$4,$5)", &[&tenant,&account,&sender,&remote,&bytes])?;
-    Ok(())
+    Ok(tx.query_one("INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message) VALUES($1,$2,$3,$4,$5) RETURNING id", &[&tenant,&account,&sender,&remote,&bytes])?.get(0))
 }
 
 fn scope(tx: &mut postgres::Transaction<'_>, tenant: i64, account: i64) -> Result<(), Error> {

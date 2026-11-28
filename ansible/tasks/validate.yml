@@ -21,11 +21,6 @@
       - justobox_binary_review | length > 0
       - justobox_web_source | length > 0
       - justobox_web_review | length > 0
-      - justobox_rustfs_url is match('^https://[^\s]+$')
-      - "'/latest/' not in justobox_rustfs_url"
-      - justobox_rustfs_sha256 is match('^[a-f0-9]{64}$')
-      - justobox_rustfs_review | length > 0
-      - justobox_rustfs_data is match('^/var/lib/rustfs/[a-zA-Z0-9/_-]+$')
     fail_msg: Supply supported OS, reviewed versioned artifacts, hostnames and certificate settings.
 
 - name: Require independent strong secrets without environment-file delimiters
@@ -34,10 +29,50 @@
       - justobox_runtime_password is match('^[a-zA-Z0-9_-]{32,128}$')
       - justobox_migrator_password is match('^[a-zA-Z0-9_-]{32,128}$')
       - justobox_runtime_password != justobox_migrator_password
+    fail_msg: Supply independent Vault secrets in the documented format.
+  no_log: true
+
+- name: Validate object storage settings
+  ansible.builtin.assert:
+    that:
+      - justobox_storage_backend in ['rustfs', 'external']
+      - justobox_s3_bucket is match('^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$')
+      - justobox_s3_region is match('^[a-z0-9-]+$')
+
+- name: Require a reviewed managed RustFS artifact
+  ansible.builtin.assert:
+    that:
+      - justobox_rustfs_url is match('^https://[^\s]+$')
+      - "'/latest/' not in justobox_rustfs_url"
+      - justobox_rustfs_sha256 is match('^[a-f0-9]{64}$')
+      - justobox_rustfs_review | length > 0
+      - justobox_rustfs_data is match('^/var/lib/rustfs/[a-zA-Z0-9/_-]+$')
+  when: justobox_storage_backend == 'rustfs'
+
+- name: Require independent managed RustFS credentials
+  ansible.builtin.assert:
+    that:
       - justobox_rustfs_access_key is match('^[A-Z0-9]{20,64}$')
       - justobox_rustfs_secret_key is match('^[a-zA-Z0-9_-]{32,128}$')
       - justobox_rustfs_secret_key not in [justobox_runtime_password, justobox_migrator_password]
-    fail_msg: Supply independent Vault secrets in the documented format.
+      - justobox_rustfs_access_key != justobox_s3_access_key
+      - justobox_rustfs_secret_key != justobox_s3_secret_key
+  no_log: true
+  when: justobox_storage_backend == 'rustfs'
+
+- name: Require an HTTPS external S3 endpoint
+  ansible.builtin.assert:
+    that:
+      - justobox_s3_endpoint is match('^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$')
+  no_log: true
+  when: justobox_storage_backend == 'external'
+
+- name: Require bucket-scoped Vault credentials
+  ansible.builtin.assert:
+    that:
+      - justobox_s3_access_key is match('^[a-zA-Z0-9_-]{1,128}$')
+      - justobox_s3_secret_key is match('^[a-zA-Z0-9_+/=-]{1,256}$')
+      - justobox_s3_secret_key not in [justobox_runtime_password, justobox_migrator_password]
   no_log: true
 
 - name: Validate network ranges and require opt-in for public application access

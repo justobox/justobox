@@ -27,6 +27,8 @@ reject() {
 }
 
 preflight
+preflight -e '{"justobox_storage_backend":"external","justobox_rustfs_url":"","justobox_rustfs_sha256":"","justobox_rustfs_review":"","justobox_rustfs_access_key":"","justobox_rustfs_secret_key":"","justobox_s3_endpoint":"https://s3.example.test","justobox_s3_access_key":"fixture","justobox_s3_secret_key":"fixture+/="}'
+reject '{"justobox_storage_backend":"external","justobox_s3_endpoint":"http://s3.example.test","justobox_s3_access_key":"fixture","justobox_s3_secret_key":"fixture"}' 'censored'
 preflight -e '{"ansible_distribution":"Ubuntu","ansible_distribution_version":"24.04"}'
 preflight -e '{"justobox_allow_public_access":true,"justobox_client_networks":["0.0.0.0/0","::/0"]}'
 reject '{"justobox_client_networks":["0.0.0.0/0"]}' 'Public client networks require'

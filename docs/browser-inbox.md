@@ -120,7 +120,7 @@ Retry a sign-in whose response was lost with the same key, with one request
 in flight per key. After verifying
 the password, the server replaces the session for that identity and key
 and sends a fresh cookie. Start a new sign-in attempt with a fresh key.
-Apply schema version 11 and replace the app together during an upgrade so
+Apply schema version 12 and replace the app together during an upgrade so
 the running app and database use the same sign-in contract.
 
 `POST /session` accepts JSON `{ "username": "…", "password": "…" }` within a
@@ -385,3 +385,19 @@ above are resolved; the final request-generation review reports no remaining
 code or privacy findings. A separate fixture reviewer also found no issues and
 independently ran its reset regression. Reviewers' static conclusions are distinct
 from the primary implementer's executed test evidence.
+
+### Sent mail
+
+Open **Sent** to read copies of messages accepted through the browser composer
+in the last 30 days. Select a subject to read the body. **Refresh Sent** checks
+for newer delivery outcomes. Each recipient shows local delivery, queued or
+retrying, relay acceptance, failure or expiry, or cancellation. Relay acceptance
+means the relay took responsibility for delivery. It does not confirm arrival
+in the recipient's mailbox.
+
+Browser retries return the original send ID during the seven-day idempotency
+window. Existing accepted requests from before Sent was introduced can still
+be replayed and have no send ID. The sender copy and its outcomes remain
+available after the relay queue removes its terminal entries. Sent copies
+expire from the view after 30 days. Sends and relay runs remove expired copies
+in bounded batches for the account.

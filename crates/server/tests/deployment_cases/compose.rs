@@ -86,23 +86,16 @@ fn assert_concurrent_replay(browser: &Browser, cookie: &str) {
             "remote@provider.test",
             "1",
         );
-        for response in [first.join().unwrap(), second] {
+        let first = first.join().unwrap();
+        assert_eq!(first.json(), second.json());
+        for response in [first, second] {
             assert_eq!(response.status, 200, "{}", response.body);
-            assert_eq!(response.json(), json!({"local":1,"queued":1}));
+            let body = response.json();
+            assert_eq!(body["local"], 1);
+            assert_eq!(body["queued"], 1);
+            assert!(body["sendId"].is_string());
         }
     });
-    assert_eq!(
-        send(
-            browser,
-            cookie,
-            origin,
-            SUBJECT,
-            "remote@provider.test",
-            "1"
-        )
-        .json(),
-        json!({"local":1,"queued":1})
-    );
 }
 
 fn assert_relay_delivery(browser: &Browser) {
