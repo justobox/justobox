@@ -245,23 +245,141 @@ status and evidence links when an increment is complete.
   result. Reject reuse with a different payload. Retain send results for seven days.
   Verify replay after a lost HTTP response. SMTP acknowledgement loss remains
   a separate retry boundary where duplicate external delivery is possible.
-- [ ] **Add message encryption next.** The first increment sends ordinary MIME
-  over the existing TLS transport. Define recipient key discovery, key trust,
-  and how the composer reports missing keys before adding encrypted messages.
-- [ ] **Support outbound attachments through S3-compatible storage.** Upload
-  files to durable storage before accepting the send. Store tenant-scoped,
-  immutable object references on the outbound queue entry. The worker resolves
-  those references and adds the files as MIME attachments before signing and
-  relay submission. Keep objects available through retries, bound upload and
-  message sizes, and cover cleanup and restore in the object-storage plan below.
-- [ ] **Add Cc and Bcc.** Include both in envelope routing and keep Bcc addresses
-  out of recipient-visible MIME headers. Verify local and external copies.
-
 The isolated acceptance cases cover queued MIME, local delivery, relay retry,
 and replay after a lost HTTP response. See [browser submission](outbound.md#browser-submission).
 
-- [ ] **Verify the live relay route.** Send to a controlled external mailbox and
-  confirm receipt in an authorized deployment.
+### 1. TLS for outbound SMTP
+
+- [x] **Require verified TLS from Justobox to its SMTP relay.** The existing
+  [relay transport](../crates/server/src/smtp/relay/transport.rs) uses
+  implicit TLS and verifies the certificate chain and configured hostname.
+  The worker sends SMTP credentials and message content only after TLS succeeds.
+  Failed TLS attempts follow the [outbound retry policy](outbound.md#durable-outcomes-and-recovery).
+- [ ] **Verify TLS on the onward delivery route.** The relay makes a separate
+  SMTP connection to the recipient mail server. For deployments that require
+  TLS on this hop, use a relay with a documented policy that requires TLS,
+  prevents plaintext fallback, and makes policy failures visible to operators.
+  Verify that policy during the [live relay rollout](#6-live-relay-rollout).
+  Direct MX delivery remains a future transport with its own TLS policy.
+  The composer sends standard MIME and needs no recipient key setup.
+
+### 2. Delivery visibility and operations
+
+- [ ] **Show Sent and per-recipient outcomes.** Introduce a stable account-scoped
+  send ID in [the submission repository](../crates/server/src/mail_submission/repository.rs).
+  Persist the sender's copy or its immutable content reference at acceptance
+  with the idempotency result. Link it to queue evidence independently of the
+  worker's seven-day terminal queue cleanup. Define retention and deletion for
+  Sent separately. Expose typed reads and add a Sent view in
+  [the inbox UI](../crates/server/web/inbox.ts). Use the
+  [queue repository](../crates/server/src/smtp/relay/queue.rs) for delivery evidence.
+  Distinguish local delivery, queued or retrying, relay acceptance, failure
+  or expiry, and cancellation. Explain that relay acceptance is a handoff.
+- [ ] **Add Undo and failed-recipient recovery.** Reduce the minimum time
+  before the first external SMTP attempt from 30 to 10 seconds in the
+  [queue claim](../crates/server/src/smtp/relay/queue.rs). Return the server
+  deadline with the accepted send and use it to display Undo in the composer.
+  The worker can pick up mail on a later poll. Keep retry backoff and the
+  SMTP connection deadline independent of this initial delay.
+  Add browser-session authorization for the existing account-serialized
+  cancellation. Return which recipients stopped and which already have
+  outcomes. Explain that Undo cannot retract local copies or messages already
+  accepted by the relay. Offer a new send intent when the user explicitly
+  resends to selected failed recipients. Background retries use the original
+  job.
+  **Complete when:** [Rust deployment coverage](../crates/server/tests/deployment_cases/outbound.rs)
+  proves that external dispatch cannot start before 10 seconds, can start
+  afterward, and stays cancelled when Undo wins the race. Browser coverage
+  checks that the composer reports the actual cancellation outcome. Update
+  the [outbound guide](outbound.md#durable-outcomes-and-recovery) when the worker changes.
+- [ ] **Make outbound readiness and limits visible.** Evolve the current
+  sender-specific configuration in
+  [relay configuration](../crates/server/src/smtp/relay/config.rs) into an
+  account-scoped readiness signal for the app. Define what happens when dispatch
+  is disabled, misconfigured, or temporarily offline. Preserve queued jobs
+  across an outage. Document the supported sender provisioning and least-privilege
+  worker credentials. Expose queue age, retries, quota pressure, and worker
+  health without logging message content or credentials. Define submission
+  limits that also cover local fan-out, with actionable errors in the composer.
+  **Complete when:** Users can recover from a failed or delayed mixed send without
+  resending successful recipients. Cross-account history reads and cancellation
+  fail. A worker outage or restart leaves accepted jobs and their status intact.
+
+### 3. Cc and Bcc
+
+- [ ] **Add explicit recipient roles.** Extend the typed request in
+  [mail submission](../crates/server/src/mail_submission.rs) and the composer
+  with To, Cc, and Bcc. Resolve and deduplicate deliveries across all three
+  fields, define visible-role precedence for repeats, and enforce aggregate
+  recipient limits. Include role assignments in the idempotency fingerprint.
+  Render To and Cc in the visible MIME. Keep Bcc in envelope routing and
+  sender-authorized history, including for a Bcc-only send. Apply the same
+  privacy rules to local copies and replies.
+  **Complete when:** Mixed local and remote To/Cc/Bcc delivery sends one copy per
+  address. A visible recipient cannot learn hidden addresses from received
+  headers, content APIs, or delivery status.
+
+### 4. S3-compatible outbound attachments
+
+- [ ] **Upload and finalize attachments before submission.** Reuse the
+  [object storage plan](#where-reads-get-message-bodies-html-and-blobs) for backend evaluation and backup
+  design. Add authenticated upload preparation and completion in the Rust HTTP
+  layer, with tenant/account ownership, upload expiry, quotas, and checks of
+  size and integrity before a reference can be used. Show upload progress,
+  failure, retry, and removal in the composer. Use opaque attachment IDs in the
+  send request. Bind each usable ID to an immutable object version or digest,
+  verified metadata, and its owning account.
+- [ ] **Store references with the accepted send and build stable MIME.** Have the
+  [submission repository](../crates/server/src/mail_submission/repository.rs)
+  validate finalized attachments and commit their ordered references with the
+  send intent and queue entry. Include those references in the idempotency
+  fingerprint. Agree on the content representation for local and Sent copies
+  before activating mixed-recipient sends. Extend the
+  [relay worker](../crates/server/src/smtp/relay/mod.rs) to read those references
+  with scoped credentials, enforce final MIME size after encoding, and assemble
+  the message before DKIM signing and SMTP transmission.
+  Keep the generated bytes or enough immutable inputs to regenerate identical
+  content on each attempt. Avoid network object reads inside an account-locking
+  database transaction. Define the queue claim and recheck needed if preparation
+  happens outside the transaction.
+- [ ] **Handle retention and failure across both stores.** Keep objects pinned
+  while a draft, pending delivery, Sent copy, or active backup references them.
+  Reclaim abandoned uploads after a grace period. Treat transient object-store
+  loss as retryable, and report missing or corrupt content without sending a
+  partial email. Reconcile restored objects, queue state, and known relay
+  outcomes with workers paused before resuming dispatch.
+  **Complete when:** Interrupted uploads can resume or be replaced, foreign
+  attachment IDs are rejected, and an object-store outage leaves accepted
+  sends recoverable. A retry and a restore preserve exact attachment content
+  and respect quotas, deletion, and tenant isolation.
+
+### 5. Drafts and follow-up composition
+
+- [ ] **Persist drafts before adding autosave.** Give drafts their own
+  account-scoped ID and version in the submission repository. Add typed
+  create, update, and delete operations and show whether autosave succeeded.
+  Use version checks for concurrent tabs. Keep editing a draft separate from
+  accepting a send, and close or mark the draft sent in the acceptance
+  transaction so replay cannot send a second copy. Reuse the same composer
+  for reply, reply-all, and forward with explicit recipient selection and
+  quoted text.
+  **Complete when:** A user can recover a draft after reload, resolve concurrent
+  edits, and submit it once. Reply-all never restores an address from hidden
+  recipient metadata.
+
+### 6. Live relay rollout
+
+- [ ] **Verify controlled external delivery before general rollout.** Use the
+  [relay configuration and recovery guide](outbound.md) to enable a controlled
+  sending account and verify actual receipt at an independent provider.
+  Record transport TLS evidence, mail authentication results, relay acceptance,
+  and inbox receipt. Confirm that a recipient server without usable TLS is
+  deferred or rejected when the relay requires TLS. In isolated deployments,
+  exercise temporary rejection, permanent failure, sender revocation, and
+  worker restart. Keep the
+  lost-acknowledgement duplicate risk visible in operator guidance.
+  **Complete when:** An authorized live smoke test confirms receipt, and the
+  operator can diagnose a queued or failed send and safely resume dispatch.
 
 ## Planned SSO and email processing rules
 
@@ -324,6 +442,8 @@ minimal inbox milestone bounded; deliver these as follow-on increments.
 | Event history, deletion/purge, company/person backup and restore | Before implementing those capabilities; hosted operation requires tenant recovery. | Proposed design below. Existing snapshot tests are not a production recovery service. Schedule these increments explicitly before claiming support. |
 | SMTP ingestion queue and peak-load handling | Investigate before stage 3 Internet deployment. | Bounded channel versus durable spool/queue; preserve durable acknowledgement, scoped idempotent processing, and explicit backpressure. See proposal below. |
 | Internet deployment and mail operations | Stage 3. | TLS/renewal, DNS, SPF/DKIM/DMARC, outbound provider support and reverse DNS, queue/retries, abuse limits, and failure handling remain work. |
+| OpenPGP (GPG-compatible message encryption) | Long-term exploration; unscheduled. | Evaluate optional message-level encryption after the outbound mail workflow matures. Revisit interoperability, key management, and dependency licensing if this work is scheduled. |
+| Per-tenant encryption at rest | Optional future storage design. | Evaluate tenant-scoped keys for PostgreSQL message content, S3 objects, and backups. Define key ownership, rotation, and restore before choosing a design. See [content storage and recovery](#proposed-event-log-content-storage-and-recovery). |
 | Drive content access, client-side encryption, search/sharing, and key recovery | Before stage 5 design. | Inbound mail is server-readable. Drive encryption is undecided; initially plan versioned storage, with desktop sync/mounts a separate scope decision. |
 | Product license and release obligations | Before external distribution; review additions at every stage. | Justobox's license is unselected. The OS/build-tool exception is approved; Rust dependencies and Justobox code remain outside it. See [license review](licenses.md). |
 | Antifraud provider and commercial terms | Before provider integration or published offers. | Unselected provider. Paid offerings use combined email + drive GB rather than seats/users; rates, metering, and terms remain undecided. See scope below. |
