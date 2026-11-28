@@ -117,9 +117,8 @@ deployment, TLS, production backups, and upgrades follow the plan.
 
 ## Local S3 storage
 
-To run RustFS alongside the development stack, choose an image digest reviewed
-under the [license policy](docs/licenses.md). Set `JUSTOBOX_RUSTFS_IMAGE` to
-`rustfs/rustfs@sha256:<reviewed-digest>`. In your shell or private Compose
+Set `JUSTOBOX_RUSTFS_IMAGE` to an image digest reviewed under the
+[license policy](docs/licenses.md). In your shell or private Compose
 environment file, set `JUSTOBOX_RUSTFS_ACCESS_KEY` and
 `JUSTOBOX_RUSTFS_SECRET_KEY` for RustFS administration and a separate pair,
 `JUSTOBOX_S3_ACCESS_KEY` and `JUSTOBOX_S3_SECRET_KEY`, for the application.
@@ -138,6 +137,16 @@ Verify the application can authenticate and list the bucket:
 ```sh
 docker compose -f compose.yaml -f compose.storage.yaml run --rm --no-deps app storage-check
 ```
+
+With Docker Compose available, run the live RustFS acceptance test:
+
+```sh
+cargo test --locked --test rustfs -- --ignored
+```
+
+The test pins the official RustFS 1.0.7 image [for validation](docs/licenses.md#rustfs-acceptance-image). It uses an isolated Compose project, a disposable volume, a random loopback
+port, and generated credentials. It checks scoped bucket access, object
+creation and exact reads, duplicate-create rejection, replacement, and deletion.
 
 The S3 client and check are the foundation for [outbound attachments](docs/plan.md#4-s3-compatible-outbound-attachments).
 Message delivery still uses its existing storage.

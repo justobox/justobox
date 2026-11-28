@@ -271,18 +271,16 @@ Deployment requires operator-supplied immutable RustFS and Justobox executable
 checksums and exact-release license/build review references. Before selecting a
 RustFS binary, review its full direct/transitive graph and bundled assets against
 this repository's non-GPL application policy; a headline project license is not
-enough. No RustFS release or artifact is preapproved here. NGINX's exact package
+enough. NGINX's exact package
 and signing-key checksum are likewise inventory inputs. NGINX uses its BSD-like
 license; review the chosen package's complete notices and any modules before use.
 Preserve upstream provenance and attribution with distributed binaries.
 
-The local Compose storage overlay likewise takes an operator-selected RustFS
-image digest. Before selecting it, review the exact image contents, binary
-dependency graph, bundled assets, OS packages, and redistribution obligations.
 The application's S3 client uses `object_store` 0.12.4 from crates.io under
 Apache-2.0, the grant provided in the archive's `LICENSE.txt`.
 The locked dependency review records transitive selections and preserves notices
 in the distribution's third-party directory.
+
 
 Each provisioned host records exact binary/source package versions, hashes of
 installed copyright files, and artifact review references under
@@ -293,6 +291,34 @@ corresponding source/offers where required, and the chosen source-delivery
 mechanism before redistributing a VM/image. Host inventory supports review;
 it is not automatic license clearance. Select Justobox's own license before external
 distribution, as required above.
+
+## RustFS acceptance image
+
+The disposable acceptance fixture pulls RustFS 1.0.7 directly
+from Docker Hub. The OCI index is
+`sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c`.
+The pin applies to the isolated test. Local and Ansible deployments require their own reviewed artifacts. Justobox distributions do not bundle the image.
+
+- RustFS source revision `03c8a1733d57a6ffc3095f63f765d396f5d04a3a` uses Apache-2.0.
+  Retain its license and applicable attribution and NOTICE material, and mark
+  modified files when distributing changes. The upstream release publishes a
+  CycloneDX dependency inventory and build provenance. The inventory identifies
+  crates and revisions but omits their license terms. The release's source
+  includes its dependency license policy. The release inventory leaves the transitive license and bundled asset review open for deployment or redistribution. [Release and inventory](https://github.com/rustfs/rustfs/releases/tag/1.0.7) · [Source license policy](https://github.com/rustfs/rustfs/blob/1.0.7/deny.toml)
+- The image carries the RustFS `rc` CLI 0.1.38. Select MIT for the CLI's own
+  code and retain its copyright and permission notice. The CLI source carries
+  an advisory policy. [CLI release](https://github.com/rustfs/cli/releases/tag/v0.1.38) · [MIT grant](https://github.com/rustfs/cli/blob/v0.1.38/LICENSE-MIT) · [CLI advisory policy](https://github.com/rustfs/cli/blob/v0.1.38/deny.toml)
+- The OCI SPDX attestations list matching Alpine package versions and license
+  declarations for amd64 and arm64. Inspect them with
+  `docker buildx imagetools inspect <pinned-image> --format '{{json .SBOM}}'`.
+  The independent OS package exception covers BusyBox and its split packages
+  (1.37.0-r31), Coreutils and its split packages (9.11-r0), Alpine baselayout
+  and data (3.7.2-r1), apk-tools and libapk (3.0.9-r0), scanelf (1.3.9-r1),
+  acl-libs (2.3.2-r1), libattr (2.5.2-r2), libidn2 (2.3.8-r0),
+  libunistring (1.4.2-r0), and musl-utils (1.2.6-r3). Select BSD-3-Clause for
+  zstd-libs 1.6.0-r1. Preserve the applicable package notices and fulfill
+  corresponding-source and relinking requirements where the selected terms
+  require them before redistributing the image. [Image source](https://github.com/rustfs/rustfs/blob/1.0.7/Dockerfile) · [Registry release](https://hub.docker.com/r/rustfs/rustfs/tags?name=1.0.7)
 
 ## Ubuntu release tooling
 
