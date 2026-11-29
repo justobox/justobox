@@ -168,6 +168,38 @@ fn browser_undo_stops_only_the_owners_pending_external_recipients() {
     assert_eq!(recipients[0]["status"], "cancelled");
     assert_eq!(recipients[1]["status"], "delivered");
     assert_eq!(undo(&browser, &cookie, id).json(), recipients);
+    assert_eq!(
+        browser.request("/sent", Some(&cookie), None).json()["sends"][0]["recipients"],
+        recipients
+    );
+    assert_worker_honors_browser_undo(&browser);
+    assert_undo_leaves_expired_requests_pending(&browser, &cookie);
+}
+
+fn assert_worker_honors_browser_undo(browser: &Browser) {
+    let stack = &browser.accounts.stack;
+    assert_eq!(
+        stack.sql("SELECT count(*) FROM pg_proc WHERE pronamespace='justobox'::regnamespace AND proname IN ('browser_undo_authorize','browser_undo_allowed','outbound_undo_deadline','preserve_outbound_attempt')").trim(),
+        "0"
+    );
+    let token = browser.accounts.token(1, 1);
+    stack.sql("UPDATE justobox.outbound_queue SET created_at=now()-interval '1 minute'");
+    stack.outbound_once(&token, "127.0.0.1:1");
+    assert_eq!(
+        stack
+            .sql("SELECT status,attempts FROM justobox.outbound_deliveries")
+            .trim(),
+        "cancelled|0"
+    );
+}
+
+fn assert_undo_leaves_expired_requests_pending(browser: &Browser, cookie: &str) {
+    let accepted = send(browser, cookie, "3123456789abcdef0123456789abcdef").json();
+    let id = accepted["sendId"].as_str().unwrap();
+    browser.accounts.stack.sql(
+        "UPDATE justobox.outbound_queue SET created_at=now()-interval '1 minute' WHERE completed_at IS NULL",
+    );
+    assert_eq!(undo(browser, cookie, id).json()[0]["status"], "pending");
 }
 
 fn undo(browser: &Browser, cookie: &str, id: &str) -> HttpResponse {

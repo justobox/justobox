@@ -1,5 +1,9 @@
 use super::{BrowserError, Composition, Outcome, UndoWindow};
-use crate::{database, mailbox::Error, smtp::relay::queue};
+use crate::{
+    configuration::{SEND_UNDO_SECONDS, SENT_RETENTION_DAYS},
+    database,
+    mailbox::Error,
+};
 use postgres::Transaction;
 
 pub(super) fn send(
@@ -52,10 +56,11 @@ fn add_undo_window(
         "SELECT to_char(deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
          floor(extract(epoch FROM deadline-as_of)*1000)::integer
          FROM justobox.sent_messages m JOIN justobox.outbound_queue q ON q.id=m.queue_id
-         CROSS JOIN LATERAL (SELECT justobox.outbound_undo_deadline(q.created_at) AS deadline) d
+         CROSS JOIN LATERAL (SELECT q.created_at+make_interval(secs=>$2::integer) AS deadline) d
          CROSS JOIN (SELECT clock_timestamp() AS as_of) t
-         WHERE m.id=$1 AND q.completed_at IS NULL AND deadline>as_of",
-        &[&id],
+         WHERE m.id=$1 AND q.completed_at IS NULL AND deadline>as_of
+         AND NOT EXISTS (SELECT 1 FROM justobox.browser_undo_requests u WHERE u.send_id=m.id)",
+        &[&id, &SEND_UNDO_SECONDS],
     )? {
         outcome.undo = Some(UndoWindow {
             undo_until: row.get(0),
@@ -69,34 +74,60 @@ pub(super) fn undo(
     session: &str,
     id: i64,
 ) -> Result<Option<Vec<super::sent::SentRecipient>>, BrowserError> {
+    let owner = crate::browser_auth::authenticate(session)?.ok_or(BrowserError::Unauthorized)?;
     let mut db = database::connect("justobox_runtime", "justobox-browser-undo")?;
     let mut tx = db.transaction()?;
     configure(&mut tx)?;
-    let identity = tx
+    scope(&mut tx, owner.tenant, owner.account)?;
+    tx.query_one(
+        "SELECT set_config('justobox.undo_session',$1,true)",
+        &[&session],
+    )?;
+    record_undo(&mut tx, session, id, owner.tenant, owner.account)?;
+    if tx
         .query_opt(
-            "SELECT * FROM justobox.browser_undo_authorize($1,$2)",
-            &[&session, &id],
+            "SELECT id FROM justobox.sent_messages
+         WHERE id=$1 AND created_at>=now()-make_interval(days=>$2)",
+            &[&id, &SENT_RETENTION_DAYS],
         )?
-        .ok_or(BrowserError::Unauthorized)?;
-    let address =
-        crate::smtp::normalize_address(identity.get(2)).ok_or(BrowserError::Unavailable)?;
-    scope(&mut tx, identity.get(0), identity.get(1))?;
-    let Some(row) = tx.query_opt(
-        "SELECT q.id FROM justobox.sent_messages m LEFT JOIN justobox.outbound_queue q
-         ON q.id=m.queue_id AND q.completed_at IS NULL
-           AND justobox.browser_undo_allowed(m.tenant_id,m.account_id,m.id,justobox.outbound_undo_deadline(q.created_at))
-         WHERE m.id=$1 AND m.created_at>=now()-interval '30 days'",
-        &[&id],
-    )?
-    else {
+        .is_none()
+    {
         return Ok(None);
-    };
-    if let Some(queue_id) = row.get::<_, Option<i64>>(0) {
-        queue::cancel(&mut tx, &address, queue_id)?;
     }
     let recipients = super::sent::recipients(&mut tx, id)?;
     tx.commit()?;
     Ok(Some(recipients))
+}
+
+fn record_undo(
+    tx: &mut Transaction<'_>,
+    session: &str,
+    id: i64,
+    tenant: i64,
+    account: i64,
+) -> Result<(), BrowserError> {
+    let authorized: bool = tx
+        .query_one(
+            "WITH caller AS MATERIALIZED (
+            SELECT tenant_id,account_id FROM justobox.browser_submission_identity($1)
+            WHERE tenant_id=$3 AND account_id=$4
+         ), recorded AS (
+            INSERT INTO justobox.browser_undo_requests(tenant_id,account_id,send_id)
+            SELECT i.tenant_id,i.account_id,m.id FROM caller i
+            JOIN justobox.sent_messages m USING(tenant_id,account_id)
+            JOIN justobox.outbound_queue q ON q.id=m.queue_id
+            WHERE m.id=$2 AND q.completed_at IS NULL
+              AND statement_timestamp()<q.created_at+make_interval(secs=>$5::integer)
+            ON CONFLICT DO NOTHING
+         )
+         SELECT EXISTS(SELECT 1 FROM caller)",
+            &[&session, &id, &tenant, &account, &SEND_UNDO_SECONDS],
+        )?
+        .get(0);
+    if !authorized {
+        return Err(BrowserError::Unauthorized);
+    }
+    Ok(())
 }
 
 struct BrowserSender {

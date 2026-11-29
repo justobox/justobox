@@ -129,7 +129,7 @@ function parseSendOutcome(value: unknown): SendOutcome | null {
   const id = value.sendId, remainingMs = value.undoRemainingMs;
   const undo = typeof id === 'string' && /^[1-9][0-9]*$/.test(id)
       && typeof remainingMs === 'number' && Number.isSafeInteger(remainingMs)
-      && remainingMs > 0 && remainingMs <= 10_000
+      && remainingMs > 0
     ? { id, remainingMs } : null;
   return typeof local === "number" && Number.isSafeInteger(local) && local >= 0
       && typeof queued === "number" && Number.isSafeInteger(queued) && queued >= 0 && local + queued > 0

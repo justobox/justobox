@@ -1,6 +1,6 @@
 //! Sent history: durable sender copies and per-recipient outcomes. Retention is
 //! separate from the outbound queue, so these rows survive its terminal cleanup.
-use crate::{database, mailbox::Error};
+use crate::{configuration::SENT_RETENTION_DAYS, database, mailbox::Error};
 use postgres::{Row, Transaction};
 use serde::Serialize;
 
@@ -41,8 +41,8 @@ pub fn read(tenant: i64, account: i64, id: i64) -> Result<Option<SentBody>, Erro
     scope(&mut tx, tenant, account)?;
     let row = tx.query_opt(
         "SELECT raw_message FROM justobox.sent_messages
-         WHERE tenant_id=$1 AND account_id=$2 AND id=$3 AND created_at >= now()-interval '30 days'",
-        &[&tenant, &account, &id],
+         WHERE tenant_id=$1 AND account_id=$2 AND id=$3 AND created_at >= now()-make_interval(days=>$4)",
+        &[&tenant, &account, &id, &SENT_RETENTION_DAYS],
     )?;
     tx.commit()?;
     row.map(|row| {
@@ -68,16 +68,12 @@ pub fn list(tenant: i64, account: i64, before: Option<i64>) -> Result<SentList, 
     scope(&mut tx, tenant, account)?;
     let rows = tx.query(
         "SELECT id, to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), subject \
-         FROM justobox.sent_messages WHERE tenant_id=$1 AND account_id=$2 AND created_at >= now()-interval '30 days' AND ($3::bigint IS NULL OR id<$3) \
+         FROM justobox.sent_messages WHERE tenant_id=$1 AND account_id=$2 AND created_at >= now()-make_interval(days=>$4) AND ($3::bigint IS NULL OR id<$3) \
          ORDER BY id DESC LIMIT 25",
-        &[&tenant, &account, &before],
+        &[&tenant, &account, &before, &SENT_RETENTION_DAYS],
     )?;
     let ids: Vec<i64> = rows.iter().map(|row| row.get(0)).collect();
-    let outcomes = tx.query(
-        "SELECT send_id, recipient, kind, status, last_code, attempts FROM justobox.sent_recipients \
-         WHERE send_id=ANY($1) ORDER BY recipient",
-        &[&ids],
-    )?;
+    let outcomes = recipient_rows(&mut tx, &ids)?;
     tx.commit()?;
     Ok(SentList {
         sends: rows.iter().map(|row| item(row, &outcomes)).collect(),
@@ -102,18 +98,31 @@ pub(super) fn recipients(
     tx: &mut Transaction<'_>,
     id: i64,
 ) -> Result<Vec<SentRecipient>, postgres::Error> {
-    Ok(tx.query(
-        "SELECT send_id, recipient, kind, status, last_code, attempts FROM justobox.sent_recipients
-         WHERE send_id=$1 ORDER BY recipient",
-        &[&id],
-    )?.iter().map(recipient).collect())
+    Ok(recipient_rows(tx, &[id])?.iter().map(recipient).collect())
+}
+
+fn recipient_rows(tx: &mut Transaction<'_>, send_ids: &[i64]) -> Result<Vec<Row>, postgres::Error> {
+    tx.query(
+        "SELECT r.send_id, recipient, kind, status, last_code, attempts, u.send_id IS NOT NULL
+         FROM justobox.sent_recipients r LEFT JOIN justobox.browser_undo_requests u USING(send_id)
+         WHERE r.send_id=ANY($1) ORDER BY recipient",
+        &[&send_ids],
+    )
 }
 
 fn recipient(row: &Row) -> SentRecipient {
+    let kind: String = row.get(2);
+    let status: String = row.get(3);
+    let undo_requested: bool = row.get(6);
+    let status = if undo_requested && kind == "remote" && status == "pending" {
+        "cancelled".into()
+    } else {
+        status
+    };
     SentRecipient {
         address: row.get(1),
-        kind: row.get(2),
-        status: row.get(3),
+        kind,
+        status,
         last_code: row.get(4),
         attempts: row.get(5),
     }
@@ -151,9 +160,9 @@ pub(crate) fn sync_cancellation(tx: &mut Transaction<'_>, queue_id: i64) -> Resu
 pub(crate) fn purge_expired(tx: &mut Transaction<'_>) -> Result<(), Error> {
     tx.execute(
         "DELETE FROM justobox.sent_messages WHERE id IN ( \
-         SELECT id FROM justobox.sent_messages WHERE created_at < now()-interval '30 days' \
+         SELECT id FROM justobox.sent_messages WHERE created_at < now()-make_interval(days=>$1) \
          ORDER BY created_at, id LIMIT 10)",
-        &[],
+        &[&SENT_RETENTION_DAYS],
     )?;
     Ok(())
 }
