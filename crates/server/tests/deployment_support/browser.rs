@@ -1,11 +1,16 @@
 use super::{wire, Accounts, HttpResponse};
-use argon2::{
-    password_hash::{PasswordHasher, SaltString},
-    Argon2,
-};
 use serde_json::{json, Value};
+use std::sync::OnceLock;
 
-pub const PASSWORD: &str = "local acceptance password";
+/// Per-run random acceptance password; no fixed credential lives in source.
+pub fn password() -> &'static str {
+    static PASSWORD: OnceLock<String> = OnceLock::new();
+    PASSWORD.get_or_init(random_password)
+}
+
+pub fn random_password() -> String {
+    justobox_server::browser_auth::random_token().unwrap()[..32].to_owned()
+}
 
 pub fn new_login_key() -> String {
     justobox_server::browser_auth::random_token().unwrap()[..32].to_owned()
@@ -25,13 +30,7 @@ impl Browser {
     }
 
     pub fn provision(accounts: Accounts) -> Self {
-        let hash = Argon2::default()
-            .hash_password(
-                PASSWORD.as_bytes(),
-                &SaltString::encode_b64(b"fixture salt only").unwrap(),
-            )
-            .unwrap()
-            .to_string();
+        let hash = justobox_server::browser_auth::hash_password(password().as_bytes()).unwrap();
         accounts.stack.sql(&format!("INSERT INTO justobox.auth_identities (tenant_id,account_id,method,subject) VALUES (1,1,'password','one@example.test'),(1,2,'password','two@example.test'),(2,1,'password','other@example.test'); INSERT INTO justobox.password_credentials SELECT id,'{hash}' FROM justobox.auth_identities"));
         Self { accounts }
     }
@@ -64,7 +63,7 @@ impl Browser {
     }
 
     pub fn cookie(&self, username: &str) -> String {
-        let response = self.login(username, PASSWORD);
+        let response = self.login(username, password());
         assert_eq!(response.status, 200, "{}", response.body);
         response
             .headers

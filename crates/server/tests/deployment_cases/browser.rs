@@ -1,4 +1,4 @@
-use crate::fixture::{Accounts, Browser, Stack, PASSWORD};
+use crate::fixture::{password, random_password, Accounts, Browser, Stack};
 use serde_json::json;
 
 #[test]
@@ -57,17 +57,18 @@ fn when_a_user_signs_in_the_persistent_cookie_authorizes_only_their_mailbox() {
 #[ignore = "owns an isolated disposable Compose project"]
 fn when_password_is_wrong_unknown_or_disabled_login_fails_generically() {
     let browser = Browser::given();
-    for (username, password) in [
-        ("one@example.test", "incorrect password"),
-        ("unknown@example.test", PASSWORD),
+    let wrong = random_password();
+    for (username, attempt) in [
+        ("one@example.test", wrong.as_str()),
+        ("unknown@example.test", password()),
     ] {
-        let response = browser.login(username, password);
+        let response = browser.login(username, attempt);
         assert_eq!(response.status, 401);
         assert!(!response.headers.contains("Set-Cookie"));
         assert_eq!(response.body, "unauthorized\n");
     }
     browser.accounts.active(1, 1, false);
-    assert_eq!(browser.login("one@example.test", PASSWORD).status, 401);
+    assert_eq!(browser.login("one@example.test", password()).status, 401);
 }
 
 #[test]
@@ -136,7 +137,7 @@ fn when_viewing_devices_and_events_only_the_accounts_sessions_are_visible_and_re
         .unwrap()
         .iter()
         .any(|e| e["event"] == "session_revoked"));
-    assert!(!events.to_string().contains(PASSWORD));
+    assert!(!events.to_string().contains(password()));
     assert!(!events.to_string().contains("token_hash"));
 }
 
@@ -169,12 +170,12 @@ fn when_session_capacity_or_login_rate_is_exceeded_work_stays_bounded() {
     for _ in 0..8 {
         browser.cookie("one@example.test");
     }
-    assert_eq!(browser.login("one@example.test", PASSWORD).status, 401);
+    assert_eq!(browser.login("one@example.test", password()).status, 401);
     browser
         .accounts
         .stack
         .sql("UPDATE justobox.login_budget SET attempts=60");
-    assert_eq!(browser.login("two@example.test", PASSWORD).status, 429);
+    assert_eq!(browser.login("two@example.test", password()).status, 429);
     assert_eq!(browser.request("/live", None, None).status, 200);
 }
 
@@ -184,7 +185,7 @@ fn when_database_is_down_browser_auth_fails_closed_and_recovers() {
     let browser = Browser::given();
     let cookie = browser.cookie("one@example.test");
     browser.accounts.stack.compose(&["stop", "db"]);
-    assert_eq!(browser.login("one@example.test", PASSWORD).status, 503);
+    assert_eq!(browser.login("one@example.test", password()).status, 503);
     assert_eq!(browser.request("/account", Some(&cookie), None).status, 503);
     browser.accounts.stack.compose(&["start", "db"]);
     browser.accounts.stack.wait_ready(200);
@@ -199,7 +200,7 @@ fn when_sign_in_is_retried_only_the_latest_cookie_for_that_attempt_works() {
     let username = "one@example.test";
     let mut previous = None;
     for _ in 0..9 {
-        let response = browser.login_with_key(username, PASSWORD, key);
+        let response = browser.login_with_key(username, password(), key);
         assert_eq!(response.status, 200, "{}", response.body);
         let cookie = response
             .headers

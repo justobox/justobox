@@ -1,11 +1,10 @@
 use crate::fixture::{
-    reissue_link, register_account, register_with_password, setup_token, wire, HttpResponse,
-    SmtpConversation, Stack, PASSWORD,
+    password, random_password, reissue_link, register_account, register_with_password, setup_token,
+    wire, HttpResponse, SmtpConversation, Stack,
 };
 use serde_json::{json, Value};
 
 const EMAIL: &str = "first@example.test";
-const REPLACEMENT: &str = "replacement-pass-phrase-321";
 
 #[test]
 #[ignore = "owns an isolated disposable Compose project"]
@@ -37,7 +36,7 @@ fn when_an_empty_instance_is_claimed_only_one_admin_is_created_and_can_sign_in()
         post(
             &stack,
             "/session",
-            json!({"username": EMAIL, "password": PASSWORD})
+            json!({"username": EMAIL, "password": password()})
         )
         .status,
         200
@@ -89,8 +88,9 @@ fn when_setup_is_closed_setup_link_names_the_administrator_and_offers_a_reset() 
 fn when_the_administrator_password_is_forgotten_a_reset_link_restores_access_without_data_loss() {
     let mut stack = Stack::start();
     let cookie = given_administrator_with_mail_and_session(&mut stack);
-    assert_reset_replaces_its_predecessor_and_redeems_once(&stack);
-    assert_new_password_replaces_old_access_and_data_survives(&stack, &cookie);
+    let replacement = random_password();
+    assert_reset_replaces_its_predecessor_and_redeems_once(&stack, &replacement);
+    assert_new_password_replaces_old_access_and_data_survives(&stack, &cookie, &replacement);
     assert_reset_writes_require_a_claim(&stack);
 }
 
@@ -128,7 +128,7 @@ fn given_administrator_with_mail_and_session(stack: &mut Stack) -> String {
     let session = post(
         stack,
         "/session",
-        json!({"username": EMAIL, "password": PASSWORD}),
+        json!({"username": EMAIL, "password": password()}),
     );
     assert_eq!(session.status, 200);
     let cookie = session
@@ -147,22 +147,22 @@ fn issue_reset_link(stack: &Stack) -> String {
     setup_token(&output, stack.browser_origin())
 }
 
-fn assert_reset_replaces_its_predecessor_and_redeems_once(stack: &Stack) {
+fn assert_reset_replaces_its_predecessor_and_redeems_once(stack: &Stack, replacement: &str) {
     // Issuing a reset link replaces any outstanding link.
     let stale = issue_reset_link(stack);
     let fresh = issue_reset_link(stack);
-    assert_eq!(register_with_password(stack, EMAIL, &stale, REPLACEMENT).status, 403);
+    assert_eq!(register_with_password(stack, EMAIL, &stale, replacement).status, 403);
     // A mistyped administrator address is rejected without consuming the link.
     assert_eq!(
-        register_with_password(stack, "wrong@example.test", &fresh, REPLACEMENT).status,
+        register_with_password(stack, "wrong@example.test", &fresh, replacement).status,
         403
     );
-    let reset = register_with_password(stack, EMAIL, &fresh, REPLACEMENT);
+    let reset = register_with_password(stack, EMAIL, &fresh, replacement);
     assert_eq!(reset.status, 200);
     assert_eq!(reset.json()["outcome"], "password_reset");
     // The link is consumed by its successful use.
     assert_eq!(
-        register_with_password(stack, EMAIL, &fresh, REPLACEMENT).status,
+        register_with_password(stack, EMAIL, &fresh, replacement).status,
         403
     );
 }
@@ -203,12 +203,16 @@ fn assert_reset_writes_require_a_claim(stack: &Stack) {
     );
 }
 
-fn assert_new_password_replaces_old_access_and_data_survives(stack: &Stack, cookie: &str) {
+fn assert_new_password_replaces_old_access_and_data_survives(
+    stack: &Stack,
+    cookie: &str,
+    replacement: &str,
+) {
     assert_eq!(
         post(
             stack,
             "/session",
-            json!({"username": EMAIL, "password": PASSWORD})
+            json!({"username": EMAIL, "password": password()})
         )
         .status,
         401
@@ -217,7 +221,7 @@ fn assert_new_password_replaces_old_access_and_data_survives(stack: &Stack, cook
         post(
             stack,
             "/session",
-            json!({"username": EMAIL, "password": REPLACEMENT})
+            json!({"username": EMAIL, "password": replacement})
         )
         .status,
         200
