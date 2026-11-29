@@ -12,7 +12,7 @@ pub struct HttpResponse {
 
 impl HttpResponse {
     pub fn json(&self) -> Value {
-        assert_eq!(self.status, 200, "{}", self.body);
+        assert_eq!(self.status, 200, "expected a successful JSON response");
         assert!(self.headers.contains("Content-Type: application/json"));
         assert!(self.headers.contains("Cache-Control: no-store"));
         serde_json::from_str(&self.body).unwrap()
@@ -137,6 +137,18 @@ mod tests {
     use super::readiness_at;
     use std::io::{Read, Write};
     use std::net::TcpListener;
+
+    #[test]
+    fn when_json_request_fails_the_diagnostic_omits_the_response_body() {
+        let response = super::HttpResponse {
+            status: 403,
+            headers: String::new(),
+            body: "private response content".into(),
+        };
+        let panic = std::panic::catch_unwind(|| response.json()).unwrap_err();
+        let message = panic.downcast_ref::<String>().unwrap();
+        assert!(!message.contains(&response.body));
+    }
 
     #[test]
     fn when_readiness_listener_is_unavailable_the_probe_reports_unavailable() {
