@@ -87,7 +87,16 @@ or `JUSTOBOX_SECRET_DIR` to supply an existing credential directory. The files
 `bootstrap`, `migrator`, and `runtime` must each contain 32–1024 bytes without
 newlines or NULs. Keep these files private and backed up alongside the database.
 The startup helper restricts directory access to the current user (Unix mode
-0700, or a Windows ACL); newly created Unix files use mode 0600.
+0700, or a Windows ACL). On Unix, keep the three regular, unlinked password
+files in that private directory. The startup helper sets their mode to 0644 so
+the unprivileged service users can read the individual read-only Compose mounts.
+The directory permissions restrict access to those files on the host.
+
+If a previous first boot logged a permission error in `001_roles.sh`, check
+`docker compose logs db`. PostgreSQL runs initialization scripts only on an
+empty data directory. Use a fresh volume for a disposable stack. For a
+deployment with data, preserve the volume and recover the database roles with
+the original credentials before retrying startup.
 
 ```bash
 docker compose down                  # retain database volume

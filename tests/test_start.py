@@ -31,11 +31,24 @@ class Credentials(unittest.TestCase):
         self.assertEqual(before, self.deployment.secrets())
 
     @unittest.skipIf(os.name == "nt", "Unix modes; Windows uses an ACL")
-    def test_when_credentials_are_created_only_the_owner_can_access_them(self):
+    def test_when_credentials_are_prepared_compose_can_mount_them_from_a_private_directory(self):
+        self.given_credentials_are_prepared()
+        (self.deployment.directory / "migrator").chmod(0o600)
         self.given_credentials_are_prepared()
         self.assertEqual(stat.S_IMODE(self.deployment.directory.stat().st_mode), 0o700)
         for path in self.deployment.directory.iterdir():
-            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
+
+    @unittest.skipIf(os.name == "nt", "Unix bind-mount permissions")
+    def test_when_a_secret_is_linked_startup_preserves_the_target_permissions(self):
+        self.given_credentials_are_prepared()
+        migrator = self.deployment.directory / "migrator"
+        runtime = self.deployment.directory / "runtime"
+        runtime.unlink()
+        migrator.chmod(0o600)
+        os.link(migrator, runtime)
+        self.assertNotEqual(self.deployment.prepare().returncode, 0)
+        self.assertEqual(stat.S_IMODE(migrator.stat().st_mode), 0o600)
 
     def test_when_one_secret_is_missing_startup_refuses_to_rotate_it(self):
         self.given_credentials_are_prepared()

@@ -4,6 +4,7 @@ import argparse
 import os
 from pathlib import Path
 import secrets
+import stat
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,6 +23,29 @@ def restrict_directory(directory):
         directory.chmod(0o700)
 
 
+def validate_secret(secret):
+    value = secret.read(1025)
+    if not 32 <= len(value) <= 1024 or any(byte in value for byte in (b"\n", b"\r", b"\0")):
+        raise ValueError("Secrets must be 32-1024 bytes without newlines or NULs")
+
+
+def prepare_secret_for_mount(path):
+    if os.name == "nt":
+        with path.open("rb") as secret:
+            validate_secret(secret)
+        return
+
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, "rb") as secret:
+        info = os.fstat(secret.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("Each secret must be a regular file without links")
+        validate_secret(secret)
+        # Compose bind-mounts each inode read-only, outside the private directory.
+        # PostgreSQL and Justobox read the mounts as different unprivileged users.
+        os.fchmod(secret.fileno(), 0o644)
+
+
 def prepare_credentials(directory):
     directory.mkdir(parents=True, exist_ok=True)
     restrict_directory(directory)
@@ -35,9 +59,7 @@ def prepare_credentials(directory):
             with os.fdopen(descriptor, "w", encoding="ascii") as output:
                 output.write(secrets.token_hex(32))
     for path in files:
-        value = path.read_bytes()
-        if not 32 <= len(value) <= 1024 or any(byte in value for byte in (b"\n", b"\r", b"\0")):
-            raise ValueError("Secrets must be 32-1024 bytes without newlines or NULs")
+        prepare_secret_for_mount(path)
 
 
 def main():
