@@ -69,16 +69,25 @@ fn accept_data(wire: &mut BufReader<impl Read + Write>) {
     wire.get_mut().write_all(b"250 Accepted\r\n").unwrap();
 }
 
-fn attempt(reply: &'static [u8]) -> (&'static str, Option<i32>) {
+fn attempt(name: &str, test_ca: Option<&str>, reply: &'static [u8]) -> (&'static str, Option<i32>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    let (client, server) = tls_configs();
+    let (strict, server) = tls_configs();
+    let client = if let Some(test_ca) = test_ca {
+        let ca = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(test_ca);
+        Arc::new(
+            super::super::direct::test_tls::client(super::super::config::roots(&ca).unwrap())
+                .unwrap(),
+        )
+    } else {
+        strict
+    };
     let worker = std::thread::spawn(move || {
         serve(super::super::accept_test_socket(listener), server, reply);
     });
     let result = direct(
         &client,
-        "localhost".try_into().unwrap(),
+        name.to_owned().try_into().unwrap(),
         address,
         "mail.example.test",
         SENDER,
@@ -91,12 +100,18 @@ fn attempt(reply: &'static [u8]) -> (&'static str, Option<i32>) {
 
 #[test]
 fn mail_server_acceptance_after_starttls_records_delivery() {
-    assert_eq!(attempt(b"250 Recipient OK\r\n"), ("delivered", Some(250)));
+    assert_eq!(
+        attempt("localhost", None, b"250 Recipient OK\r\n"),
+        ("delivered", Some(250))
+    );
 }
 
 #[test]
 fn temporary_mail_server_rejection_keeps_recipient_pending() {
-    assert_eq!(attempt(b"450 Try again\r\n"), ("pending", Some(450)));
+    assert_eq!(
+        attempt("localhost", None, b"450 Try again\r\n"),
+        ("pending", Some(450))
+    );
 }
 
 #[test]
@@ -162,4 +177,28 @@ fn a_certificate_for_another_host_never_receives_the_envelope() {
     );
     assert_eq!(result.stored(), ("pending", None));
     server.join().unwrap();
+}
+
+#[test]
+fn one_shot_delivers_over_starttls_with_a_mismatched_certificate_name() {
+    assert_eq!(
+        attempt(
+            "wrong.example.test",
+            Some("tests/submission_support/cert.pem"),
+            b"250 Recipient OK\r\n"
+        ),
+        ("delivered", Some(250))
+    );
+}
+
+#[test]
+fn one_shot_delivers_over_starttls_with_an_untrusted_certificate_issuer() {
+    assert_eq!(
+        attempt(
+            "wrong.example.test",
+            Some("tests/submission_support/unrelated-root.pem"),
+            b"250 Recipient OK\r\n",
+        ),
+        ("delivered", Some(250))
+    );
 }

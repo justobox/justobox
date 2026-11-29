@@ -46,7 +46,7 @@ impl Config {
             return Err("invalid outbound sender".into());
         }
         let route = if direct {
-            Route::Direct(super::direct::Config::load()?)
+            Route::Direct(super::direct::Config::load(super::direct::Mode::Queued)?)
         } else {
             Route::Relay(RelayTransport::load()?)
         };
@@ -80,6 +80,14 @@ impl RelayTransport {
 }
 
 pub(super) fn tls(ca: &Path) -> Result<Arc<rustls::ClientConfig>, Error> {
+    Ok(Arc::new(
+        rustls::ClientConfig::builder()
+            .with_root_certificates(roots(ca)?)
+            .with_no_client_auth(),
+    ))
+}
+
+pub(super) fn roots(ca: &Path) -> Result<rustls::RootCertStore, Error> {
     let mut bytes = Vec::new();
     std::fs::File::open(ca)?
         .take(262145)
@@ -94,11 +102,7 @@ pub(super) fn tls(ca: &Path) -> Result<Arc<rustls::ClientConfig>, Error> {
     if roots.is_empty() {
         return Err("relay CA bundle empty".into());
     }
-    Ok(Arc::new(
-        rustls::ClientConfig::builder()
-            .with_root_certificates(roots)
-            .with_no_client_auth(),
-    ))
+    Ok(roots)
 }
 
 fn authentication(credentials: Option<RelayCredentials>) -> Result<Option<String>, Error> {
