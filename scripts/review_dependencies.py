@@ -40,6 +40,10 @@ WASITE_NOTICE = (
 )
 SUPPLEMENTAL_NOTICES = {
     ("wasite", "0.1.0"): WASITE_NOTICE,
+    ("wasite", "1.0.2"): (
+        "https://raw.githubusercontent.com/ardaku/wasite/"
+        "3f7d6ad926848cd52c8d2142fdb2f43ab01ae8ec/LICENSE_MIT.txt"
+    ),
     (
         "jni",
         "0.22.4",
