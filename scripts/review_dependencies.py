@@ -54,6 +54,12 @@ SUPPLEMENTAL_NOTICES = {
     ): "https://raw.githubusercontent.com/jni-rs/jni-sys/64d77b7a5f119d7b55b4e2c169a4668067ff59e6/LICENSE-MIT",
 }
 APACHE_SELECTIONS = {"Apache-2.0", "Apache-2.0 OR BSL-1.0"}
+DEFERRED_REVIEW = "Pending upstream clarification"
+DEFERRED_PACKAGES = {
+    ("objc2-core-foundation", "0.3.2"),
+    ("objc2-system-configuration", "0.3.2"),
+}
+DEFERRED_EXPRESSION = "Zlib OR Apache-2.0 OR MIT"
 PACKAGE_SELECTIONS = {
     ("object_store", "0.12.4", "MIT/Apache-2.0"): "Apache-2.0",
 }
@@ -62,6 +68,10 @@ PACKAGE_SELECTIONS = {
 def selected_terms(declared, package=()):
     if declared not in ALLOWED:
         raise ValueError(f"Unreviewed license expression: {declared}")
+    if package in DEFERRED_PACKAGES:
+        if declared != DEFERRED_EXPRESSION:
+            raise ValueError(f"Unreviewed license change for {' '.join(package)}: {declared}")
+        return DEFERRED_REVIEW
     if selected := PACKAGE_SELECTIONS.get((*package, declared)):
         return selected
     return declared_selection(declared)
@@ -136,7 +146,10 @@ def review_package(package):
     text = "\n".join(
         path.read_text(encoding="utf-8") for path in destination.rglob("*") if path.is_file()
     )
-    verify_notices(selected, text)
+    if selected == DEFERRED_REVIEW:
+        print(f"Deferred license review for {name} {version}: {DEFERRED_REVIEW}.")
+    else:
+        verify_notices(selected, text)
     revision, unsafe_files = source_details(Path(package["manifest_path"]).parent)
     return {
         "Component": name,
@@ -146,7 +159,7 @@ def review_package(package):
         "Revision": revision,
         "Declared": package["license"],
         "Selected": selected,
-        "Obligations": "Retain copyright/license notices and attribution/NOTICE; include required Unicode/BSD/ISC/Apache terms; mark Apache changes; no BSD endorsement",
+        "Obligations": DEFERRED_REVIEW if selected == DEFERRED_REVIEW else "Retain copyright/license notices and attribution/NOTICE; include required Unicode/BSD/ISC/Apache terms; mark Apache changes; no BSD endorsement",
         "NoticeSource": notice_source,
         "RustFilesMentioningUnsafe": unsafe_files,
     }
@@ -169,7 +182,7 @@ def main():
         writer = csv.DictWriter(output, fieldnames=rows[0].keys())
         writer.writeheader()
         writer.writerows(rows)
-    print(f"Reviewed {len(rows)} locked dependencies; selected reviewed non-copyleft terms.")
+    print(f"Reviewed {len(rows)} locked dependencies; see inventory for license selections and deferred reviews.")
 
 
 if __name__ == "__main__":
