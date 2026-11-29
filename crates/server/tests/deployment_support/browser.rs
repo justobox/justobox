@@ -24,7 +24,7 @@ impl Browser {
         Self::provision(Accounts { stack })
     }
 
-    fn provision(accounts: Accounts) -> Self {
+    pub fn provision(accounts: Accounts) -> Self {
         let hash = Argon2::default()
             .hash_password(
                 PASSWORD.as_bytes(),

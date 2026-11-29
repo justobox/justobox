@@ -7,6 +7,8 @@ Unit and functional tests live in Rust with their protocol clients and domain/da
 ```bash
 # Local application HTTP tests; no Docker required.
 cargo test --locked
+# Run the CI mailbox and browser sequence.
+bash scripts/check-mailbox-browser.sh
 # Native acceptance runner; owns every Compose project and disposable volume.
 cargo test --locked --test deployment -- --ignored --test-threads=2
 # Check the Compose model without creating containers or volumes.
@@ -32,7 +34,7 @@ The deployment runner requires local Rust, Docker Compose with Linux containers,
 
 Each case reserves a unique project name and private credential directory, publishes HTTP/SMTP on ephemeral loopback ports, and creates its own database volume. Its only Compose override is `compose.test.yaml`. The runtime never receives the bootstrap credential. Tests provision through `psql` inside their own database container; no host database port is published. Rust `Drop` removes the owned project and volume on normal return or panic, including failed setup. If Docker teardown fails, it reports the project name and retains credentials for recovery. Abrupt termination of the test runner cannot run destructors; clean up that reported/identified test project explicitly. A secondary restore stack owns a separate empty volume.
 
-The original 10 Rust storage tests still run inside the isolated builder service from `compose.test.yaml`, supplied by the Rust recovery fixture. They remain ignored in local `cargo test` because their database is intentionally private. The 126 host deployment cases are also explicitly ignored in ordinary builds; the command above runs them. Docker builds compile and lint all targets, run the 25 Node HTTP acceptance cases against the built server binary, and run the four local readiness-fixture boundary tests, one injected-disconnection fixture case, seven MIME cases and four local TLS submission cases, plus eight local DKIM signing/record cases. No fixture requires a live deployment. The [relay increment](outbound.md#verification) records outbound acceptance coverage and review status. The [DKIM increment](dkim.md#verification) adds four isolated worker cases for signed dispatch, configuration recovery, lost-acknowledgement retry/selector changes, and local rejection without unsigned fallback.
+The Ubuntu binary build workflow runs the 10 Rust mailbox tests in the `mailbox-tests` service before starting browser acceptance. The Rust fixture builds the Compose images once, runs migrations against disposable PostgreSQL, then replaces the database volume before starting the browser stack with the built images. The Ansible validation job runs in parallel with its own disposable fixtures. The full deployment command above also runs the ignored recovery and protocol cases. RustFS has its own integration fixture and is started separately when testing object storage.
 
 ## Migration coverage
 
