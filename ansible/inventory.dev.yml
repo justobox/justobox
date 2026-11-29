@@ -1,0 +1,6 @@
+---
+dev:
+  hosts:
+    dev.justobox.com:
+      ansible_user: vds203
+      ansible_port: 22

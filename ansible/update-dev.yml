@@ -1,0 +1,116 @@
+---
+- name: Update the application on the provisioned dev server
+  hosts: dev
+  become: true
+  vars:
+    listeners: [http, smtp, submission]
+    install_dir: /usr/local/lib/justobox
+  tasks:
+    - name: Check that the provisioned listeners are enabled
+      ansible.builtin.command:
+        argv: [systemctl, is-enabled, "justobox-{{ item }}.service"]
+      loop: "{{ listeners }}"
+      changed_when: false
+
+    - name: Confirm the provisioned firewall service is already active
+      ansible.builtin.command:
+        argv: [systemctl, is-active, justobox-firewall.service]
+      changed_when: false
+
+    - name: Stage and install the build
+      block:
+        - name: Allocate staging inside the installation directory
+          ansible.builtin.tempfile:
+            state: directory
+            path: "{{ install_dir }}"
+          register: stage
+
+        - name: Allow the migration account to traverse staging
+          ansible.builtin.file:
+            path: "{{ stage.path }}"
+            mode: '0711'
+
+        - name: Stage the new executable
+          ansible.builtin.copy:
+            src: "{{ justobox_bundle }}/justobox-server"
+            dest: "{{ stage.path }}/justobox-server"
+            mode: '0755'
+
+        - name: Stage the matching web assets
+          ansible.builtin.copy:
+            src: "{{ justobox_bundle }}/web/"
+            dest: "{{ stage.path }}/web/"
+            mode: '0644'
+            directory_mode: '0755'
+
+        - name: Apply migrations before installing the build
+          become_user: justobox-migrator
+          ansible.builtin.command:
+            argv: ["{{ stage.path }}/justobox-server", migrate]
+          environment:
+            JUSTOBOX_DB_HOST: '127.0.0.1'
+            JUSTOBOX_DB_PASSWORD_FILE: /etc/justobox/migrator.password
+            JUSTOBOX_BROWSER_ORIGIN: https://dev.justobox.com
+          no_log: true
+          changed_when: false
+
+        - name: Check if a previous web directory is present
+          ansible.builtin.stat:
+            path: "{{ install_dir }}/web"
+          register: previous_web
+
+        - name: Retire the previous web directory
+          ansible.builtin.command:
+            argv: [mv, -T, "{{ install_dir }}/web", "{{ stage.path }}/previous-web"]
+          when: previous_web.stat.exists
+
+        - name: Install the matching binary and web directory
+          block:
+            - name: Move the staged web directory into place
+              ansible.builtin.command:
+                argv: [mv, -T, "{{ stage.path }}/web", "{{ install_dir }}/web"]
+
+            - name: Install the verified executable
+              ansible.builtin.command:
+                argv: [mv, -T, "{{ stage.path }}/justobox-server", "{{ install_dir }}/justobox-server"]
+          rescue:
+            - name: Preserve the old assets if recovery is interrupted
+              ansible.builtin.set_fact:
+                keep_stage: true
+            - name: Move any installed web assets back to staging
+              ansible.builtin.command:
+                argv: [mv, -T, "{{ install_dir }}/web", "{{ stage.path }}/rejected-web"]
+              when: ansible_failed_task.name == 'Install the verified executable'
+
+            - name: Restore the previous web directory
+              ansible.builtin.command:
+                argv: [mv, -T, "{{ stage.path }}/previous-web", "{{ install_dir }}/web"]
+              when: previous_web.stat.exists
+
+            - name: Mark recovery complete
+              ansible.builtin.set_fact:
+                keep_stage: false
+
+            - name: Report that the update failed
+              ansible.builtin.fail:
+                msg: The build could not be installed. The previous web directory was restored if present.
+
+        - name: Restart the application listeners
+          ansible.builtin.systemd_service:
+            name: "justobox-{{ item }}"
+            state: restarted
+          loop: "{{ listeners }}"
+
+        - name: Check HTTP readiness
+          ansible.builtin.uri:
+            url: http://127.0.0.1:8080/ready
+          register: readiness
+          retries: 10
+          delay: 2
+          until: readiness.status == 200
+      always:
+        - name: Remove staging
+          ansible.builtin.file:
+            path: "{{ stage.path }}"
+            state: absent
+          when: stage.path is defined and not (keep_stage | default(false))
