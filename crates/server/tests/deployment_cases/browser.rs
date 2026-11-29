@@ -1,10 +1,22 @@
-use crate::fixture::{Browser, PASSWORD};
+use crate::fixture::{Accounts, Browser, Stack, PASSWORD};
 use serde_json::json;
 
 #[test]
 #[ignore = "owns isolated Compose resources and requires pinned Playwright Chromium"]
 fn when_using_the_browser_password_login_inbox_downloads_and_device_controls_work() {
     let mut browser = Browser::given();
+    crate::fixture::exercise_ui(&mut browser);
+}
+
+#[test]
+#[ignore = "owns an isolated Compose project and requires pinned Playwright Chromium"]
+fn mailbox_then_browser() {
+    let stack = Stack::start_mailbox();
+    stack.sql("INSERT INTO justobox.accounts (tenant_id,account_id,address) SELECT 1,n,'account' || n || '@example.test' FROM generate_series(1,10) n; INSERT INTO justobox.accounts VALUES (1,102,'other@example.test',true),(2,202,'other-tenant@example.test',true),(2,2,'same-id@example.test',true),(2,207,'second-recipient@example.test',true),(1,11,'disabled@example.test',false)");
+    stack.run_mailbox_tests();
+
+    stack.start_browser_with_clean_database();
+    let mut browser = Browser::provision(Accounts::provision(stack));
     crate::fixture::exercise_ui(&mut browser);
 }
 

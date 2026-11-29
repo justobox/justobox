@@ -67,6 +67,8 @@ Update artifact/package pins and rerun to deploy approved versions. NGINX's exac
 
 ## Local verification
 
+The Ubuntu binary build workflow runs PostgreSQL bootstrap and playbook validation in a parallel Ansible job. Run `bash ansible/tests/check-container.sh` to use the same disposable validation container locally.
+
 `tests/check.sh` requires a disposable Docker container with `NET_ADMIN`, NGINX, nftables, OpenSSL, Bash, and the pinned controller tools, with this checkout as its working directory. It refuses ordinary host execution. Inside that container:
 
 ```sh
