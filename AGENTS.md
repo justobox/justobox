@@ -1,30 +1,14 @@
 # Repository instructions
 
-Implement application logic, workflows, and transaction orchestration in Rust.
-Use PostgreSQL for schema, constraints, and parameterized data operations.
-Use stored functions or PL/pgSQL only for a critical database boundary that
-Rust and ordinary SQL cannot enforce without weakening guarantees or granting
-broader privileges.
-Document the specific reason beside each exception.
+Implement application logic, workflows, and transaction orchestration in Rust. Use PostgreSQL for schema, constraints, and parameterized data operations. Use stored functions or PL/pgSQL only for a critical database boundary that Rust and ordinary SQL cannot enforce without weakening guarantees or granting broader privileges. Document the specific reason beside each exception.
 
-Define structured request, response, and persisted payload schemas with typed
-Rust structs or enums and Serde. Deserialize directly into those types and
-serialize from them. Do not hand-parse structured payloads using generic JSON
-values, string operations, or ad hoc field extraction.
+Define structured request, response, and persisted payload schemas with typed Rust structs or enums and Serde. Deserialize directly into those types and serialize from them. Do not hand-parse structured payloads using generic JSON values, string operations, or ad hoc field extraction.
 
-Keep business rules and workflow decisions separate from persistence. Put SQL,
-database transactions, and row mapping in repository modules. Call typed
-repository operations from the business layer and keep transport handling at
-the boundary.
+Keep business rules and workflow decisions separate from persistence. Put SQL, database transactions, and row mapping in repository modules. Call typed repository operations from the business layer and keep transport handling at the boundary.
 
-Prioritize a clear, low-friction user experience in every change. Check what a
-new user sees on first run, whether the next action is obvious, and whether
-errors give the user a concrete way to recover.
+Prioritize a clear, low-friction user experience in every change. Check what a new user sees on first run, whether the next action is obvious, and whether errors give the user a concrete way to recover.
 
-Use the locally vendored Alpine CSP bundle for browser event bindings and
-state-driven rendering. Keep component state and request handling in typed
-TypeScript. Bind events and render state with Alpine directives, and render
-untrusted text with `x-text`.
+Use the locally vendored Alpine CSP bundle for browser event bindings and state-driven rendering. Keep component state and request handling in typed TypeScript. Bind events and render state with Alpine directives, and render untrusted text with `x-text`.
 
 For every request, read and apply the repository's [$challenge-tdd-review skill](.agents/skills/challenge-tdd-review/SKILL.md). For implementation requests, use exactly one reviewer agent for code and security review, reuse that same agent for every re-review, return feedback to the primary implementer, and resolve findings before finishing. Do not spawn additional review agents for specialties or iterations. For questions and planning, apply its proportional assessment steps.
 
@@ -34,17 +18,11 @@ Go challenging and re-asking on sub-optimal, contradictory behaviour.
 
 Start every new feature in a dedicated Git worktree and feature branch before editing. Inspect existing worktrees and choose the correct base; preserve unrelated work. Keep implementation, tests, reviews, and the final diff in that worktree. Do not commit or merge without the applicable authorization.
 
-Keep unit tests and functional tests in the implementation language (Rust for
-Justobox), including protocol clients, domain fixtures, and database fixtures.
-Acceptance tests for the HTTP API and the web surface run in the pinned
-Node.js toolchain under `tests/ui`: browser UI through Playwright and
-wire-level HTTP through `tests/ui/http.mts`. Their compiled output stays
-committed so host and CI runners can start them directly with Node. Keep
-Python tests for Python automation. A deployment script may start tools, but
-must not become a parallel application test framework. Preserve coverage when
-migrating existing tests.
+Keep unit tests and functional tests in the implementation language (Rust for Justobox), including protocol clients, domain fixtures, and database fixtures. Acceptance tests for the HTTP API and the web surface run in the pinned Node.js toolchain under `tests/ui`: browser UI through Playwright and wire-level HTTP through `tests/ui/http.mts`. Their compiled output stays committed so host and CI runners can start them directly with Node. Keep Python tests for Python automation. A deployment script may start tools, but must not become a parallel application test framework. Preserve coverage when migrating existing tests.
 
 Keep instructions and documentation portable. Use relative links for repository files and skill names for installed skills; do not hard-code usernames, drive letters, or machine-specific absolute paths. Prefer Unix-style paths with forward slashes. Resolve local paths from the current environment when needed.
+
+Write prose txt and Markdown documents with one line per paragraph. Do not insert manual line breaks inside a paragraph; separate paragraphs with a blank line. Reflow prose only; keep fenced code blocks, tables, headings, and list markers verbatim when rewrapping. Never reflow machine-readable manifests, test fixtures, or vendored third-party files.
 
 Follow Unix-style conventions for repository automation. Use Bash scripts, or Python 3 when it improves readability and testability. Use `uv` to manage the Python interpreter and run Python scripts and tests locally. For standalone scripts, use `uv run --no-project python path/to/script.py`. Prefer Python's standard library and add tests for Python automation. Do not introduce PowerShell scripts; migrate existing ones when changing them. Use LF line endings for shell scripts and mark directly invoked shell scripts executable.
 
