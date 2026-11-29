@@ -1,4 +1,4 @@
-use super::{Browser, SmtpConversation, PASSWORD};
+use super::{password, Browser, SmtpConversation};
 use serde_json::{json, Value};
 use std::{
     io::{BufRead, BufReader, Write},
@@ -19,7 +19,7 @@ pub fn exercise_ui(browser: &mut Browser) {
     writeln!(
         input,
         "{}",
-        json!({"url":browser.accounts.stack.browser_origin(),"password":PASSWORD})
+        json!({"url":browser.accounts.stack.browser_origin(),"password":password()})
     )
     .unwrap();
     let mut passed = false;

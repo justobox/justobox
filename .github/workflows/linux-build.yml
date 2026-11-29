@@ -22,10 +22,8 @@ jobs:
           persist-credentials: false
       - run: python3 scripts/test-dev-build.py
       - run: bash scripts/check-linux.sh
-      - name: Run browser acceptance tests
-        run: |
-          npm exec --prefix tests/ui -- playwright install --with-deps chromium
-          cargo test --locked --test deployment browser::when_using_the_browser -- --ignored --test-threads=1
+      - name: Run mailbox integration and browser acceptance
+        run: bash scripts/check-mailbox-browser.sh
       - run: cargo build --locked --release --bin justobox-server
         if: github.event_name == 'pull_request'
       - name: Package the verified main build
@@ -37,3 +35,20 @@ jobs:
           name: justobox-dev
           path: target/linux-release/*
           if-no-files-found: error
+
+  ansible:
+    name: Ansible validation
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      RUSTUP_TOOLCHAIN: stable
+      RUST_BACKTRACE: "1"
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Run PostgreSQL bootstrap tests
+        run: cargo test --locked --test ansible_database -- --ignored --test-threads=1
+      - name: Validate provisioning playbooks
+        run: bash ansible/tests/check-container.sh

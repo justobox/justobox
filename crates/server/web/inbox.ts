@@ -120,14 +120,20 @@ function parseList<T>(value: unknown, field: string, parseItem: (item: unknown) 
 interface SendOutcome {
   local: number;
   queued: number;
+  undo: { id: string; remainingMs: number } | null;
 }
 
 function parseSendOutcome(value: unknown): SendOutcome | null {
   if (!isObject(value)) return null;
   const local = value["local"], queued = value["queued"];
+  const id = value.sendId, remainingMs = value.undoRemainingMs;
+  const undo = typeof id === 'string' && /^[1-9][0-9]*$/.test(id)
+      && typeof remainingMs === 'number' && Number.isSafeInteger(remainingMs)
+      && remainingMs > 0
+    ? { id, remainingMs } : null;
   return typeof local === "number" && Number.isSafeInteger(local) && local >= 0
       && typeof queued === "number" && Number.isSafeInteger(queued) && queued >= 0 && local + queued > 0
-    ? { local, queued } : null;
+    ? { local, queued, undo } : null;
 }
 
 interface SentRecipient {
@@ -135,6 +141,19 @@ interface SentRecipient {
   kind: string;
   status: string;
   attempts: number;
+}
+
+function undoOutcome(recipients: SentRecipient[]): string {
+  const stopped = recipients.filter(recipient => recipient.status === 'cancelled').length;
+  const local = recipients.filter(recipient => recipient.kind === 'local').length;
+  const handedOff = recipients.filter(recipient => recipient.kind === 'remote' && recipient.status === 'delivered').length;
+  const pending = recipients.filter(recipient => recipient.status === 'pending').length;
+  return [
+    stopped ? `Stopped delivery to ${stopped} recipient${stopped === 1 ? '' : 's'}.` : 'No deliveries stopped.',
+    local === 1 ? '1 local delivery remains.' : local > 1 ? `${local} local deliveries remain.` : '',
+    handedOff ? `External servers accepted ${handedOff} before Undo.` : '',
+    pending ? `${pending} external deliveries are still queued.` : '',
+  ].filter(Boolean).join(' ');
 }
 
 interface SentItem {
@@ -183,6 +202,9 @@ interface InboxState {
   loginKey: string | null;
   sendKey: string | null;
   sendStatus: string;
+  undoId: string | null;
+  undoBusy: boolean;
+  undoTimer: number | null;
   sendPayload: string | null;
   to: string;
   subject: string;
@@ -213,6 +235,11 @@ interface InboxState {
   api(path: string, body?: unknown, epoch?: number): Promise<unknown>;
   resetComposer(): void;
   sendMail(): Promise<void>;
+  offerUndo(undo: SendOutcome['undo']): void;
+  undoSend(): Promise<void>;
+  isFailedRecipient(recipient: SentRecipient): boolean;
+  hasFailedRecipients(item: SentItem): boolean;
+  prepareRetry(item: SentItem, event: Event): Promise<void>;
   signIn(event: Event): Promise<void>;
   signOut(): Promise<void>;
   refresh(): Promise<void>;
@@ -236,6 +263,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
     showSent: false, loadingSent: false, sentItems: [], sentStatus: '',
     sentBody: null, sentSelection: 0, sentNext: null,
     account: null, status: '', connection: '', busy: false, pendingLogout: false, signingOut: false,
+    undoId: null, undoBusy: false, undoTimer: null,
     composing: false, sending: false, loginKey: null, sendKey: null, sendStatus: "", sendPayload: null,
     to: "", subject: "", message: "",
     messages: [], text: '', attachments: [], selected: null, position: 0,
@@ -259,7 +287,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
     },
     clearAccount() {
       this.requests.abort(); this.requests = new AbortController();
-      this.resetComposer();
+      this.resetComposer(); this.offerUndo(null); this.undoBusy = false;
       this.showSent = false; this.loadingSent = false; this.sentItems = [];
       this.sentStatus = ''; this.sentBody = null; this.sentSelection++; this.sentNext = null;
       this.epoch++; this.selection++; this.account = null; this.messages = [];
@@ -337,8 +365,71 @@ function inboxState(): InboxState & ThisType<InboxState> {
       this.composing = false; this.sending = false; this.sendKey = null; this.sendPayload = null;
       this.sendStatus = ''; this.to = ''; this.subject = ''; this.message = '';
     },
+    offerUndo(undo) {
+      if (this.undoTimer !== null) window.clearTimeout(this.undoTimer);
+      this.undoTimer = null;
+      this.undoId = null;
+      if (!undo) return;
+      this.undoId = undo.id;
+      this.undoTimer = window.setTimeout(() => this.offerUndo(null), undo.remainingMs);
+    },
+    async undoSend() {
+      const id = this.undoId, epoch = this.epoch;
+      if (!id || this.undoBusy) return;
+      this.undoBusy = true;
+      try {
+        const response = await fetch('/compose/undo/' + id, {
+          method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: this.requests.signal
+        });
+        if (!response.ok) throw new Error('Undo unavailable');
+        const recipients: unknown = await response.json();
+        if (!Array.isArray(recipients) || !recipients.every(isSentRecipient)) throw new Error('Invalid Undo response');
+        if (this.epoch !== epoch) return;
+        this.offerUndo(null);
+        this.sendStatus = undoOutcome(recipients);
+        const item = this.sentItems.find(item => item.id === id);
+        if (item) item.recipients = recipients;
+      } catch {
+        if (this.epoch === epoch) this.sendStatus = 'Undo could not be confirmed. Check Sent for delivery status.';
+      } finally {
+        if (this.epoch === epoch) this.undoBusy = false;
+      }
+    },
+    isFailedRecipient(recipient) {
+      return recipient.status === 'failed';
+    },
+    hasFailedRecipients(item) {
+      return item.recipients.some(recipient => this.isFailedRecipient(recipient));
+    },
+    async prepareRetry(item, event) {
+      if (this.composing || this.sending || !(event.target instanceof HTMLFormElement)) return;
+      const selected = new FormData(event.target).getAll('recipient');
+      const addresses = item.recipients
+        .filter(recipient => this.isFailedRecipient(recipient) && selected.includes(recipient.address))
+        .map(recipient => recipient.address);
+      if (!addresses.length) {
+        this.sentStatus = 'Select at least one failed recipient.';
+        return;
+      }
+      const epoch = this.epoch, selection = ++this.sentSelection;
+      this.sentStatus = 'Loading message for resend...';
+      try {
+        const body = await this.api('/sent/message/' + item.id, undefined, epoch);
+        if (epoch !== this.epoch || selection !== this.sentSelection) return;
+        if (!isCurrentSentResponse(body, this.account) || typeof body.text !== 'string') throw new Error('Invalid Sent message');
+        this.sentStatus = '';
+        if (this.composing) return;
+        this.resetComposer();
+        this.to = addresses.join(', '); this.subject = item.subject; this.message = body.text;
+        this.composing = true;
+      } catch {
+        if (epoch === this.epoch && selection === this.sentSelection) {
+          this.sentStatus = 'Unable to load this message. Refresh Sent and try again.';
+        }
+      }
+    },
     async sendMail() {
-      if (!this.account || this.sending) return;
+      if (!this.account || this.sending || this.undoBusy) return;
       const epoch = this.epoch;
       if (!this.sendKey) {
         this.sendPayload = JSON.stringify({
@@ -376,6 +467,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
         if (!outcome) throw new Error("Invalid send response");
         const { local, queued } = outcome;
         this.resetComposer();
+        this.offerUndo(outcome.undo);
         this.sendStatus = [local && 'Delivered locally.', queued && 'Queued for external delivery.']
           .filter(Boolean).join(' ');
       } catch {

@@ -74,8 +74,10 @@ fn check_password(
     let hash: Option<String> = row.get(3);
     static DUMMY: OnceLock<String> = OnceLock::new();
     if DUMMY.get().is_none() {
-        let hash = hash_password(b"unknown identity dummy password")
-            .map_err(|_| LoginFailure::Unavailable)?;
+        // Random dummy material equalizes unknown-identity verification cost
+        // without embedding a fixed password in the binary.
+        let dummy = random_token().map_err(|_| LoginFailure::Unavailable)?;
+        let hash = hash_password(dummy.as_bytes()).map_err(|_| LoginFailure::Unavailable)?;
         let _ = DUMMY.set(hash);
     }
     let dummy = DUMMY.get().ok_or(LoginFailure::Unavailable)?;

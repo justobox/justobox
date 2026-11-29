@@ -1,4 +1,4 @@
-use crate::mailbox::Error;
+use crate::{configuration::SEND_UNDO_SECONDS, mailbox::Error};
 use postgres::{Row, Transaction};
 
 pub(super) fn authorize(tx: &mut Transaction<'_>, token: &str, sender: &str) -> Result<(), Error> {
@@ -14,7 +14,7 @@ pub(super) fn authorize(tx: &mut Transaction<'_>, token: &str, sender: &str) -> 
     Ok(())
 }
 
-pub(super) fn maintain(tx: &mut Transaction<'_>) -> Result<(), Error> {
+pub(super) fn maintain(tx: &mut Transaction<'_>, sender: &str) -> Result<(), Error> {
     tx.execute(
         "DELETE FROM justobox.outbound_queue WHERE id IN (
             SELECT id FROM justobox.outbound_queue WHERE completed_at < now()-interval '7 days'
@@ -22,8 +22,23 @@ pub(super) fn maintain(tx: &mut Transaction<'_>) -> Result<(), Error> {
         )",
         &[],
     )?;
+    finish_browser_undos(tx, sender)?;
     crate::mail_submission::sent::purge_expired(tx)?;
     initialize(tx, None)
+}
+
+fn finish_browser_undos(tx: &mut Transaction<'_>, sender: &str) -> Result<(), Error> {
+    let requests = tx.query(
+        "SELECT q.id FROM justobox.browser_undo_requests u
+         JOIN justobox.sent_messages m ON m.id=u.send_id
+         JOIN justobox.outbound_queue q ON q.id=m.queue_id
+         WHERE q.sender=$1 AND q.completed_at IS NULL ORDER BY q.id LIMIT 10",
+        &[&sender],
+    )?;
+    for row in requests {
+        cancel(tx, sender, row.get(0))?;
+    }
+    Ok(())
 }
 
 fn initialize(tx: &mut Transaction<'_>, queue_id: Option<i64>) -> Result<(), Error> {
@@ -46,9 +61,11 @@ pub(super) fn claim(tx: &mut Transaction<'_>, sender: &str) -> Result<Option<Row
             d.attempts,(extract(epoch FROM now())-extract(epoch FROM q.created_at))::double precision AS age_seconds
         FROM justobox.outbound_deliveries d JOIN justobox.outbound_queue q ON q.id=d.queue_id
         WHERE d.status='pending' AND d.next_attempt_at<=now()
-          AND q.sender=$1 AND q.completed_at IS NULL AND q.created_at+interval '30 seconds'<=now()
+          AND q.sender=$1 AND q.completed_at IS NULL AND q.created_at+make_interval(secs=>$2::integer)<=now()
+          AND NOT EXISTS (SELECT 1 FROM justobox.browser_undo_requests u
+            JOIN justobox.sent_messages m ON m.id=u.send_id WHERE m.queue_id=q.id)
         ORDER BY d.next_attempt_at,q.id,d.recipient LIMIT 1 FOR UPDATE OF d",
-        &[&sender],
+        &[&sender, &SEND_UNDO_SECONDS],
     )?)
 }
 

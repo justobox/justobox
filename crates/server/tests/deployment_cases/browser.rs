@@ -1,10 +1,22 @@
-use crate::fixture::{Browser, PASSWORD};
+use crate::fixture::{password, random_password, Accounts, Browser, Stack};
 use serde_json::json;
 
 #[test]
 #[ignore = "owns isolated Compose resources and requires pinned Playwright Chromium"]
 fn when_using_the_browser_password_login_inbox_downloads_and_device_controls_work() {
     let mut browser = Browser::given();
+    crate::fixture::exercise_ui(&mut browser);
+}
+
+#[test]
+#[ignore = "owns an isolated Compose project and requires pinned Playwright Chromium"]
+fn mailbox_then_browser() {
+    let stack = Stack::start_mailbox();
+    stack.sql("INSERT INTO justobox.accounts (tenant_id,account_id,address) SELECT 1,n,'account' || n || '@example.test' FROM generate_series(1,10) n; INSERT INTO justobox.accounts VALUES (1,102,'other@example.test',true),(2,202,'other-tenant@example.test',true),(2,2,'same-id@example.test',true),(2,207,'second-recipient@example.test',true),(1,11,'disabled@example.test',false)");
+    stack.run_mailbox_tests();
+
+    stack.start_browser_with_clean_database();
+    let mut browser = Browser::provision(Accounts::provision(stack));
     crate::fixture::exercise_ui(&mut browser);
 }
 
@@ -45,17 +57,18 @@ fn when_a_user_signs_in_the_persistent_cookie_authorizes_only_their_mailbox() {
 #[ignore = "owns an isolated disposable Compose project"]
 fn when_password_is_wrong_unknown_or_disabled_login_fails_generically() {
     let browser = Browser::given();
-    for (username, password) in [
-        ("one@example.test", "incorrect password"),
-        ("unknown@example.test", PASSWORD),
+    let wrong = random_password();
+    for (username, attempt) in [
+        ("one@example.test", wrong.as_str()),
+        ("unknown@example.test", password()),
     ] {
-        let response = browser.login(username, password);
+        let response = browser.login(username, attempt);
         assert_eq!(response.status, 401);
         assert!(!response.headers.contains("Set-Cookie"));
         assert_eq!(response.body, "unauthorized\n");
     }
     browser.accounts.active(1, 1, false);
-    assert_eq!(browser.login("one@example.test", PASSWORD).status, 401);
+    assert_eq!(browser.login("one@example.test", password()).status, 401);
 }
 
 #[test]
@@ -124,7 +137,7 @@ fn when_viewing_devices_and_events_only_the_accounts_sessions_are_visible_and_re
         .unwrap()
         .iter()
         .any(|e| e["event"] == "session_revoked"));
-    assert!(!events.to_string().contains(PASSWORD));
+    assert!(!events.to_string().contains(password()));
     assert!(!events.to_string().contains("token_hash"));
 }
 
@@ -157,12 +170,12 @@ fn when_session_capacity_or_login_rate_is_exceeded_work_stays_bounded() {
     for _ in 0..8 {
         browser.cookie("one@example.test");
     }
-    assert_eq!(browser.login("one@example.test", PASSWORD).status, 401);
+    assert_eq!(browser.login("one@example.test", password()).status, 401);
     browser
         .accounts
         .stack
         .sql("UPDATE justobox.login_budget SET attempts=60");
-    assert_eq!(browser.login("two@example.test", PASSWORD).status, 429);
+    assert_eq!(browser.login("two@example.test", password()).status, 429);
     assert_eq!(browser.request("/live", None, None).status, 200);
 }
 
@@ -172,7 +185,7 @@ fn when_database_is_down_browser_auth_fails_closed_and_recovers() {
     let browser = Browser::given();
     let cookie = browser.cookie("one@example.test");
     browser.accounts.stack.compose(&["stop", "db"]);
-    assert_eq!(browser.login("one@example.test", PASSWORD).status, 503);
+    assert_eq!(browser.login("one@example.test", password()).status, 503);
     assert_eq!(browser.request("/account", Some(&cookie), None).status, 503);
     browser.accounts.stack.compose(&["start", "db"]);
     browser.accounts.stack.wait_ready(200);
@@ -187,7 +200,7 @@ fn when_sign_in_is_retried_only_the_latest_cookie_for_that_attempt_works() {
     let username = "one@example.test";
     let mut previous = None;
     for _ in 0..9 {
-        let response = browser.login_with_key(username, PASSWORD, key);
+        let response = browser.login_with_key(username, password(), key);
         assert_eq!(response.status, 200, "{}", response.body);
         let cookie = response
             .headers

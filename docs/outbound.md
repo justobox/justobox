@@ -83,7 +83,7 @@ A recipient domain appearing in any provisioned account address is treated as ho
 
 ## Durable outcomes and recovery
 
-New queue entries wait at least 30 seconds before their first external attempt. An operator can cancel pending recipients using the same sender token:
+New queue entries wait at least 10 seconds before their first external attempt. The browser offers Undo during this window and reports which deliveries stopped. The app records the request before replying, so a worker restart still honors it. Already delivered local copies and external handoffs remain. In Sent, select failed recipients to open a new composition and review it before sending. Pending recipients stay on their original retry schedule. An operator can cancel pending recipients using the same sender token:
 
 ```bash
 docker compose run --rm --no-deps outbound outbound-cancel 123

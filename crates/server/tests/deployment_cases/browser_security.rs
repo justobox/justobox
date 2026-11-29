@@ -1,4 +1,4 @@
-use crate::fixture::{Browser, Stack, PASSWORD};
+use crate::fixture::{password, random_password, Browser, Stack};
 use serde_json::json;
 
 #[test]
@@ -110,7 +110,7 @@ fn when_concurrent_logins_compete_only_eight_sessions_are_issued() {
     let browser = Browser::given();
     let successes = std::thread::scope(|scope| {
         let jobs: Vec<_> = (0..10)
-            .map(|_| scope.spawn(|| browser.login("one@example.test", PASSWORD).status))
+            .map(|_| scope.spawn(|| browser.login("one@example.test", password()).status))
             .collect();
         jobs.into_iter()
             .map(|job| job.join().unwrap())
@@ -134,7 +134,7 @@ fn when_authentication_history_is_read_it_contains_scoped_failures_and_no_reusab
     let browser = Browser::given();
     assert_eq!(
         browser
-            .login("one@example.test", "incorrect password")
+            .login("one@example.test", &random_password())
             .status,
         401
     );
@@ -150,7 +150,7 @@ fn when_authentication_history_is_read_it_contains_scoped_failures_and_no_reusab
         .unwrap()
         .iter()
         .all(|e| e["method"] == "password"));
-    assert!(!events.to_string().contains(PASSWORD));
+    assert!(!events.to_string().contains(password()));
     let privileges = browser.accounts.stack.sql("SELECT bool_and(NOT has_table_privilege('justobox_runtime','justobox.'||t,p)) FROM unnest(ARRAY['auth_identities','password_credentials','browser_sessions','auth_events','login_budget']) t CROSS JOIN unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) p");
     assert_eq!(privileges.trim(), "t");
     let public_grants = browser.accounts.stack.sql("SELECT count(*) FROM pg_proc f JOIN pg_namespace n ON n.oid=f.pronamespace CROSS JOIN LATERAL aclexplode(f.proacl) a WHERE n.nspname='justobox' AND f.prosecdef AND a.grantee=0 AND a.privilege_type='EXECUTE'");

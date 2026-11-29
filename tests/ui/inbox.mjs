@@ -1,5 +1,6 @@
 // Playwright is explicitly requested for UI checks; Rust owns provisioning and SMTP.
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { chromium } from 'playwright';
 const input = createInterface({ input: process.stdin });
@@ -24,7 +25,7 @@ async function rejectsBadPassword() {
     await page.getByLabel('Username', { exact: true }).focus();
     await page.keyboard.press('Tab');
     assert.equal(await page.getByLabel('Password', { exact: true }).evaluate(input => input === document.activeElement), true);
-    await signIn(page, 'one@example.test', 'incorrect password');
+    await signIn(page, 'one@example.test', randomBytes(16).toString('hex'));
     await page.getByRole('status').filter({ hasText: 'Check your username and password' }).waitFor();
     assert.equal(await page.getByLabel('Password', { exact: true }).inputValue(), '');
 }
@@ -295,6 +296,26 @@ async function composesAndRetriesAfterLostReply() {
         await page.unroute('**/compose');
     }
 }
+async function reportsTheActualUndoOutcome() {
+    await page.route('**/compose', route => route.fulfill({ json: {
+            local: 1, queued: 1, sendId: '123', undoUntil: '2026-01-01T00:00:10Z', undoRemainingMs: 10_000
+        } }));
+    await page.route('**/compose/undo/123', route => route.fulfill({ json: [
+            { address: 'two@example.test', kind: 'local', status: 'delivered', attempts: 0 },
+            { address: 'remote@example.net', kind: 'remote', status: 'cancelled', attempts: 0 }
+        ] }));
+    try {
+        await page.getByRole('button', { name: 'Compose', exact: true }).click();
+        await page.getByRole('textbox', { name: 'To', exact: true }).fill('two@example.test, remote@example.net');
+        await page.getByRole('button', { name: 'Send', exact: true }).click();
+        await page.getByRole('button', { name: 'Undo', exact: true }).click();
+        await page.getByText('Stopped delivery to 1 recipient. 1 local delivery remains.', { exact: true }).waitFor();
+    }
+    finally {
+        await page.unroute('**/compose');
+        await page.unroute('**/compose/undo/123');
+    }
+}
 async function readsTheSentCopy() {
     await page.getByRole('button', { name: 'Sent', exact: true }).click();
     const sent = page.getByRole('region', { name: 'Sent messages' });
@@ -302,6 +323,34 @@ async function readsTheSentCopy() {
     await sent.getByText('Delivered locally', { exact: true }).waitFor();
     await sent.getByRole('button', { name: 'Sent from the inbox' }).click();
     await sent.getByText('Hello from the composer', { exact: true }).waitFor();
+}
+async function preparesANewSendForSelectedFailedRecipients() {
+    const { tenantId, accountId } = await (await context.request.get(config.url + '/account')).json();
+    const scope = { tenantId, accountId };
+    await page.route('**/sent', route => route.fulfill({ json: { ...scope, sends: [{
+                    id: '456', sentAt: '2026-11-28T00:00:00Z', subject: 'Failed send', recipients: [
+                        { address: 'first@example.net', kind: 'remote', status: 'failed', attempts: 1 },
+                        { address: 'second@example.net', kind: 'remote', status: 'failed', attempts: 1 },
+                        { address: 'two@example.test', kind: 'local', status: 'delivered', attempts: 0 }
+                    ]
+                }] } }));
+    await page.route('**/sent/message/456', route => route.fulfill({ json: { ...scope, text: 'Original body' } }));
+    try {
+        await page.getByRole('button', { name: 'Sent', exact: true }).click();
+        const sent = page.getByRole('region', { name: 'Sent messages' });
+        await sent.getByRole('button', { name: 'Failed send', exact: true }).waitFor();
+        await sent.getByRole('checkbox', { name: 'second@example.net' }).check();
+        await page.getByRole('button', { name: 'Resend to selected recipients' }).click();
+        const compose = page.getByRole('region', { name: 'Compose' });
+        await compose.waitFor();
+        assert.equal(await compose.getByRole('textbox', { name: 'To', exact: true }).inputValue(), 'second@example.net');
+        assert.equal(await compose.getByRole('textbox', { name: 'Message' }).inputValue(), 'Original body');
+        await compose.getByRole('button', { name: 'Close', exact: true }).click();
+    }
+    finally {
+        await page.unroute('**/sent');
+        await page.unroute('**/sent/message/456');
+    }
 }
 async function ignoresSentDataForAnotherAccount() {
     const sent = page.getByRole('region', { name: 'Sent messages' });
@@ -366,7 +415,7 @@ try {
         ['malformed server data', rejectsMalformedServerData], ['serialized sign-out', preventsDuplicateSignOut],
         ['reconnect', reconnectsAndReceivesMail], ['device revocation', revokesOtherDevices],
         ['account switch', clearsPrivateStateWhenAnotherTabChangesAccount], ['late response', discardsLateMailAfterSignOut], ['compose retry', composesAndRetriesAfterLostReply],
-        ['sent copy', readsTheSentCopy], ['foreign sent response', ignoresSentDataForAnotherAccount]
+        ['undo outcome', reportsTheActualUndoOutcome], ['retry selected', preparesANewSendForSelectedFailedRecipients], ['sent copy', readsTheSentCopy], ['foreign sent response', ignoresSentDataForAnotherAccount]
     ];
     for (const [name, run] of scenarios) {
         console.error(`UI: ${name}`);
