@@ -4,180 +4,58 @@ Build a self-hosted Rust mail, calendar, and drive suite in one repository. Use 
 
 ## Target customers and product priorities
 
-Target retail customers (individuals) and small and medium-sized businesses
-with fewer than 50 people. Support both hosted SaaS and self-hosting for these
-customers. This is our initial market focus, not a technical account limit.
+Target retail customers (individuals) and small and medium-sized businesses with fewer than 50 people. Support both hosted SaaS and self-hosting for these customers. This is our initial market focus, not a technical account limit.
 
-Our goal is the best self-hosting experience: make installation and ongoing
-operation simple for a small organization without dedicated mail expertise.
-In particular, stage 3 should provide:
+Our goal is the best self-hosting experience: make installation and ongoing operation simple for a small organization without dedicated mail expertise. In particular, stage 3 should provide:
 
 - [ ] Guided DKIM setup with clear DNS records, verification, and key rotation.
-- [ ] Simple TLS certificate setup and automatic renewal, with clear status and
-  actionable failure messages.
+- [ ] Simple TLS certificate setup and automatic renewal, with clear status and actionable failure messages.
 
-Validate these flows with a fresh self-host deployment and renewal/rotation
-failure recovery before calling Internet setup complete. These are planned
-capabilities; [optional DKIM signing](dkim.md) provides operator-supplied keys and
-DNS record output and an operator DNS publication check, while managed rotation
-remains future work.
-The [TLS submission listener](submission.md) supports manual certificate setup and
-[managed installation and reload](submission.md#managed-certificates). The [ACME runbook](acme-renewal.md) documents scheduled issuance; external staging verification remains open. The private operator
-status command reports loaded generations, reload failures and expiry warnings;
-an external monitoring schedule must route its nonzero exit to an operator.
+Validate these flows with a fresh self-host deployment and renewal/rotation failure recovery before calling Internet setup complete. These are planned capabilities; [optional DKIM signing](dkim.md) provides operator-supplied keys and DNS record output and an operator DNS publication check, while managed rotation remains future work. The [TLS submission listener](submission.md) supports manual certificate setup and [managed installation and reload](submission.md#managed-certificates). The [ACME runbook](acme-renewal.md) documents scheduled issuance; external staging verification remains open. The private operator status command reports loaded generations, reload failures and expiry warnings; an external monitoring schedule must route its nonzero exit to an operator.
 
-For paid offerings, price by GB of combined email and drive data, rather than
-by seat or user. Adding people should not itself increase the subscription
-price. Exact rates, billing period, storage measurement, and included usage
-remain to be defined; this does not introduce a per-GB fee for running the
-open-source software on a self-hoster's own infrastructure.
+For paid offerings, price by GB of combined email and drive data, rather than by seat or user. Adding people should not itself increase the subscription price. Exact rates, billing period, storage measurement, and included usage remain to be defined; this does not introduce a per-GB fee for running the open-source software on a self-hoster's own infrastructure.
 
 ## Web architecture and interaction rules
 
-Use Alpine.js for the web interface and Rust for the backend. Add an
-authenticated WebSocket connection for live notifications of new email and
-product events, including calendar changes as that stage arrives. Treat push
-notifications as prompts to fetch current authorized state through the API;
-reconnect and resynchronize after missed or duplicate notifications. Bound
-connections and queued notifications, enforce tenant/account scope, and stop
-delivery when access is revoked. Review the exact Alpine.js version, its
-dependencies, and notices before adding web assets. The local
-[browser inbox](browser-inbox.md) implements these choices for read-only mail;
-calendar and other product events remain future increments.
+Use Alpine.js for the web interface and Rust for the backend. Add an authenticated WebSocket connection for live notifications of new email and product events, including calendar changes as that stage arrives. Treat push notifications as prompts to fetch current authorized state through the API; reconnect and resynchronize after missed or duplicate notifications. Bound connections and queued notifications, enforce tenant/account scope, and stop delivery when access is revoked. Review the exact Alpine.js version, its dependencies, and notices before adding web assets. The local [browser inbox](browser-inbox.md) implements these choices for read-only mail; calendar and other product events remain future increments.
 
-- [x] **Migrate first-party JavaScript to TypeScript.** Convert the browser
-  inbox and Playwright UI tests, and require strict type checking for all
-  first-party frontend and JavaScript-toolchain sources. Type UI state, API
-  payloads, and WebSocket events, and validate untrusted data at runtime. Use
-  reviewed Alpine.js as a third-party browser dependency with typed integration.
-  [Sources, validation, and evidence](browser-inbox.md#typescript-sources-and-runtime-validation).
-  Compiled script output stays committed so the Rust build remains Node-free;
-  the static-export item below will replace that with a build-time export.
-- [x] **Export static frontend assets at build time.** Use Node.js for build,
-  type checking, and UI tests. Export HTML, compiled browser JavaScript, and
-  CSS before building the Rust server. Have Rust serve those assets and keep
-  Node.js, npm, and build dependencies out of deployed packages and images.
-  Verify that a clean build exports the assets and that the existing inbox
-  UI tests pass against a deployed artifact running without Node.js.
-  `scripts/export-web.mjs` (compiled from `scripts/export-web.mts`) publishes
-  the folder with its `manifest.json`; the server loads that folder at startup
-  (`JUSTOBOX_WEB_DIR`, defaulting to a `web` directory beside the binary) and
-  refuses to start without it, naming the export command for recovery. The
-  Docker build exports the folder in its build stage and deploys it at
-  `/usr/share/justobox/web`; the release archive and the Ansible role place it
-  beside the binary. The committed compiled browser scripts that the
-  Node-free `include_str!` build needed are gone with the embedding itself;
-  the export compiles them fresh, so `check-web-typescript.sh` now guards only
-  the directly invoked runners. `scripts/test-export-web.sh` verifies the
-  published folder, and a startup deployment case verifies the missing-folder
-  failure message.
+- [x] **Migrate first-party JavaScript to TypeScript.** Convert the browser inbox and Playwright UI tests, and require strict type checking for all first-party frontend and JavaScript-toolchain sources. Type UI state, API payloads, and WebSocket events, and validate untrusted data at runtime. Use reviewed Alpine.js as a third-party browser dependency with typed integration. [Sources, validation, and evidence](browser-inbox.md#typescript-sources-and-runtime-validation). Compiled script output stays committed so the Rust build remains Node-free; the static-export item below will replace that with a build-time export.
+- [x] **Export static frontend assets at build time.** Use Node.js for build, type checking, and UI tests. Export HTML, compiled browser JavaScript, and CSS before building the Rust server. Have Rust serve those assets and keep Node.js, npm, and build dependencies out of deployed packages and images. Verify that a clean build exports the assets and that the existing inbox UI tests pass against a deployed artifact running without Node.js. `scripts/export-web.mjs` (compiled from `scripts/export-web.mts`) publishes the folder with its `manifest.json`; the server loads that folder at startup (`JUSTOBOX_WEB_DIR`, defaulting to a `web` directory beside the binary) and refuses to start without it, naming the export command for recovery. The Docker build exports the folder in its build stage and deploys it at `/usr/share/justobox/web`; the release archive and the Ansible role place it beside the binary. The committed compiled browser scripts that the Node-free `include_str!` build needed are gone with the embedding itself; the export compiles them fresh, so `check-web-typescript.sh` now guards only the directly invoked runners. `scripts/test-export-web.sh` verifies the published folder, and a startup deployment case verifies the missing-folder failure message.
 
-**Confirmation modal dialogs are forbidden in the product UX.** Make actions
-reversible and provide immediate feedback with an accessible Undo control.
-Support application undo with **Cmd+Z / Ctrl+Z** across state-changing actions,
-including email/draft creation, folder moves or drops, renaming, deletions, and
-account removal. Preserve native text-editing undo while focus is in an editor
-or input; provide the visible Undo control for application actions as well.
+**Confirmation modal dialogs are forbidden in the product UX.** Make actions reversible and provide immediate feedback with an accessible Undo control. Support application undo with **Cmd+Z / Ctrl+Z** across state-changing actions, including email/draft creation, folder moves or drops, renaming, deletions, and account removal. Preserve native text-editing undo while focus is in an editor or input; provide the visible Undo control for application actions as well.
 
-- [ ] Define undo scope, ordering, retention windows, and behavior across reloads,
-  reconnects, multiple tabs, and concurrent edits before adding mutations.
-- [ ] Implement server-backed reversal for committed changes, checking current
-  authorization and object versions. Report conflicts inline without overwriting
-  intervening changes or restoring another account's private data.
-- [ ] Make folder/message deletion and account removal recoverable for a clearly
-  stated period before permanent purge. Removing an account immediately disables
-  access; undo must not silently reactivate old credentials or revoked sessions.
-- [ ] Keep external effects cancellable before dispatch: for example, provide a
-  visible send-delay window for undoing queued mail or invitations. Once delivered
-  externally, do not claim that undo can recall them. Permanent purge is likewise
-  irreversible; communicate deadlines and unavailable undo inline, without a
-  confirmation modal. Never reconstruct bytes already permanently erased.
+- [ ] Define undo scope, ordering, retention windows, and behavior across reloads, reconnects, multiple tabs, and concurrent edits before adding mutations.
+- [ ] Implement server-backed reversal for committed changes, checking current authorization and object versions. Report conflicts inline without overwriting intervening changes or restoring another account's private data.
+- [ ] Make folder/message deletion and account removal recoverable for a clearly stated period before permanent purge. Removing an account immediately disables access; undo must not silently reactivate old credentials or revoked sessions.
+- [ ] Keep external effects cancellable before dispatch: for example, provide a visible send-delay window for undoing queued mail or invitations. Once delivered externally, do not claim that undo can recall them. Permanent purge is likewise irreversible; communicate deadlines and unavailable undo inline, without a confirmation modal. Never reconstruct bytes already permanently erased.
 
-Validate undo for creation, rename, move/drop, deletion, and account removal,
-including keyboard and visible controls, expiry, retries, authorization changes,
-and concurrent edits. Check live updates after reconnect and revocation, and
-ensure that email HTML is never evaluated as Alpine.js templates or directives.
-Deliver these capabilities with the corresponding mail, calendar, drive, and
-account-management increments; they are not already implemented by the proposed
-event log.
+Validate undo for creation, rename, move/drop, deletion, and account removal, including keyboard and visible controls, expiry, retries, authorization changes, and concurrent edits. Check live updates after reconnect and revocation, and ensure that email HTML is never evaluated as Alpine.js templates or directives. Deliver these capabilities with the corresponding mail, calendar, drive, and account-management increments; they are not already implemented by the proposed event log.
 
 ## Where we are
 
-**Stages 1 and 2 (local mailbox) are complete for local development.** Password
-sign-in, the read-only browser inbox, attachment downloads and live hints have
-[acceptance evidence](browser-inbox.md#verification-and-review-closure). The next
-milestone is stage 3: controlled Internet delivery with TLS, submission and an
-outbound queue. Justobox is not yet ready for Internet mail or hosted customers.
+**Stages 1 and 2 (local mailbox) are complete for local development.** Password sign-in, the read-only browser inbox, attachment downloads and live hints have [acceptance evidence](browser-inbox.md#verification-and-review-closure). The next milestone is stage 3: controlled Internet delivery with TLS, submission and an outbound queue. Justobox is not yet ready for Internet mail or hosted customers.
 
-The delivery order is **foundation → local mailbox → Internet mail → calendar
-→ drive → hosted operation**. Finish the local mailbox acceptance checks before
-moving on to Internet delivery. The detailed storage/recovery proposal below is
-future design, not a list of features already implemented.
+The delivery order is **foundation → local mailbox → Internet mail → calendar → drive → hosted operation**. Finish the local mailbox acceptance checks before moving on to Internet delivery. The detailed storage/recovery proposal below is future design, not a list of features already implemented.
 
 ## What is done
 
-These are implemented increments; stage 2 completion evidence is recorded below.
-Evidence links describe checks recorded for each increment; they are not a claim
-that the suites were rerun for this plan edit.
+These are implemented increments; stage 2 completion evidence is recorded below. Evidence links describe checks recorded for each increment; they are not a claim that the suites were rerun for this plan edit.
 
-- [x] **Docker/PostgreSQL foundation (stage 1).** Documented startup, separate
-  database roles, migrations, readiness, outage recovery, and persistent data.
-  [Evidence](foundation.md); local development only.
-- [x] **Mailbox storage (part of stage 2).** Atomic recipient delivery, exact raw
-  MIME bytes, tenant/account-scoped internal reads, and bounded pagination.
-  [Evidence](mailbox.md); restore checks, but no public content API or production
-  backup service.
-- [x] **Local SMTP receiver (part of stage 2).** Active-recipient validation,
-  bounded input, and durable commit before acceptance.
-  [Evidence](smtp.md); crash and lost-reply checks. No TLS, sender authentication,
-  or outbound delivery.
-- [x] **Account authentication (part of stage 2).** Operator-issued hashed,
-  expiring bearer credentials; `GET /account` verifies identity, revocation, and
-  suspension. [Evidence](authentication.md); browser password sessions are a separate
-  later boundary below. Bearer credentials still authorize the metadata/content API.
+- [x] **Docker/PostgreSQL foundation (stage 1).** Documented startup, separate database roles, migrations, readiness, outage recovery, and persistent data. [Evidence](foundation.md); local development only.
+- [x] **Mailbox storage (part of stage 2).** Atomic recipient delivery, exact raw MIME bytes, tenant/account-scoped internal reads, and bounded pagination. [Evidence](mailbox.md); restore checks, but no public content API or production backup service.
+- [x] **Local SMTP receiver (part of stage 2).** Active-recipient validation, bounded input, and durable commit before acceptance. [Evidence](smtp.md); crash and lost-reply checks. No TLS, sender authentication, or outbound delivery.
+- [x] **Account authentication (part of stage 2).** Operator-issued hashed, expiring bearer credentials; `GET /account` verifies identity, revocation, and suspension. [Evidence](authentication.md); browser password sessions are a separate later boundary below. Bearer credentials still authorize the metadata/content API.
 
 ## Stage 2 completion and next milestone
 
-Checked items below are complete with evidence. The next implementation stage
-is Internet mail in the delivery sequence; SSO and 2FA remain separate planned
-identity increments.
+Checked items below are complete with evidence. The next implementation stage is Internet mail in the delivery sequence; SSO and 2FA remain separate planned identity increments.
 
-- [x] **Authenticated JMAP metadata reads.** The first partial subset supports
-   `Mailbox/get`, `Email/query`, and metadata-only `Email/get`. Public checks cover
-   authorized reads, bounded pagination, same/across-tenant identifier isolation,
-   and failure without access during authentication/database outages.
-   [Supported subset and evidence](jmap.md); MIME bodies and general JMAP client
-   compatibility remain work. Application tests and fixtures now live in Rust
-   ([coverage map](testing.md)). Independent code/security reviews and final
-   affected regression checks passed.
-- [x] **MIME bodies and attachment access.** Bounded local content endpoints read
-   bodies and download decoded attachments from stored raw mail, enforcing current
-   credential scope. HTML is converted to text and escaped; remote content stays
-   disabled. Checks cover SMTP-to-body/download reads, malformed/oversized input,
-   and same/across-tenant identifier isolation. [Contract, limits, and evidence](mime.md)
-   describe the initial subset, including the 1 MiB extraction limit and rejected
-   attached-message/digest types. Independent code/security reviews are closed.
-- [x] **Browser login and minimal web inbox.** The selected
-   [username/password and session architecture](browser-inbox.md) separates identity,
-   verification, and session issuance for future SSO and 2FA. Persistent sessions
-   include device/browser, peer-IP, last-activity and authentication-event history,
-   with revocation controls. Alpine.js on Rust lists/reads messages and downloads
-   attachments, with authenticated WebSocket hints. Checks cover suspension and
-   revocation, safe reconnect/account switching, request cancellation, and inert
-   email rendering. [Final verification and review closure](browser-inbox.md#verification-and-review-closure)
-   distinguishes the full backend run from the final affected Playwright rerun.
-- [x] **Stage 2 acceptance checks.** Combined native checks deliver an attachment,
-   crash the committed stack, verify scoped authenticated body/download reads,
-   restore onto an empty isolated instance, provision new authentication and repeat
-   reads while denying other accounts/tenants. Existing pre-commit crash and
-   lost-reply/retry cases also pass; the ten storage checks remain covered.
-   [Evidence and limits](browser-inbox.md#verification-and-review-closure).
+- [x] **Authenticated JMAP metadata reads.** The first partial subset supports `Mailbox/get`, `Email/query`, and metadata-only `Email/get`. Public checks cover authorized reads, bounded pagination, same/across-tenant identifier isolation, and failure without access during authentication/database outages. [Supported subset and evidence](jmap.md); MIME bodies and general JMAP client compatibility remain work. Application tests and fixtures now live in Rust ([coverage map](testing.md)). Independent code/security reviews and final affected regression checks passed.
+- [x] **MIME bodies and attachment access.** Bounded local content endpoints read bodies and download decoded attachments from stored raw mail, enforcing current credential scope. HTML is converted to text and escaped; remote content stays disabled. Checks cover SMTP-to-body/download reads, malformed/oversized input, and same/across-tenant identifier isolation. [Contract, limits, and evidence](mime.md) describe the initial subset, including the 1 MiB extraction limit and rejected attached-message/digest types. Independent code/security reviews are closed.
+- [x] **Browser login and minimal web inbox.** The selected [username/password and session architecture](browser-inbox.md) separates identity, verification, and session issuance for future SSO and 2FA. Persistent sessions include device/browser, peer-IP, last-activity and authentication-event history, with revocation controls. Alpine.js on Rust lists/reads messages and downloads attachments, with authenticated WebSocket hints. Checks cover suspension and revocation, safe reconnect/account switching, request cancellation, and inert email rendering. [Final verification and review closure](browser-inbox.md#verification-and-review-closure) distinguishes the full backend run from the final affected Playwright rerun.
+- [x] **Stage 2 acceptance checks.** Combined native checks deliver an attachment, crash the committed stack, verify scoped authenticated body/download reads, restore onto an empty isolated instance, provision new authentication and repeat reads while denying other accounts/tenants. Existing pre-commit crash and lost-reply/retry cases also pass; the ten storage checks remain covered. [Evidence and limits](browser-inbox.md#verification-and-review-closure).
 
-For each implementation increment, follow the repository's
-[$challenge-tdd-review](../.agents/skills/challenge-tdd-review/SKILL.md) workflow:
-failing public-boundary checks first, implementation, affected verification,
-and code and security review by one reviewer with findings resolved. Update this plan's
-status and evidence links when an increment is complete.
+For each implementation increment, follow the repository's [$challenge-tdd-review](../.agents/skills/challenge-tdd-review/SKILL.md) workflow: failing public-boundary checks first, implementation, affected verification, and code and security review by one reviewer with findings resolved. Update this plan's status and evidence links when an increment is complete.
 
 ## Delivery sequence
 
@@ -195,17 +73,9 @@ status and evidence links when an increment is complete.
 
 - [ ] **3. Internet mail — In progress.**
 
-  The [TLS submission increment](submission.md) adds authenticated submission and
-  durable external queueing. [Opt-in relay dispatch](outbound.md) adds
-  certificate-verified TLS and per-recipient retry state; its verification and
-  review closure are recorded separately. Direct MX delivery and controlled
-  Internet-provider acceptance remain pending.
+  The [TLS submission increment](submission.md) adds authenticated submission and durable external queueing. [Opt-in relay dispatch](outbound.md) adds certificate-verified TLS and per-recipient retry state; its verification and review closure are recorded separately. Direct MX delivery and controlled Internet-provider acceptance remain pending.
 
-  [Optional DKIM signing](dkim.md) adds sender-aligned RSA-SHA256 relay signatures,
-  public DNS record output, operator DNS publication verification (`dkim-check`)
-  and rotation guidance. The bounded check detects missing, ambiguous, restricted
-  and mismatched keys through an explicitly selected resolver. Managed keys remain
-  pending; this does not complete the DKIM setup milestone.
+  [Optional DKIM signing](dkim.md) adds sender-aligned RSA-SHA256 relay signatures, public DNS record output, operator DNS publication verification (`dkim-check`) and rotation guidance. The bounded check detects missing, ambiguous, restricted and mismatched keys through an explicitly selected resolver. Managed keys remain pending; this does not complete the DKIM setup milestone.
 
   Implement authenticated submission, an outbound queue, per-recipient retries and failure handling, and abuse limits. Configure TLS certificate renewal, DNS, SPF, DKIM and DMARC on a controlled domain. Verify provider support for outbound SMTP and reverse DNS.
 
@@ -231,211 +101,47 @@ status and evidence links when an increment is complete.
 
 ## Browser composition and outbound delivery
 
-- [x] **Compose and send plain-text mail.** Add a signed-in composer with To,
-  Subject, and Message. Derive the sender from the session and build MIME in
-  Rust. Reuse the SMTP submission transaction for local delivery and durable
-  outbound enqueueing. The existing worker submits queued mail to the configured
-  relay over verified TLS. Show local delivery and external queue acceptance
-  separately, and preserve the composition when submission fails.
-- [x] **Make browser sends idempotent.** Generate one `Idempotency-Key` per
-  send intent and reuse it for repeated clicks and retries of the same payload.
-  Require the key on the server and persist it with the authenticated account,
-  request fingerprint, and result in the same PostgreSQL transaction as local
-  delivery and outbound enqueueing. Concurrent repeats return the committed
-  result. Reject reuse with a different payload. Retain send results for seven days.
-  Verify replay after a lost HTTP response. SMTP acknowledgement loss remains
-  a separate retry boundary where duplicate external delivery is possible.
-The isolated acceptance cases cover queued MIME, local delivery, relay retry,
-and replay after a lost HTTP response. See [browser submission](outbound.md#browser-submission).
+- [x] **Compose and send plain-text mail.** Add a signed-in composer with To, Subject, and Message. Derive the sender from the session and build MIME in Rust. Reuse the SMTP submission transaction for local delivery and durable outbound enqueueing. The existing worker submits queued mail to the configured relay over verified TLS. Show local delivery and external queue acceptance separately, and preserve the composition when submission fails.
+- [x] **Make browser sends idempotent.** Generate one `Idempotency-Key` per send intent and reuse it for repeated clicks and retries of the same payload. Require the key on the server and persist it with the authenticated account, request fingerprint, and result in the same PostgreSQL transaction as local delivery and outbound enqueueing. Concurrent repeats return the committed result. Reject reuse with a different payload. Retain send results for seven days. Verify replay after a lost HTTP response. SMTP acknowledgement loss remains a separate retry boundary where duplicate external delivery is possible. The isolated acceptance cases cover queued MIME, local delivery, relay retry, and replay after a lost HTTP response. See [browser submission](outbound.md#browser-submission).
 
 ### 1. TLS for outbound SMTP
 
-- [x] **Require verified TLS from Justobox to its SMTP relay.** The existing
-  [relay transport](../crates/server/src/smtp/relay/transport.rs) uses
-  implicit TLS and verifies the certificate chain and configured hostname.
-  The worker sends SMTP credentials and message content only after TLS succeeds.
-  Failed TLS attempts follow the [outbound retry policy](outbound.md#durable-outcomes-and-recovery).
-- [ ] **Verify TLS on the onward delivery route.** The relay makes a separate
-  SMTP connection to the recipient mail server. For deployments that require
-  TLS on this hop, use a relay with a documented policy that requires TLS,
-  prevents plaintext fallback, and makes policy failures visible to operators.
-  Verify that policy during the [live relay rollout](#6-live-relay-rollout).
-  Direct MX delivery remains a future transport with its own TLS policy.
-  The composer sends standard MIME and needs no recipient key setup.
+- [x] **Require verified TLS from Justobox to its SMTP relay.** The existing [relay transport](../crates/server/src/smtp/relay/transport.rs) uses implicit TLS and verifies the certificate chain and configured hostname. The worker sends SMTP credentials and message content only after TLS succeeds. Failed TLS attempts follow the [outbound retry policy](outbound.md#durable-outcomes-and-recovery).
+- [ ] **Verify TLS on the onward delivery route.** The relay makes a separate SMTP connection to the recipient mail server. For deployments that require TLS on this hop, use a relay with a documented policy that requires TLS, prevents plaintext fallback, and makes policy failures visible to operators. Verify that policy during the [live relay rollout](#6-live-relay-rollout). Direct MX delivery remains a future transport with its own TLS policy. The composer sends standard MIME and needs no recipient key setup.
 
 ### 2. Delivery visibility and operations
 
-- [x] **Show Sent and per-recipient outcomes.** Introduce a stable account-scoped
-  send ID in [the submission repository](../crates/server/src/mail_submission/repository.rs).
-  Persist the sender's copy or its immutable content reference at acceptance
-  with the idempotency result. Link it to queue evidence independently of the
-  worker's seven-day terminal queue cleanup. Define retention and deletion for
-  Sent separately. Expose typed reads and add a Sent view in
-  [the inbox UI](../crates/server/web/inbox.ts). Use the
-  [queue repository](../crates/server/src/smtp/relay/queue.rs) for delivery evidence.
-  Distinguish local delivery, queued or retrying, relay acceptance, failure
-  or expiry, and cancellation. Explain that relay acceptance is a handoff.
-- [ ] **Add Undo and failed-recipient recovery.** Reduce the minimum time
-  before the first external SMTP attempt from 30 to 10 seconds in the
-  [queue claim](../crates/server/src/smtp/relay/queue.rs). Return the server
-  deadline with the accepted send and use it to display Undo in the composer.
-  The worker can pick up mail on a later poll. Keep retry backoff and the
-  SMTP connection deadline independent of this initial delay.
-  Add browser-session authorization for the existing account-serialized
-  cancellation. Return which recipients stopped and which already have
-  outcomes. Explain that Undo cannot retract local copies or messages already
-  accepted by the relay. Offer a new send intent when the user explicitly
-  resends to selected failed recipients. Background retries use the original
-  job.
-  **Complete when:** [Rust deployment coverage](../crates/server/tests/deployment_cases/outbound.rs)
-  proves that external dispatch cannot start before 10 seconds, can start
-  afterward, and stays cancelled when Undo wins the race. Browser coverage
-  checks that the composer reports the actual cancellation outcome. Update
-  the [outbound guide](outbound.md#durable-outcomes-and-recovery) when the worker changes.
-- [ ] **Make outbound readiness and limits visible.** Evolve the current
-  sender-specific configuration in
-  [relay configuration](../crates/server/src/smtp/relay/config.rs) into an
-  account-scoped readiness signal for the app. Define what happens when dispatch
-  is disabled, misconfigured, or temporarily offline. Preserve queued jobs
-  across an outage. Document the supported sender provisioning and least-privilege
-  worker credentials. Expose queue age, retries, quota pressure, and worker
-  health without logging message content or credentials. Define submission
-  limits that also cover local fan-out, with actionable errors in the composer.
-  **Complete when:** Users can recover from a failed or delayed mixed send without
-  resending successful recipients. Cross-account history reads and cancellation
-  fail. A worker outage or restart leaves accepted jobs and their status intact.
+- [x] **Show Sent and per-recipient outcomes.** Introduce a stable account-scoped send ID in [the submission repository](../crates/server/src/mail_submission/repository.rs). Persist the sender's copy or its immutable content reference at acceptance with the idempotency result. Link it to queue evidence independently of the worker's seven-day terminal queue cleanup. Define retention and deletion for Sent separately. Expose typed reads and add a Sent view in [the inbox UI](../crates/server/web/inbox.ts). Use the [queue repository](../crates/server/src/smtp/relay/queue.rs) for delivery evidence. Distinguish local delivery, queued or retrying, relay acceptance, failure or expiry, and cancellation. Explain that relay acceptance is a handoff.
+- [ ] **Add Undo and failed-recipient recovery.** Reduce the minimum time before the first external SMTP attempt from 30 to 10 seconds in the [queue claim](../crates/server/src/smtp/relay/queue.rs). Return the server deadline with the accepted send and use it to display Undo in the composer. The worker can pick up mail on a later poll. Keep retry backoff and the SMTP connection deadline independent of this initial delay. Add browser-session authorization for the existing account-serialized cancellation. Return which recipients stopped and which already have outcomes. Explain that Undo cannot retract local copies or messages already accepted by the relay. Offer a new send intent when the user explicitly resends to selected failed recipients. Background retries use the original job. **Complete when:** [Rust deployment coverage](../crates/server/tests/deployment_cases/outbound.rs) proves that external dispatch cannot start before 10 seconds, can start afterward, and stays cancelled when Undo wins the race. Browser coverage checks that the composer reports the actual cancellation outcome. Update the [outbound guide](outbound.md#durable-outcomes-and-recovery) when the worker changes.
+- [ ] **Make outbound readiness and limits visible.** Evolve the current sender-specific configuration in [relay configuration](../crates/server/src/smtp/relay/config.rs) into an account-scoped readiness signal for the app. Define what happens when dispatch is disabled, misconfigured, or temporarily offline. Preserve queued jobs across an outage. Document the supported sender provisioning and least-privilege worker credentials. Expose queue age, retries, quota pressure, and worker health without logging message content or credentials. Define submission limits that also cover local fan-out, with actionable errors in the composer. **Complete when:** Users can recover from a failed or delayed mixed send without resending successful recipients. Cross-account history reads and cancellation fail. A worker outage or restart leaves accepted jobs and their status intact.
 
 ### 3. Cc and Bcc
 
-- [ ] **Add explicit recipient roles.** Extend the typed request in
-  [mail submission](../crates/server/src/mail_submission.rs) and the composer
-  with To, Cc, and Bcc. Resolve and deduplicate deliveries across all three
-  fields, define visible-role precedence for repeats, and enforce aggregate
-  recipient limits. Include role assignments in the idempotency fingerprint.
-  Render To and Cc in the visible MIME. Keep Bcc in envelope routing and
-  sender-authorized history, including for a Bcc-only send. Apply the same
-  privacy rules to local copies and replies.
-  **Complete when:** Mixed local and remote To/Cc/Bcc delivery sends one copy per
-  address. A visible recipient cannot learn hidden addresses from received
-  headers, content APIs, or delivery status.
+- [ ] **Add explicit recipient roles.** Extend the typed request in [mail submission](../crates/server/src/mail_submission.rs) and the composer with To, Cc, and Bcc. Resolve and deduplicate deliveries across all three fields, define visible-role precedence for repeats, and enforce aggregate recipient limits. Include role assignments in the idempotency fingerprint. Render To and Cc in the visible MIME. Keep Bcc in envelope routing and sender-authorized history, including for a Bcc-only send. Apply the same privacy rules to local copies and replies. **Complete when:** Mixed local and remote To/Cc/Bcc delivery sends one copy per address. A visible recipient cannot learn hidden addresses from received headers, content APIs, or delivery status.
 
 ### 4. S3-compatible outbound attachments
 
-- [x] **Add base S3 configuration and connectivity checks.** Use the Rust S3
-  client with [local RustFS](../README.md#local-s3-storage) or [managed RustFS
-  and external S3 on Ansible](../ansible/README.md#object-storage).
-- [ ] **Upload and finalize attachments before submission.** Reuse the
-  [object storage plan](#where-reads-get-message-bodies-html-and-blobs) for backend evaluation and backup
-  design. Add authenticated upload preparation and completion in the Rust HTTP
-  layer, with tenant/account ownership, upload expiry, quotas, and checks of
-  size and integrity before a reference can be used. Show upload progress,
-  failure, retry, and removal in the composer. Use opaque attachment IDs in the
-  send request. Bind each usable ID to an immutable object version or digest,
-  verified metadata, and its owning account.
-- [ ] **Store references with the accepted send and build stable MIME.** Have the
-  [submission repository](../crates/server/src/mail_submission/repository.rs)
-  validate finalized attachments and commit their ordered references with the
-  send intent and queue entry. Include those references in the idempotency
-  fingerprint. Agree on the content representation for local and Sent copies
-  before activating mixed-recipient sends. Extend the
-  [relay worker](../crates/server/src/smtp/relay/mod.rs) to read those references
-  with scoped credentials, enforce final MIME size after encoding, and assemble
-  the message before DKIM signing and SMTP transmission.
-  Keep the generated bytes or enough immutable inputs to regenerate identical
-  content on each attempt. Avoid network object reads inside an account-locking
-  database transaction. Define the queue claim and recheck needed if preparation
-  happens outside the transaction.
-- [ ] **Handle retention and failure across both stores.** Keep objects pinned
-  while a draft, pending delivery, Sent copy, or active backup references them.
-  Reclaim abandoned uploads after a grace period. Treat transient object-store
-  loss as retryable, and report missing or corrupt content without sending a
-  partial email. Reconcile restored objects, queue state, and known relay
-  outcomes with workers paused before resuming dispatch.
-  **Complete when:** Interrupted uploads can resume or be replaced, foreign
-  attachment IDs are rejected, and an object-store outage leaves accepted
-  sends recoverable. A retry and a restore preserve exact attachment content
-  and respect quotas, deletion, and tenant isolation.
+- [x] **Add base S3 configuration and connectivity checks.** Use the Rust S3 client with [local RustFS](../README.md#local-s3-storage) or [managed RustFS and external S3 on Ansible](../ansible/README.md#object-storage).
+- [ ] **Upload and finalize attachments before submission.** Reuse the [object storage plan](#where-reads-get-message-bodies-html-and-blobs) for backend evaluation and backup design. Add authenticated upload preparation and completion in the Rust HTTP layer, with tenant/account ownership, upload expiry, quotas, and checks of size and integrity before a reference can be used. Show upload progress, failure, retry, and removal in the composer. Use opaque attachment IDs in the send request. Bind each usable ID to an immutable object version or digest, verified metadata, and its owning account.
+- [ ] **Store references with the accepted send and build stable MIME.** Have the [submission repository](../crates/server/src/mail_submission/repository.rs) validate finalized attachments and commit their ordered references with the send intent and queue entry. Include those references in the idempotency fingerprint. Agree on the content representation for local and Sent copies before activating mixed-recipient sends. Extend the [relay worker](../crates/server/src/smtp/relay/mod.rs) to read those references with scoped credentials, enforce final MIME size after encoding, and assemble the message before DKIM signing and SMTP transmission. Keep the generated bytes or enough immutable inputs to regenerate identical content on each attempt. Avoid network object reads inside an account-locking database transaction. Define the queue claim and recheck needed if preparation happens outside the transaction.
+- [ ] **Handle retention and failure across both stores.** Keep objects pinned while a draft, pending delivery, Sent copy, or active backup references them. Reclaim abandoned uploads after a grace period. Treat transient object-store loss as retryable, and report missing or corrupt content without sending a partial email. Reconcile restored objects, queue state, and known relay outcomes with workers paused before resuming dispatch. **Complete when:** Interrupted uploads can resume or be replaced, foreign attachment IDs are rejected, and an object-store outage leaves accepted sends recoverable. A retry and a restore preserve exact attachment content and respect quotas, deletion, and tenant isolation.
 
 ### 5. Drafts and follow-up composition
 
-- [ ] **Persist drafts before adding autosave.** Give drafts their own
-  account-scoped ID and version in the submission repository. Add typed
-  create, update, and delete operations and show whether autosave succeeded.
-  Use version checks for concurrent tabs. Keep editing a draft separate from
-  accepting a send, and close or mark the draft sent in the acceptance
-  transaction so replay cannot send a second copy. Reuse the same composer
-  for reply, reply-all, and forward with explicit recipient selection and
-  quoted text.
-  **Complete when:** A user can recover a draft after reload, resolve concurrent
-  edits, and submit it once. Reply-all never restores an address from hidden
-  recipient metadata.
+- [ ] **Persist drafts before adding autosave.** Give drafts their own account-scoped ID and version in the submission repository. Add typed create, update, and delete operations and show whether autosave succeeded. Use version checks for concurrent tabs. Keep editing a draft separate from accepting a send, and close or mark the draft sent in the acceptance transaction so replay cannot send a second copy. Reuse the same composer for reply, reply-all, and forward with explicit recipient selection and quoted text. **Complete when:** A user can recover a draft after reload, resolve concurrent edits, and submit it once. Reply-all never restores an address from hidden recipient metadata.
 
 ### 6. Live relay rollout
 
-- [ ] **Verify controlled external delivery before general rollout.** Use the
-  [relay configuration and recovery guide](outbound.md) to enable a controlled
-  sending account and verify actual receipt at an independent provider.
-  Record transport TLS evidence, mail authentication results, relay acceptance,
-  and inbox receipt. Confirm that a recipient server without usable TLS is
-  deferred or rejected when the relay requires TLS. In isolated deployments,
-  exercise temporary rejection, permanent failure, sender revocation, and
-  worker restart. Keep the
-  lost-acknowledgement duplicate risk visible in operator guidance.
-  **Complete when:** An authorized live smoke test confirms receipt, and the
-  operator can diagnose a queued or failed send and safely resume dispatch.
+- [ ] **Verify controlled external delivery before general rollout.** Use the [relay configuration and recovery guide](outbound.md) to enable a controlled sending account and verify actual receipt at an independent provider. Record transport TLS evidence, mail authentication results, relay acceptance, and inbox receipt. Confirm that a recipient server without usable TLS is deferred or rejected when the relay requires TLS. In isolated deployments, exercise temporary rejection, permanent failure, sender revocation, and worker restart. Keep the lost-acknowledgement duplicate risk visible in operator guidance. **Complete when:** An authorized live smoke test confirms receipt, and the operator can diagnose a queued or failed send and safely resume dispatch.
 
 ## Planned SSO and email processing rules
 
-These are planned capabilities, not implemented behavior. Keep the stage 2
-minimal inbox milestone bounded; deliver these as follow-on increments.
+These are planned capabilities, not implemented behavior. Keep the stage 2 minimal inbox milestone bounded; deliver these as follow-on increments.
 
-- [ ] **SSO support.** Include SSO in the stage 2 browser-login design and
-  implement it as a follow-on identity increment before general hosted signup.
-  Select supported protocols and identity-provider configuration during design.
-  Bind each external identity to an explicitly authorized tenant/account; do not
-  link accounts solely because email addresses match. Define provisioning,
-  deprovisioning, session expiry/revocation, and operator recovery when the
-  identity provider is unavailable.
-  **Complete when:** An account can sign in through its configured provider,
-  invalid or replayed responses are rejected, another tenant's provider cannot
-  grant access, and suspension/deprovisioning prevents access within a documented
-  bound. Exercise provider outage and operator recovery without bypassing tenant
-  authorization.
+- [ ] **SSO support.** Include SSO in the stage 2 browser-login design and implement it as a follow-on identity increment before general hosted signup. Select supported protocols and identity-provider configuration during design. Bind each external identity to an explicitly authorized tenant/account; do not link accounts solely because email addresses match. Define provisioning, deprovisioning, session expiry/revocation, and operator recovery when the identity provider is unavailable. **Complete when:** An account can sign in through its configured provider, invalid or replayed responses are rejected, another tenant's provider cannot grant access, and suspension/deprovisioning prevents access within a documented bound. Exercise provider outage and operator recovery without bypassing tenant authorization.
 
-- [ ] **Two-factor authentication.** Build on the browser identity/session boundary.
-  Select supported factors during design. Password or provider verification must
-  not issue a full session when another factor is required; use a bounded,
-  short-lived, single-use pending challenge with no mailbox or session-management
-  access. Define enrollment, removal, recovery, recent-authentication requirements,
-  retry/replay limits, and policy-version invalidation or step-up of long sessions.
-  Keep factor secrets and recovery codes out of logs and scoped backups.
-  **Complete when:** Required factors cannot be skipped, invalid/replayed proofs
-  fail, pending challenges cannot read mail, tenant/account scope is preserved,
-  and recovery/factor changes enforce current authorization and session policy.
-  [Architecture boundary](browser-inbox.md#authentication-architecture-passwords-now-sso-and-2fa-later).
-- [ ] **Email processing rules.** After stage 3 provides the outbound queue,
-  add account-scoped rules to forward email, mark it as read, and move it to a
-  folder. Let users combine conditions with AND (all match) and OR (any match),
-  including explicit groups such as `(sender matches OR subject matches) AND
-  recipient matches`; show grouping without implicit operator precedence.
-  Define supported conditions, matching semantics, rule order, multiple matching
-  rules, action order, and stop-processing behavior before implementation.
-  Start with incoming mail; applying rules to existing mail is a separate
-  explicitly invoked operation. Bound rule counts and evaluation work.
-  Authorize rule edits and destination folders within the owning account.
-  Use the existing outbound queue for forwarding, enforce sender abuse limits
-  and loop protection, and prevent retries or internal replay from enqueueing
-  the same forwarding action twice. Preserve durable inbound acceptance when
-  rule evaluation or an action fails, and expose failures for recovery.
-  Apply the existing Undo requirements to rule edits and message mutations;
-  forwarded mail uses the cancellable dispatch window and cannot be recalled
-  after external delivery.
-  **Complete when:** Public-boundary Rust acceptance checks cover AND/OR groups
-  with matching and nonmatching mail, all three actions, multiple matching rules
-  and their ordering, invalid or removed folders, denied cross-account access,
-  bounded evaluation, forwarding loops, retries/restarts, and action failure
-  without lost accepted mail or duplicate forwarding jobs. Verify Undo before
-  dispatch and clear feedback when external delivery makes recall unavailable.
+- [ ] **Two-factor authentication.** Build on the browser identity/session boundary. Select supported factors during design. Password or provider verification must not issue a full session when another factor is required; use a bounded, short-lived, single-use pending challenge with no mailbox or session-management access. Define enrollment, removal, recovery, recent-authentication requirements, retry/replay limits, and policy-version invalidation or step-up of long sessions. Keep factor secrets and recovery codes out of logs and scoped backups. **Complete when:** Required factors cannot be skipped, invalid/replayed proofs fail, pending challenges cannot read mail, tenant/account scope is preserved, and recovery/factor changes enforce current authorization and session policy. [Architecture boundary](browser-inbox.md#authentication-architecture-passwords-now-sso-and-2fa-later).
+- [ ] **Email processing rules.** After stage 3 provides the outbound queue, add account-scoped rules to forward email, mark it as read, and move it to a folder. Let users combine conditions with AND (all match) and OR (any match), including explicit groups such as `(sender matches OR subject matches) AND recipient matches`; show grouping without implicit operator precedence. Define supported conditions, matching semantics, rule order, multiple matching rules, action order, and stop-processing behavior before implementation. Start with incoming mail; applying rules to existing mail is a separate explicitly invoked operation. Bound rule counts and evaluation work. Authorize rule edits and destination folders within the owning account. Use the existing outbound queue for forwarding, enforce sender abuse limits and loop protection, and prevent retries or internal replay from enqueueing the same forwarding action twice. Preserve durable inbound acceptance when rule evaluation or an action fails, and expose failures for recovery. Apply the existing Undo requirements to rule edits and message mutations; forwarded mail uses the cancellable dispatch window and cannot be recalled after external delivery. **Complete when:** Public-boundary Rust acceptance checks cover AND/OR groups with matching and nonmatching mail, all three actions, multiple matching rules and their ordering, invalid or removed folders, denied cross-account access, bounded evaluation, forwarding loops, retries/restarts, and action failure without lost accepted mail or duplicate forwarding jobs. Verify Undo before dispatch and clear feedback when external delivery makes recall unavailable.
 
 ## Decisions and deferred work
 
@@ -451,297 +157,99 @@ minimal inbox milestone bounded; deliver these as follow-on increments.
 | Product license and release obligations | Before external distribution; review additions at every stage. | Justobox's license is unselected. The OS/build-tool exception is approved; Rust dependencies and Justobox code remain outside it. See [license review](licenses.md). |
 | Antifraud provider and commercial terms | Before provider integration or published offers. | Unselected provider. Paid offerings use combined email + drive GB rather than seats/users; rates, metering, and terms remain undecided. See scope below. |
 
-Keep PostgreSQL and the existing Cargo workspace. Add separate processes for
-deployment or privilege isolation when needed; first-party Rust forbids unsafe
-code. No LSM engine, broker, or separate blob store is selected. Review the full
-dependency graph and deployment artifacts under the licensing policy for each
-addition or update.
+Keep PostgreSQL and the existing Cargo workspace. Add separate processes for deployment or privilege isolation when needed; first-party Rust forbids unsafe code. No LSM engine, broker, or separate blob store is selected. Review the full dependency graph and deployment artifacts under the licensing policy for each addition or update.
 
 ## Proposed SMTP ingestion queue for peak loads
 
-- [ ] Before Internet deployment in stage 3, measure burst delivery, PostgreSQL
-  latency, queue depth, and recovery time; evaluate decoupling SMTP ingress from
-  mailbox materialization through a bounded Rust channel and durable queue.
-  Keep the current direct transactional delivery until the replacement proves
-  its durability, isolation, and operational benefit. No broker is selected.
+- [ ] Before Internet deployment in stage 3, measure burst delivery, PostgreSQL latency, queue depth, and recovery time; evaluate decoupling SMTP ingress from mailbox materialization through a bounded Rust channel and durable queue. Keep the current direct transactional delivery until the replacement proves its durability, isolation, and operational benefit. No broker is selected.
 
-Current HTTP/SMTP ingress already uses four workers and a bounded queue of
-16 sockets per listener. That bounds pending connections; it is not a durable
-queue of accepted messages, and SMTP still waits for mailbox writes. Measure
-whether a separate message-processing channel improves the bottleneck before
-adding another buffering layer.
+Current HTTP/SMTP ingress already uses four workers and a bounded queue of 16 sockets per listener. That bounds pending connections; it is not a durable queue of accepted messages, and SMTP still waits for mailbox writes. Measure whether a separate message-processing channel improves the bottleneck before adding another buffering layer.
 
-An in-memory communication channel can limit worker concurrency and smooth
-short bursts, but cannot preserve acknowledged mail across a crash. Compare
-waiting for the existing PostgreSQL commit after channel dispatch with a durable
-local spool (or reviewed durable queue) that workers drain into PostgreSQL.
-The former still depends on database availability; the latter introduces a new
-storage, backup, and recovery boundary. A PostgreSQL-backed queue can defer
-expensive processing but still needs PostgreSQL for enqueueing. Do not promise
-that a queue increases sustained database throughput or accepts mail indefinitely.
+An in-memory communication channel can limit worker concurrency and smooth short bursts, but cannot preserve acknowledged mail across a crash. Compare waiting for the existing PostgreSQL commit after channel dispatch with a durable local spool (or reviewed durable queue) that workers drain into PostgreSQL. The former still depends on database availability; the latter introduces a new storage, backup, and recovery boundary. A PostgreSQL-backed queue can defer expensive processing but still needs PostgreSQL for enqueueing. Do not promise that a queue increases sustained database throughput or accepts mail indefinitely.
 
-Keep the acknowledgement choice explicit. Current SMTP returns `250` only after
-all recipient copies commit in PostgreSQL. A future spool-based design could
-acknowledge after durable persistence of the complete raw message, validated
-recipient envelope, and stable ingestion identifier, before mailbox rows exist.
-That changes the acceptance contract: define pending visibility and acceptable
-lag, and update the storage/ordering design below before implementation. Do not
-acknowledge on channel enqueue, an unflushed write, or a non-durable queue reply.
-Recipient validation currently also needs PostgreSQL; queueing alone does not
-remove that dependency. Define safe directory availability/revalidation behavior
-without accepting unknown recipients or discarding already acknowledged mail.
+Keep the acknowledgement choice explicit. Current SMTP returns `250` only after all recipient copies commit in PostgreSQL. A future spool-based design could acknowledge after durable persistence of the complete raw message, validated recipient envelope, and stable ingestion identifier, before mailbox rows exist. That changes the acceptance contract: define pending visibility and acceptable lag, and update the storage/ordering design below before implementation. Do not acknowledge on channel enqueue, an unflushed write, or a non-durable queue reply. Recipient validation currently also needs PostgreSQL; queueing alone does not remove that dependency. Define safe directory availability/revalidation behavior without accepting unknown recipients or discarding already acknowledged mail.
 
-Workers must make retries idempotent using the ingestion identifier and intended
-recipient copies, committing mailbox content, metadata, and applicable events
-atomically before completing/removing the queued item. Bound memory, disk usage,
-message size, concurrency, retries, and per-tenant backlog; apply fair scheduling
-and SMTP temporary failures when capacity is unavailable. Preserve recoverable
-failed items, tenant/account scope, current access revocations, and protected
-spool permissions. Backup, restore, and purge must account for both queued and
-materialized content; draining a queue must not resurrect purged data.
+Workers must make retries idempotent using the ingestion identifier and intended recipient copies, committing mailbox content, metadata, and applicable events atomically before completing/removing the queued item. Bound memory, disk usage, message size, concurrency, retries, and per-tenant backlog; apply fair scheduling and SMTP temporary failures when capacity is unavailable. Preserve recoverable failed items, tenant/account scope, current access revocations, and protected spool permissions. Backup, restore, and purge must account for both queued and materialized content; draining a queue must not resurrect purged data.
 
-This investigation concerns ingestion and suitable background work. Do not route
-all PostgreSQL inserts/changes through an eventual-write channel by default:
-interactive mutations still need authorization, version/conflict checks, atomic
-state/event updates, and defined undo/acknowledgement semantics.
+This investigation concerns ingestion and suitable background work. Do not route all PostgreSQL inserts/changes through an eventual-write channel by default: interactive mutations still need authorization, version/conflict checks, atomic state/event updates, and defined undo/acknowledgement semantics.
 
 Complete the investigation with Rust public-boundary tests and measured loads:
 
-- [ ] Burst overload and a slow/unavailable database remain bounded and recover;
-  report latency, acceptance rate, backlog growth, fairness, and drain time.
-- [ ] Crash around enqueue, SMTP acknowledgement, worker commit, and queue removal
-  loses no acknowledged bytes; distinguish idempotent internal retries from a
-  sender retry after a lost SMTP reply, which can still create duplicate mail.
-- [ ] Retry, poison-item handling, disk exhaustion, restart, independent restore,
-  recipient suspension/revocation, tenant isolation, and purge preserve the
-  acceptance contract without silently dropping acknowledged messages.
-- [ ] Compare complexity and operating costs with the direct path; review licenses
-  and notices for any new dependency/service before selecting it.
+- [ ] Burst overload and a slow/unavailable database remain bounded and recover; report latency, acceptance rate, backlog growth, fairness, and drain time.
+- [ ] Crash around enqueue, SMTP acknowledgement, worker commit, and queue removal loses no acknowledged bytes; distinguish idempotent internal retries from a sender retry after a lost SMTP reply, which can still create duplicate mail.
+- [ ] Retry, poison-item handling, disk exhaustion, restart, independent restore, recipient suspension/revocation, tenant isolation, and purge preserve the acceptance contract without silently dropping acknowledged messages.
+- [ ] Compare complexity and operating costs with the direct path; review licenses and notices for any new dependency/service before selecting it.
 
 ## Open-source scope and tentative pricing
 
-All Justobox product code is intended to be open source, including mail, calendar,
-drive, and the code used to operate the hosted offering. Email antifraud is the
-only planned exception: it may be provided separately, with integrations for
-standard free solutions or third-party SaaS services. No antifraud provider has
-been selected. Self-hosters should be able to connect a suitable alternative.
-Any bundled component still requires the [license review](licenses.md).
-The open-source direction does not itself grant a license; Justobox's non-GPL-family
-license still needs to be selected before external distribution.
+All Justobox product code is intended to be open source, including mail, calendar, drive, and the code used to operate the hosted offering. Email antifraud is the only planned exception: it may be provided separately, with integrations for standard free solutions or third-party SaaS services. No antifraud provider has been selected. Self-hosters should be able to connect a suitable alternative. Any bundled component still requires the [license review](licenses.md). The open-source direction does not itself grant a license; Justobox's non-GPL-family license still needs to be selected before external distribution.
 
-Pricing direction: charge for combined email and drive storage in GB, with no
-per-seat or per-user subscription charge. Define whether metering uses allocated
-capacity or actual usage, how mail copies, retained file versions, trash, and
-backups count, and how limits and overages work before publishing prices.
-The billing basis for any separately sold antifraud service still needs to be
-reconciled with this storage-based direction and provider costs.
+Pricing direction: charge for combined email and drive storage in GB, with no per-seat or per-user subscription charge. Define whether metering uses allocated capacity or actual usage, how mail copies, retained file versions, trash, and backups count, and how limits and overages work before publishing prices. The billing basis for any separately sold antifraud service still needs to be reconciled with this storage-based direction and provider costs.
 
-Earlier price guesses below are retained for context, not committed offers or
-selected per-GB rates:
+Earlier price guesses below are retained for context, not committed offers or selected per-GB rates:
 
 | Offering | Tentative price | Still to confirm |
 | --- | --- | --- |
 | Email antifraud service for self-hosted Justobox | EUR 12/year | Whether to retain this earlier guess under storage-based pricing, included usage, and provider costs. |
 | Full hosted SaaS suite | EUR 25 | How this earlier guess relates to a GB-based rate or storage allowance, billing period, and antifraud inclusion. |
 
-Tax treatment and final commercial terms remain undecided. These figures are
-planning assumptions, not verified provider quotes or published subscription plans.
-Before connecting antifraud services, define what message content or metadata
-leaves the deployment, credential handling, request limits, and behavior during
-provider outages. Core tenant authorization and mail abuse limits remain required
-regardless of the selected provider.
+Tax treatment and final commercial terms remain undecided. These figures are planning assumptions, not verified provider quotes or published subscription plans. Before connecting antifraud services, define what message content or metadata leaves the deployment, credential handling, request limits, and behavior during provider outages. Core tenant authorization and mail abuse limits remain required regardless of the selected provider.
 
 ## Configuration and deployment simplification
 
-- [x] **Centralize environment configuration.** Commands load typed settings
-  through one Rust module. Database credentials remain bounded and renewable,
-  and certificate files are checked when they are read. The
-  [configuration reference](configuration.md) lists settings, defaults, and
-  required secret-file inputs.
-- [x] **Simplify Docker Compose.** Use `compose.yaml` for the default services
-  and optional submission and relay profiles. Rust deployment fixtures use
-  the same file with `compose.test.yaml` for isolated tests. The
-  [configuration reference](configuration.md#docker-compose-and-provisioning)
-  describes profile selection and relay mode changes.
-- [ ] **Split the app off the database base image.** The app container reuses
-  the pinned `postgres:18` image only for historical convenience; the server
-  has no technical dependency on it. Rebuild the runtime stage on a dedicated
-  minimal base (the same reviewed Debian release or smaller), and update
-  `scripts/review_images.py` and the license inventory to cover the added
-  base as routine bookkeeping — not as a reason to avoid the split.
-- [ ] **Serve the browser through a pinned nginx reverse-proxy image.** Split
-  the browser tier into its own pinned nginx image: it ships the exported
-  `web/` folder, terminates TLS, and reverse-proxies API, session, and
-  WebSocket (`/events`) traffic to the Rust server container, matching what
-  the Ansible nginx role already does for native deployments. Node.js and npm
-  remain build-time tools; the proxy image ships assets, not the toolchain.
-  Keep response headers and the strict CSP identical behind the proxy, update
-  the Compose services, health checks, and profiles for the new tier, and
-  record the added image in the pinned inventory together with its notices.
+- [x] **Centralize environment configuration.** Commands load typed settings through one Rust module. Database credentials remain bounded and renewable, and certificate files are checked when they are read. The [configuration reference](configuration.md) lists settings, defaults, and required secret-file inputs.
+- [x] **Simplify Docker Compose.** Use `compose.yaml` for the default services and optional submission and relay profiles. Rust deployment fixtures use the same file with `compose.test.yaml` for isolated tests. The [configuration reference](configuration.md#docker-compose-and-provisioning) describes profile selection and relay mode changes.
+- [ ] **Split the app off the database base image.** The app container reuses the pinned `postgres:18` image only for historical convenience; the server has no technical dependency on it. Rebuild the runtime stage on a dedicated minimal base (the same reviewed Debian release or smaller), and update `scripts/review_images.py` and the license inventory to cover the added base as routine bookkeeping — not as a reason to avoid the split.
+- [ ] **Serve the browser through a pinned nginx reverse-proxy image.** Split the browser tier into its own pinned nginx image: it ships the exported `web/` folder, terminates TLS, and reverse-proxies API, session, and WebSocket (`/events`) traffic to the Rust server container, matching what the Ansible nginx role already does for native deployments. Node.js and npm remain build-time tools; the proxy image ships assets, not the toolchain. Keep response headers and the strict CSP identical behind the proxy, update the Compose services, health checks, and profiles for the new tier, and record the added image in the pinned inventory together with its notices.
 
 ## Proposed event log, content storage, and recovery
 
-Record every committed product state change in a durable application event log:
-message received, flags changed, message deleted, calendar event changed, file
-version added, and data purged. This is a proposed extension, not current behavior.
-Here, "log-structured" means an application change history. An LSM tree is a
-storage-engine choice, not by itself a retained history of product events; see
-the [RocksDB overview](https://github.com/meta/rocksdb/wiki/RocksDB-Overview).
-Keep PostgreSQL initially; evaluate an LSM engine only against demonstrated needs
-and the dependency licensing policy. No additional database is selected here.
+Record every committed product state change in a durable application event log: message received, flags changed, message deleted, calendar event changed, file version added, and data purged. This is a proposed extension, not current behavior. Here, "log-structured" means an application change history. An LSM tree is a storage-engine choice, not by itself a retained history of product events; see the [RocksDB overview](https://github.com/meta/rocksdb/wiki/RocksDB-Overview). Keep PostgreSQL initially; evaluate an LSM engine only against demonstrated needs and the dependency licensing policy. No additional database is selected here.
 
 ### Writes and ordering
 
-In one PostgreSQL transaction, store content, append the event, and update the
-current state used by reads. Acknowledge receipt only after durable commit.
-Failure rolls back all three. Events carry tenant scope, object ID, object
-version, event type, schema version, and a reference to content where needed.
-Keep bodies, attachments, credentials, and unnecessary personal metadata out of
-the event log. Ordinary diagnostic logs are not this durable event history.
+In one PostgreSQL transaction, store content, append the event, and update the current state used by reads. Acknowledge receipt only after durable commit. Failure rolls back all three. Events carry tenant scope, object ID, object version, event type, schema version, and a reference to content where needed. Keep bodies, attachments, credentials, and unnecessary personal metadata out of the event log. Ordinary diagnostic logs are not this durable event history.
 
-Serialize updates to each object and reject stale versions. Do not treat a
-database sequence ID or timestamp as commit order: concurrent transactions can
-commit in a different order. A future incremental export needs a proven committed
-cursor or database recovery position, not simply the largest event ID seen.
-Internal replay must be idempotent; it must not send mail or invitations again.
-SMTP retries after a lost acknowledgement may still produce duplicate messages,
-as documented by the current receiver.
+Serialize updates to each object and reject stale versions. Do not treat a database sequence ID or timestamp as commit order: concurrent transactions can commit in a different order. A future incremental export needs a proven committed cursor or database recovery position, not simply the largest event ID seen. Internal replay must be idempotent; it must not send mail or invitations again. SMTP retries after a lost acknowledgement may still produce duplicate messages, as documented by the current receiver.
 
 ### Where reads get message bodies, HTML, and blobs
 
-Read current mailbox and file state through tenant-authorized indexed queries;
-do not scan the event history for each request. Resolve content references only
-after checking the caller's current permission and the object's deletion state.
-A blob ID or hash is not permission to download it.
+Read current mailbox and file state through tenant-authorized indexed queries; do not scan the event history for each request. Resolve content references only after checking the caller's current permission and the object's deletion state. A blob ID or hash is not permission to download it.
 
-Initially, raw MIME message bytes remain in PostgreSQL, in the same consistency
-boundary as metadata. They are the source for plain text, HTML, and attachments.
-The future MIME layer extracts parts using bounded parsing. Render sanitized HTML
-with remote content disabled by default; never serve raw email HTML as trusted
-application content. Extracted parts, sanitized HTML, and search indexes are
-rebuildable derivatives and must also be removed when their source is purged.
-Drive file versions similarly point to immutable content bytes.
+Initially, raw MIME message bytes remain in PostgreSQL, in the same consistency boundary as metadata. They are the source for plain text, HTML, and attachments. The future MIME layer extracts parts using bounded parsing. Render sanitized HTML with remote content disabled by default; never serve raw email HTML as trusted application content. Extracted parts, sanitized HTML, and search indexes are rebuildable derivatives and must also be removed when their source is purged. Drive file versions similarly point to immutable content bytes.
 
-- [ ] **Plan RustFS storage for large email content and attachments, then future
-  drive files and media.** Evaluate RustFS as the proposed object store and compare
-  alternatives, including retaining PostgreSQL, before selecting a backend.
-  Measure size thresholds, memory use, throughput, operating cost, deployment
-  complexity, and backup/restore behavior. Verify exact-version licenses and
-  redistribution obligations against [the licensing policy](licenses.md).
-  Keep current PostgreSQL storage until the design and migration are validated.
-  **Complete when:** A documented comparison selects a backend and defines size
-  limits, tenant-authorized access, migration and rollback, deletion, and a tested
-  recovery plan covering both database references and stored objects.
+- [ ] **Plan RustFS storage for large email content and attachments, then future drive files and media.** Evaluate RustFS as the proposed object store and compare alternatives, including retaining PostgreSQL, before selecting a backend. Measure size thresholds, memory use, throughput, operating cost, deployment complexity, and backup/restore behavior. Verify exact-version licenses and redistribution obligations against [the licensing policy](licenses.md). Keep current PostgreSQL storage until the design and migration are validated. **Complete when:** A documented comparison selects a backend and defines size limits, tenant-authorized access, migration and rollback, deletion, and a tested recovery plan covering both database references and stored objects.
 
-For an external object store, make an immutable blob durable before committing
-its database reference and acknowledge mail only after both are durable. This
-replaces the single-database content transaction described above for external
-blobs; it does not imply a transaction spanning PostgreSQL and the object store.
-Collect unreferenced uploads after a safe grace period and protect blobs pinned
-by an active backup. Do not introduce cross-tenant deduplication initially:
-independent ownership makes authorization and deletion easier to reason about.
+For an external object store, make an immutable blob durable before committing its database reference and acknowledge mail only after both are durable. This replaces the single-database content transaction described above for external blobs; it does not imply a transaction spanning PostgreSQL and the object store. Collect unreferenced uploads after a safe grace period and protect blobs pinned by an active backup. Do not introduce cross-tenant deduplication initially: independent ownership makes authorization and deletion easier to reason about.
 
 ### Consistent backups
 
-Support independently scheduled, retained, and restorable backups at two product
-scopes: a tenant (company) and a subtenant (person or employee account within that
-company). Treat the person as an account scope initially; nested tenant
-infrastructure is not required just to provide personal recovery. Each company
-can have multiple accounts and company-owned shared resources.
+Support independently scheduled, retained, and restorable backups at two product scopes: a tenant (company) and a subtenant (person or employee account within that company). Treat the person as an account scope initially; nested tenant infrastructure is not required just to provide personal recovery. Each company can have multiple accounts and company-owned shared resources.
 
-A company backup includes its accounts, company-owned resources, events, current
-state, content, and required relationships. A person backup includes that account's
-owned mail, calendars, file versions, events, and content. Access to a shared item
-does not make that item part of the person's owned backup. Record shared references
-without exporting other people's private content; restore them only if the target
-still exists and current authorization permits access. Recover shared mailbox,
-calendar, or drive content through its owning company/resource scope. Record these
-inclusions and exclusions explicitly in every backup manifest.
+A company backup includes its accounts, company-owned resources, events, current state, content, and required relationships. A person backup includes that account's owned mail, calendars, file versions, events, and content. Access to a shared item does not make that item part of the person's owned backup. Record shared references without exporting other people's private content; restore them only if the target still exists and current authorization permits access. Recover shared mailbox, calendar, or drive content through its owning company/resource scope. Record these inclusions and exclusions explicitly in every backup manifest.
 
-Create each scoped backup from one consistent database snapshot, applying the
-scope to every exported table, event, relationship, and content reference. Capture
-all owned dependencies even when they were created before the retained event
-window; a scoped state snapshot plus retained history must be self-contained.
-A log of content references alone is not a backup. Whole-instance disaster
-recovery backups remain useful in addition to these product-level backups.
-The current mailbox tests demonstrate a `pg_dump` data snapshot restored
-into a separately migrated instance; production recovery still needs a runbook.
-PostgreSQL supports [consistent logical dumps](https://www.postgresql.org/docs/current/backup-dump.html)
-and [base backups plus WAL recovery](https://www.postgresql.org/docs/current/continuous-archiving.html).
-The application event log does not replace PostgreSQL WAL or a base backup.
+Create each scoped backup from one consistent database snapshot, applying the scope to every exported table, event, relationship, and content reference. Capture all owned dependencies even when they were created before the retained event window; a scoped state snapshot plus retained history must be self-contained. A log of content references alone is not a backup. Whole-instance disaster recovery backups remain useful in addition to these product-level backups. The current mailbox tests demonstrate a `pg_dump` data snapshot restored into a separately migrated instance; production recovery still needs a runbook. PostgreSQL supports [consistent logical dumps](https://www.postgresql.org/docs/current/backup-dump.html) and [base backups plus WAL recovery](https://www.postgresql.org/docs/current/continuous-archiving.html). The application event log does not replace PostgreSQL WAL or a base backup.
 
-Record schema/application versions and required configuration with each backup;
-protect and recover necessary secrets separately. Verify a restore into an
-isolated deployment before exposing it or enabling outbound delivery. Check raw
-bytes, references, tenant isolation, and deletion state, not just row counts.
+Record schema/application versions and required configuration with each backup; protect and recover necessary secrets separately. Verify a restore into an isolated deployment before exposing it or enabling outbound delivery. Check raw bytes, references, tenant isolation, and deletion state, not just row counts.
 
-Scoped backup manifests identify the company and optional account, snapshot,
-included resources, schema version, checksums, retention, and encryption-key
-reference. Encrypt backup artifacts and restrict access to their declared scope.
-Authorize company backup/restore separately from person backup/restore; employee
-status alone grants no company-wide export privilege. Do not include deployment
-credentials, sessions, or reusable authentication tokens in product backups.
+Scoped backup manifests identify the company and optional account, snapshot, included resources, schema version, checksums, retention, and encryption-key reference. Encrypt backup artifacts and restrict access to their declared scope. Authorize company backup/restore separately from person backup/restore; employee status alone grants no company-wide export privilege. Do not include deployment credentials, sessions, or reusable authentication tokens in product backups.
 
-Restore into staging first, validate the manifest and ownership, apply the current
-purge ledger, and present conflicts before publishing recovered data. Default to
-recovering missing items or explicit new versions; require an explicit choice for
-replacement. Preserve current account suspension and access revocations. Import
-through an authorized restore operation that records new recovery events rather
-than rewinding a live shared database or replaying outbound actions. Publishing
-must prevent concurrent updates from being silently overwritten, and interrupted
-jobs must resume without duplicate items. A person restore must leave other
-accounts and company-owned shared resources unchanged; a company restore must
-leave other companies unchanged. Cross-company migration is a separate operation
-requiring explicit ownership and identifier mapping.
+Restore into staging first, validate the manifest and ownership, apply the current purge ledger, and present conflicts before publishing recovered data. Default to recovering missing items or explicit new versions; require an explicit choice for replacement. Preserve current account suspension and access revocations. Import through an authorized restore operation that records new recovery events rather than rewinding a live shared database or replaying outbound actions. Publishing must prevent concurrent updates from being silently overwritten, and interrupted jobs must resume without duplicate items. A person restore must leave other accounts and company-owned shared resources unchanged; a company restore must leave other companies unchanged. Cross-company migration is a separate operation requiring explicit ownership and identifier mapping.
 
-If blobs move outside PostgreSQL, the backup needs a manifest of exactly the
-immutable blob versions referenced by its database snapshot, their sizes and
-checksums, and protection against concurrent garbage collection. Mark the backup
-complete only after every referenced blob is copied and verified. Restore the
-database and that manifest together; fail verification on a missing blob.
+If blobs move outside PostgreSQL, the backup needs a manifest of exactly the immutable blob versions referenced by its database snapshot, their sizes and checksums, and protection against concurrent garbage collection. Mark the backup complete only after every referenced blob is copied and verified. Restore the database and that manifest together; fail verification on a missing blob.
 
 ### Deletion and permanent erasure
 
-Distinguish moving to trash, logical deletion, and permanent purge. A committed
-delete event and current-state tombstone immediately block ordinary reads.
-A purge removes content and derivatives once no permitted live reference remains;
-it records completion only after those removals succeed. Cleanup must be resumable
-after crashes. Historical events must not provide an alternate content-read path.
+Distinguish moving to trash, logical deletion, and permanent purge. A committed delete event and current-state tombstone immediately block ordinary reads. A purge removes content and derivatives once no permitted live reference remains; it records completion only after those removals succeed. Cleanup must be resumable after crashes. Historical events must not provide an alternate content-read path.
 
-Append-only history and unlimited exact replay conflict with permanent erasure.
-Keep minimal deletion records, allow controlled removal of sensitive historical
-payloads, and define a retention/checkpoint boundary. After purge, replay may
-reconstruct that an object was deleted, but cannot reconstruct its erased bytes.
-Even opaque identifiers can remain sensitive and require a retention policy.
+Append-only history and unlimited exact replay conflict with permanent erasure. Keep minimal deletion records, allow controlled removal of sensitive historical payloads, and define a retention/checkpoint boundary. After purge, replay may reconstruct that an object was deleted, but cannot reconstruct its erased bytes. Even opaque identifiers can remain sensitive and require a retention policy.
 
-Deleting database rows or compacting an LSM tree is not proof that every copy has
-been erased. Account for replicas, WAL, old storage pages, caches, exports, and
-backups. Set explicit retention and purge deadlines before promising erasure;
-do not promise immediate physical erasure from immutable backups. Encryption-key
-destruction is an option only with a separately designed key lifecycle covering
-all key copies, backups, and plaintext derivatives.
+Deleting database rows or compacting an LSM tree is not proof that every copy has been erased. Account for replicas, WAL, old storage pages, caches, exports, and backups. Set explicit retention and purge deadlines before promising erasure; do not promise immediate physical erasure from immutable backups. Encryption-key destruction is an option only with a separately designed key lifecycle covering all key copies, backups, and plaintext derivatives.
 
-Maintain a protected purge ledger beyond the oldest restorable backup. Before a
-restored deployment serves traffic, apply purges newer than its snapshot so old
-backups cannot resurrect deleted content. Retained backup copies still require
-expiry or destruction; hiding data after restore is not erasing those copies.
+Maintain a protected purge ledger beyond the oldest restorable backup. Before a restored deployment serves traffic, apply purges newer than its snapshot so old backups cannot resurrect deleted content. Retained backup copies still require expiry or destruction; hiding data after restore is not erasing those copies.
 
 ### Acceptance evidence before implementation is complete
 
-Use TDD at the public boundary for each increment, with isolated Compose projects
-and disposable volumes. Cover atomic content/event/state writes under crashes,
-concurrent updates and export ordering, authorized body/attachment reads,
-bounded MIME parsing and safe HTML, snapshot restore during writes and deletes,
-and interrupted purge recovery. Back up and restore a company and an individual
-account independently while concurrent writes continue. Verify complete owned
-content, shared-resource exclusions, denied out-of-scope exports, unchanged other
-accounts/companies, conflict handling, interrupted restore retries, and preserved
-suspensions/revocations. Restore a pre-deletion backup at each scope and prove
-purged content stays inaccessible. If external blobs are added, also test missing blobs,
-orphan collection, shared references, and backup/garbage-collection races.
+Use TDD at the public boundary for each increment, with isolated Compose projects and disposable volumes. Cover atomic content/event/state writes under crashes, concurrent updates and export ordering, authorized body/attachment reads, bounded MIME parsing and safe HTML, snapshot restore during writes and deletes, and interrupted purge recovery. Back up and restore a company and an individual account independently while concurrent writes continue. Verify complete owned content, shared-resource exclusions, denied out-of-scope exports, unchanged other accounts/companies, conflict handling, interrupted restore retries, and preserved suspensions/revocations. Restore a pre-deletion backup at each scope and prove purged content stays inaccessible. If external blobs are added, also test missing blobs, orphan collection, shared references, and backup/garbage-collection races.
 
-Documentation review: security and simplicity skills were unavailable; direct
-review retained tenant/account authorization, explicit shared ownership, scoped
-backup/restore and purge boundaries, bounded content handling, and one database
-without a broker or separate blob service. This
-section specifies future behavior; it adds no runtime capability or test evidence.
+Documentation review: security and simplicity skills were unavailable; direct review retained tenant/account authorization, explicit shared ownership, scoped backup/restore and purge boundaries, bounded content handling, and one database without a broker or separate blob service. This section specifies future behavior; it adds no runtime capability or test evidence.
