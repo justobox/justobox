@@ -8,13 +8,14 @@ on:
   workflow_dispatch:
     inputs:
       build_run_id:
-        description: Successful Ubuntu binary build run ID on main
+        description: Successful main push or manual build run ID for the selected branch commit
         required: true
         type: string
 
 permissions:
   actions: read
   contents: read
+  pull-requests: read
 
 concurrency:
   group: justobox-dev-deploy
@@ -23,7 +24,7 @@ concurrency:
 jobs:
   deploy:
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch') ||
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push')
