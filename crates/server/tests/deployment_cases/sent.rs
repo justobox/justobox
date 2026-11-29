@@ -148,3 +148,35 @@ fn assert_sent_retention(browser: &Browser, cookie: &str, path: &str) {
         "0"
     );
 }
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
+fn browser_undo_stops_only_the_owners_pending_external_recipients() {
+    let browser = Browser::given();
+    let cookie = browser.cookie("one@example.test");
+    let foreign = browser.cookie("two@example.test");
+    let accepted = send(&browser, &cookie, KEY);
+    assert_eq!(accepted.status, 200, "{}", accepted.body);
+    let result = accepted.json();
+    let id = result["sendId"].as_str().unwrap();
+    assert!(result["undoUntil"].is_string());
+    assert!((1..=10_000).contains(&result["undoRemainingMs"].as_i64().unwrap()));
+    assert_eq!(undo(&browser, &foreign, id).status, 404);
+    let stopped = undo(&browser, &cookie, id);
+    assert_eq!(stopped.status, 200, "{}", stopped.body);
+    let recipients = stopped.json();
+    assert_eq!(recipients[0]["status"], "cancelled");
+    assert_eq!(recipients[1]["status"], "delivered");
+    assert_eq!(undo(&browser, &cookie, id).json(), recipients);
+}
+
+fn undo(browser: &Browser, cookie: &str, id: &str) -> HttpResponse {
+    let stack = &browser.accounts.stack;
+    let origin = stack.browser_origin();
+    wire(
+        stack,
+        format!(
+            "POST /compose/undo/{id} HTTP/1.1\r\nHost: localhost\r\nOrigin: {origin}\r\nCookie: {cookie}\r\nContent-Length: 0\r\n\r\n"
+        ).as_bytes(),
+    )
+}

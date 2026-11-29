@@ -46,13 +46,13 @@ pub(super) fn claim(tx: &mut Transaction<'_>, sender: &str) -> Result<Option<Row
             d.attempts,(extract(epoch FROM now())-extract(epoch FROM q.created_at))::double precision AS age_seconds
         FROM justobox.outbound_deliveries d JOIN justobox.outbound_queue q ON q.id=d.queue_id
         WHERE d.status='pending' AND d.next_attempt_at<=now()
-          AND q.sender=$1 AND q.completed_at IS NULL AND q.created_at+interval '30 seconds'<=now()
+          AND q.sender=$1 AND q.completed_at IS NULL AND justobox.outbound_undo_deadline(q.created_at)<=now()
         ORDER BY d.next_attempt_at,q.id,d.recipient LIMIT 1 FOR UPDATE OF d",
         &[&sender],
     )?)
 }
 
-pub(super) fn cancel(tx: &mut Transaction<'_>, sender: &str, id: i64) -> Result<(), Error> {
+pub(crate) fn cancel(tx: &mut Transaction<'_>, sender: &str, id: i64) -> Result<bool, Error> {
     if tx
         .query_opt(
             "SELECT id FROM justobox.outbound_queue
@@ -61,7 +61,7 @@ pub(super) fn cancel(tx: &mut Transaction<'_>, sender: &str, id: i64) -> Result<
         )?
         .is_none()
     {
-        return Err("queue entry unavailable for cancellation".into());
+        return Ok(false);
     }
     initialize(tx, Some(id))?;
     tx.execute(
@@ -69,7 +69,8 @@ pub(super) fn cancel(tx: &mut Transaction<'_>, sender: &str, id: i64) -> Result<
         &[&id],
     )?;
     crate::mail_submission::sent::sync_cancellation(tx, id)?;
-    complete(tx, id)
+    complete(tx, id)?;
+    Ok(true)
 }
 
 pub(super) fn record(

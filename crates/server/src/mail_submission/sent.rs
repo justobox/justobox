@@ -98,6 +98,17 @@ fn item(row: &Row, outcomes: &[Row]) -> SentItem {
     }
 }
 
+pub(super) fn recipients(
+    tx: &mut Transaction<'_>,
+    id: i64,
+) -> Result<Vec<SentRecipient>, postgres::Error> {
+    Ok(tx.query(
+        "SELECT send_id, recipient, kind, status, last_code, attempts FROM justobox.sent_recipients
+         WHERE send_id=$1 ORDER BY recipient",
+        &[&id],
+    )?.iter().map(recipient).collect())
+}
+
 fn recipient(row: &Row) -> SentRecipient {
     SentRecipient {
         address: row.get(1),

@@ -235,7 +235,24 @@ mod safety {
 
     #[test]
     #[ignore = "owns an isolated Compose project"]
-    fn new_mail_waits_thirty_seconds_and_can_be_cancelled_before_external_dispatch() {
+    fn external_dispatch_can_start_after_ten_seconds() {
+        let (accounts, token) = queued();
+        accounts
+            .stack
+            .sql("UPDATE justobox.outbound_queue SET created_at=now()-interval '11 seconds'");
+        accounts.stack.outbound_once(&token, "127.0.0.1:1");
+        assert_eq!(
+            accounts
+                .stack
+                .sql("SELECT attempts FROM justobox.outbound_deliveries")
+                .trim(),
+            "1"
+        );
+    }
+
+    #[test]
+    #[ignore = "owns an isolated Compose project"]
+    fn new_mail_waits_ten_seconds_and_can_be_cancelled_before_external_dispatch() {
         let (accounts, token) = queued();
         accounts
             .stack

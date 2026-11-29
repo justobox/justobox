@@ -1,5 +1,5 @@
-use super::{BrowserError, Composition, Outcome};
-use crate::{database, mailbox::Error};
+use super::{BrowserError, Composition, Outcome, UndoWindow};
+use crate::{database, mailbox::Error, smtp::relay::queue};
 use postgres::Transaction;
 
 pub(super) fn send(
@@ -17,7 +17,10 @@ pub(super) fn send(
         return Err(BrowserError::AccountChanged);
     }
     scope(&mut tx, sender.tenant, sender.account)?;
-    if let Some(outcome) = replay(&mut tx, key, fingerprint)? {
+    if let Some(mut outcome) = replay(&mut tx, key, fingerprint)? {
+        if let Some(id) = outcome.send_id.as_deref().and_then(|id| id.parse().ok()) {
+            add_undo_window(&mut tx, id, &mut outcome)?;
+        }
         tx.commit()?;
         return Ok(outcome);
     }
@@ -28,14 +31,72 @@ pub(super) fn send(
     if retained >= 10_000 {
         return Err(BrowserError::Unavailable);
     }
-    let (outcome, send_id) = submit_composition(&mut tx, &sender, composition, outbound_sender)?;
+    let (mut outcome, send_id) =
+        submit_composition(&mut tx, &sender, composition, outbound_sender)?;
     tx.execute(
         "INSERT INTO justobox.browser_send_keys(tenant_id,account_id,key,fingerprint,local_count,queued_count,send_id)
          VALUES($1,$2,$3,$4,$5,$6,$7)",
         &[&sender.tenant, &sender.account, &key, &fingerprint, &outcome.local, &outcome.queued, &send_id],
     )?;
+    add_undo_window(&mut tx, send_id, &mut outcome)?;
     tx.commit()?;
     Ok(outcome)
+}
+
+fn add_undo_window(
+    tx: &mut Transaction<'_>,
+    id: i64,
+    outcome: &mut Outcome,
+) -> Result<(), postgres::Error> {
+    if let Some(row) = tx.query_opt(
+        "SELECT to_char(deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
+         floor(extract(epoch FROM deadline-as_of)*1000)::integer
+         FROM justobox.sent_messages m JOIN justobox.outbound_queue q ON q.id=m.queue_id
+         CROSS JOIN LATERAL (SELECT justobox.outbound_undo_deadline(q.created_at) AS deadline) d
+         CROSS JOIN (SELECT clock_timestamp() AS as_of) t
+         WHERE m.id=$1 AND q.completed_at IS NULL AND deadline>as_of",
+        &[&id],
+    )? {
+        outcome.undo = Some(UndoWindow {
+            undo_until: row.get(0),
+            undo_remaining_ms: row.get(1),
+        });
+    }
+    Ok(())
+}
+
+pub(super) fn undo(
+    session: &str,
+    id: i64,
+) -> Result<Option<Vec<super::sent::SentRecipient>>, BrowserError> {
+    let mut db = database::connect("justobox_runtime", "justobox-browser-undo")?;
+    let mut tx = db.transaction()?;
+    configure(&mut tx)?;
+    let identity = tx
+        .query_opt(
+            "SELECT * FROM justobox.browser_undo_authorize($1,$2)",
+            &[&session, &id],
+        )?
+        .ok_or(BrowserError::Unauthorized)?;
+    let address =
+        crate::smtp::normalize_address(identity.get(2)).ok_or(BrowserError::Unavailable)?;
+    scope(&mut tx, identity.get(0), identity.get(1))?;
+    let Some(row) = tx.query_opt(
+        "SELECT q.id FROM justobox.sent_messages m LEFT JOIN justobox.outbound_queue q
+         ON q.id=m.queue_id AND q.completed_at IS NULL
+           AND justobox.browser_undo_allowed(m.tenant_id,m.account_id,m.id,justobox.outbound_undo_deadline(q.created_at))
+         WHERE m.id=$1 AND m.created_at>=now()-interval '30 days'",
+        &[&id],
+    )?
+    else {
+        return Ok(None);
+    };
+    if let Some(queue_id) = row.get::<_, Option<i64>>(0) {
+        queue::cancel(&mut tx, &address, queue_id)?;
+    }
+    let recipients = super::sent::recipients(&mut tx, id)?;
+    tx.commit()?;
+    Ok(Some(recipients))
 }
 
 struct BrowserSender {
@@ -104,6 +165,7 @@ fn submit_composition(
     Ok((
         Outcome {
             send_id: Some(send_id.to_string()),
+            undo: None,
             local,
             queued: i32::try_from(remote.len()).expect("bounded recipients"),
         },
@@ -190,6 +252,7 @@ fn replay(
             local: row.get(1),
             queued: row.get(2),
             send_id: row.get::<_, Option<i64>>(3).map(|id| id.to_string()),
+            undo: None,
         })
     })
     .transpose()

@@ -4,7 +4,7 @@ mod direct;
 pub mod dkim;
 pub mod one_shot;
 mod policy;
-mod queue;
+pub(crate) mod queue;
 mod transport;
 
 use crate::{configuration, database, mailbox::Error};
@@ -20,7 +20,9 @@ pub fn cancel(id: i64) -> Result<(), Error> {
     let mut db = database::connect("justobox_runtime", "justobox-outbound-cancel")?;
     let mut tx = db.transaction()?;
     queue::authorize(&mut tx, &token, &sender)?;
-    queue::cancel(&mut tx, &sender, id)?;
+    if !queue::cancel(&mut tx, &sender, id)? {
+        return Err("queue entry unavailable for cancellation".into());
+    }
     tx.commit()?;
     println!("Pending recipients cancelled; external deliveries cannot be recalled.");
     Ok(())

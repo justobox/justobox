@@ -79,3 +79,31 @@ fn failure(error: BrowserError) -> Response {
         ),
     }
 }
+
+pub(crate) fn undo(request: &Request, origin: &Origin) -> Response {
+    let Some(session) = &request.session else {
+        return Response::text("401 Unauthorized", "Sign in to undo a send.\n");
+    };
+    if !browser::same_origin(request, origin) {
+        return browser::forbidden(origin);
+    }
+    let Some(id) = request
+        .path
+        .strip_prefix("/compose/undo/")
+        .and_then(|id| id.parse::<i64>().ok())
+        .filter(|id| *id > 0)
+    else {
+        return Response::text("404 Not Found", "Sent message unavailable.\n");
+    };
+    match justobox_server::mail_submission::undo(session, id) {
+        Ok(Some(recipients)) => Response::json(recipients),
+        Ok(None) => Response::text("404 Not Found", "Sent message unavailable.\n"),
+        Err(BrowserError::Unauthorized) => {
+            Response::text("401 Unauthorized", "Sign in to undo a send.\n")
+        }
+        Err(_) => Response::text(
+            "503 Service Unavailable",
+            "Undo could not be confirmed. Check Sent for delivery status.\n",
+        ),
+    }
+}
