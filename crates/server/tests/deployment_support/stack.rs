@@ -140,6 +140,9 @@ impl Stack {
         if self.submission {
             command.args(["--profile", "submission"]);
         }
+        if std::env::var_os("JUSTOBOX_TEST_CACHE_FROM").is_some_and(|cache| !cache.is_empty()) {
+            command.args(["--file", "compose.test-cache.yaml"]);
+        }
         command.args(args);
         command
     }

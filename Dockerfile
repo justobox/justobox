@@ -15,10 +15,23 @@ COPY --from=web-build /build/web-export /usr/share/justobox/web
 USER 10001:10001
 ENTRYPOINT ["nginx", "-g", "daemon off;"]
 
-FROM rust:bookworm@sha256:c38b1b917cb749e50aea7dd6e87f6e315d62a4bc84e38d63f5eb8b1908db1b9a AS build
+FROM rust:bookworm@sha256:c38b1b917cb749e50aea7dd6e87f6e315d62a4bc84e38d63f5eb8b1908db1b9a AS rust-dependencies
 WORKDIR /build
 RUN rustup component add clippy
-COPY Cargo.toml Cargo.lock clippy.toml ./
+ENV CARGO_INCREMENTAL=0
+COPY Cargo.toml Cargo.lock ./
+COPY crates/server/Cargo.toml ./crates/server/
+# Compile locked dependencies before source changes can invalidate this layer.
+RUN mkdir -p crates/server/src \
+    && printf 'fn main() {}\n' > crates/server/src/main.rs \
+    && cargo build --locked --bin justobox-server \
+    && cargo build --locked --release --bin justobox-server \
+    && cargo clean -p justobox-server \
+    && cargo clean --release -p justobox-server \
+    && rm crates/server/src/main.rs
+
+FROM rust-dependencies AS build
+COPY clippy.toml ./
 COPY crates ./crates
 COPY migrations ./migrations
 COPY ansible/roles/postgres/files/bootstrap.sql ./ansible/roles/postgres/files/
