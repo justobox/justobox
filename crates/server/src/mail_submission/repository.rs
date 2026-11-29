@@ -1,5 +1,9 @@
-use super::{BrowserError, Composition, Outcome};
-use crate::{database, mailbox::Error};
+use super::{BrowserError, Composition, Outcome, UndoWindow};
+use crate::{
+    configuration::{SEND_UNDO_SECONDS, SENT_RETENTION_DAYS},
+    database,
+    mailbox::Error,
+};
 use postgres::Transaction;
 
 pub(super) fn send(
@@ -17,7 +21,10 @@ pub(super) fn send(
         return Err(BrowserError::AccountChanged);
     }
     scope(&mut tx, sender.tenant, sender.account)?;
-    if let Some(outcome) = replay(&mut tx, key, fingerprint)? {
+    if let Some(mut outcome) = replay(&mut tx, key, fingerprint)? {
+        if let Some(id) = outcome.send_id.as_deref().and_then(|id| id.parse().ok()) {
+            add_undo_window(&mut tx, id, &mut outcome)?;
+        }
         tx.commit()?;
         return Ok(outcome);
     }
@@ -28,14 +35,99 @@ pub(super) fn send(
     if retained >= 10_000 {
         return Err(BrowserError::Unavailable);
     }
-    let (outcome, send_id) = submit_composition(&mut tx, &sender, composition, outbound_sender)?;
+    let (mut outcome, send_id) =
+        submit_composition(&mut tx, &sender, composition, outbound_sender)?;
     tx.execute(
         "INSERT INTO justobox.browser_send_keys(tenant_id,account_id,key,fingerprint,local_count,queued_count,send_id)
          VALUES($1,$2,$3,$4,$5,$6,$7)",
         &[&sender.tenant, &sender.account, &key, &fingerprint, &outcome.local, &outcome.queued, &send_id],
     )?;
+    add_undo_window(&mut tx, send_id, &mut outcome)?;
     tx.commit()?;
     Ok(outcome)
+}
+
+fn add_undo_window(
+    tx: &mut Transaction<'_>,
+    id: i64,
+    outcome: &mut Outcome,
+) -> Result<(), postgres::Error> {
+    if let Some(row) = tx.query_opt(
+        "SELECT to_char(deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
+         floor(extract(epoch FROM deadline-as_of)*1000)::integer
+         FROM justobox.sent_messages m JOIN justobox.outbound_queue q ON q.id=m.queue_id
+         CROSS JOIN LATERAL (SELECT q.created_at+make_interval(secs=>$2::integer) AS deadline) d
+         CROSS JOIN (SELECT clock_timestamp() AS as_of) t
+         WHERE m.id=$1 AND q.completed_at IS NULL AND deadline>as_of
+         AND NOT EXISTS (SELECT 1 FROM justobox.browser_undo_requests u WHERE u.send_id=m.id)",
+        &[&id, &SEND_UNDO_SECONDS],
+    )? {
+        outcome.undo = Some(UndoWindow {
+            undo_until: row.get(0),
+            undo_remaining_ms: row.get(1),
+        });
+    }
+    Ok(())
+}
+
+pub(super) fn undo(
+    session: &str,
+    id: i64,
+) -> Result<Option<Vec<super::sent::SentRecipient>>, BrowserError> {
+    let owner = crate::browser_auth::authenticate(session)?.ok_or(BrowserError::Unauthorized)?;
+    let mut db = database::connect("justobox_runtime", "justobox-browser-undo")?;
+    let mut tx = db.transaction()?;
+    configure(&mut tx)?;
+    scope(&mut tx, owner.tenant, owner.account)?;
+    tx.query_one(
+        "SELECT set_config('justobox.undo_session',$1,true)",
+        &[&session],
+    )?;
+    record_undo(&mut tx, session, id, owner.tenant, owner.account)?;
+    if tx
+        .query_opt(
+            "SELECT id FROM justobox.sent_messages
+         WHERE id=$1 AND created_at>=now()-make_interval(days=>$2)",
+            &[&id, &SENT_RETENTION_DAYS],
+        )?
+        .is_none()
+    {
+        return Ok(None);
+    }
+    let recipients = super::sent::recipients(&mut tx, id)?;
+    tx.commit()?;
+    Ok(Some(recipients))
+}
+
+fn record_undo(
+    tx: &mut Transaction<'_>,
+    session: &str,
+    id: i64,
+    tenant: i64,
+    account: i64,
+) -> Result<(), BrowserError> {
+    let authorized: bool = tx
+        .query_one(
+            "WITH caller AS MATERIALIZED (
+            SELECT tenant_id,account_id FROM justobox.browser_submission_identity($1)
+            WHERE tenant_id=$3 AND account_id=$4
+         ), recorded AS (
+            INSERT INTO justobox.browser_undo_requests(tenant_id,account_id,send_id)
+            SELECT i.tenant_id,i.account_id,m.id FROM caller i
+            JOIN justobox.sent_messages m USING(tenant_id,account_id)
+            JOIN justobox.outbound_queue q ON q.id=m.queue_id
+            WHERE m.id=$2 AND q.completed_at IS NULL
+              AND statement_timestamp()<q.created_at+make_interval(secs=>$5::integer)
+            ON CONFLICT DO NOTHING
+         )
+         SELECT EXISTS(SELECT 1 FROM caller)",
+            &[&session, &id, &tenant, &account, &SEND_UNDO_SECONDS],
+        )?
+        .get(0);
+    if !authorized {
+        return Err(BrowserError::Unauthorized);
+    }
+    Ok(())
 }
 
 struct BrowserSender {
@@ -104,6 +196,7 @@ fn submit_composition(
     Ok((
         Outcome {
             send_id: Some(send_id.to_string()),
+            undo: None,
             local,
             queued: i32::try_from(remote.len()).expect("bounded recipients"),
         },
@@ -190,6 +283,7 @@ fn replay(
             local: row.get(1),
             queued: row.get(2),
             send_id: row.get::<_, Option<i64>>(3).map(|id| id.to_string()),
+            undo: None,
         })
     })
     .transpose()

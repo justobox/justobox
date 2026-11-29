@@ -7,7 +7,10 @@ pub struct Accounts {
 
 impl Accounts {
     pub fn given() -> Self {
-        let stack = Stack::start();
+        Self::provision(Stack::start())
+    }
+
+    pub fn provision(stack: Stack) -> Self {
         stack.sql("INSERT INTO justobox.accounts VALUES (1,1,'one@example.test',true),(1,2,'two@example.test',true),(2,1,'other@example.test',true)");
         Self { stack }
     }

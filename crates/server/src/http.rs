@@ -310,7 +310,10 @@ fn route(request: &Request, assets: &justobox_server::web_assets::Assets) -> Res
     }
     match request.path.as_str() {
         "/live" => Response::text("200 OK", "alive\n"),
-        "/ready" if crate::ready() => Response::text("200 OK", "schema_version=12\n"),
+        "/ready" if crate::ready() => Response::text(
+            "200 OK",
+            &format!("schema_version={}\n", crate::SCHEMA_VERSION),
+        ),
         "/ready" => Response::text("503 Service Unavailable", "unavailable\n"),
         "/account" => account(request),
         "/sent" => sent(request, None),
@@ -386,6 +389,9 @@ pub fn handle(
     let response = match read_headers(&mut stream).and_then(|headers| parse(&headers)) {
         Ok(request) if request.method == "POST" && request.path == "/compose" => {
             crate::compose::send(&mut stream, &request, origin)
+        }
+        Ok(request) if request.method == "POST" && request.path.starts_with("/compose/undo/") => {
+            crate::compose::undo(&request, origin)
         }
         Ok(request) if request.method == "POST" && request.path == "/jmap" => {
             if request.session.is_some() && !crate::browser::same_origin(&request, origin) {

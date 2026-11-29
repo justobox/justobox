@@ -29,7 +29,7 @@ impl Browser {
         Self::provision(Accounts { stack })
     }
 
-    fn provision(accounts: Accounts) -> Self {
+    pub fn provision(accounts: Accounts) -> Self {
         let hash = justobox_server::browser_auth::hash_password(password().as_bytes()).unwrap();
         accounts.stack.sql(&format!("INSERT INTO justobox.auth_identities (tenant_id,account_id,method,subject) VALUES (1,1,'password','one@example.test'),(1,2,'password','two@example.test'),(2,1,'password','other@example.test'); INSERT INTO justobox.password_credentials SELECT id,'{hash}' FROM justobox.auth_identities"));
         Self { accounts }

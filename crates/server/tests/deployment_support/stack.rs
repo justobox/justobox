@@ -21,6 +21,47 @@ impl Stack {
     }
 
     pub fn start_with_delay(delay: u64) -> Self {
+        let stack = Self::prepare_project(delay);
+        stack.compose(&[
+            "up",
+            "--build",
+            "--detach",
+            "--wait",
+            "--wait-timeout",
+            "90",
+        ]);
+        stack
+    }
+
+    pub fn start_mailbox() -> Self {
+        let stack = Self::prepare_project(0);
+        stack.compose(&["build", "mailbox-tests", "migrate", "app", "smtp", "nginx"]);
+        stack.compose(&["up", "--detach", "--wait", "--wait-timeout", "90", "db"]);
+        stack.compose(&["run", "--rm", "--no-deps", "migrate"]);
+        stack
+    }
+
+    pub fn start_browser_with_clean_database(&self) {
+        self.compose(&["down", "--volumes", "--remove-orphans"]);
+        self.compose(&[
+            "up",
+            "--no-build",
+            "--detach",
+            "--wait",
+            "--wait-timeout",
+            "90",
+        ]);
+    }
+
+    pub fn run_mailbox_tests(&self) {
+        let status = self
+            .command(&["run", "--rm", "--no-deps", "-T", "mailbox-tests"])
+            .status()
+            .expect("start mailbox tests in Compose");
+        assert!(status.success(), "mailbox tests failed: {status}");
+    }
+
+    fn prepare_project(delay: u64) -> Self {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
@@ -48,14 +89,6 @@ impl Stack {
             submission: false,
         };
         stack.prepare();
-        stack.compose(&[
-            "up",
-            "--build",
-            "--detach",
-            "--wait",
-            "--wait-timeout",
-            "90",
-        ]);
         stack
     }
 
@@ -286,7 +319,10 @@ impl Stack {
             "4",
             "http://127.0.0.1:8080/ready",
         ]) {
-            assert!(Instant::now() < deadline, "Nginx could not reach the replaced app");
+            assert!(
+                Instant::now() < deadline,
+                "Nginx could not reach the replaced app"
+            );
             std::thread::sleep(Duration::from_millis(100));
         }
     }

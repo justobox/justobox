@@ -207,10 +207,9 @@ fn when_a_backup_is_restored_acknowledged_smtp_mail_and_its_attachment_are_reada
 }
 
 fn populated_storage() -> Stack {
-    let stack = Stack::start();
-    stack.sql("INSERT INTO justobox.accounts (tenant_id,account_id,address) SELECT 1,n,'account' || n || '@example.test' FROM generate_series(1,10) n; INSERT INTO justobox.accounts VALUES (1,102,'other@example.test',true),(2,202,'other-tenant@example.test',true),(2,2,'same-id@example.test',true),(2,207,'second-recipient@example.test',true),(1,11,'disabled@example.test',false)");
-    stack.compose(&["run", "--build", "--rm", "--no-deps", "mailbox-tests"]);
-    stack
+    let accounts = Accounts::given();
+    accounts.store_message(include_bytes!("../mailbox_support/message.eml"));
+    accounts.stack
 }
 
 fn first_message(stack: &Stack) -> String {

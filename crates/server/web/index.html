@@ -28,6 +28,7 @@
       <nav aria-label="Account"><span x-text="accountLabel"></span><button x-on:click="composing = true">Compose</button><button x-on:click="refresh">Refresh</button><button x-on:click="security">Devices and sign-ins</button><button x-on:click="signOut">Sign out</button></nav>
       <p class="connection" x-text="connection"></p>
       <template x-if="sendStatus"><p role="status" x-text="sendStatus"></p></template>
+      <template x-if="undoId"><button x-on:click="undoSend" x-bind:disabled="undoBusy || sending">Undo</button></template>
       <template x-if="composing">
         <section aria-labelledby="compose-title">
           <h2 id="compose-title">Compose</h2>
@@ -35,7 +36,7 @@
             <label>To <input x-model="to" x-bind:readonly="sendKey !== null" required maxlength="10240" placeholder="Separate addresses with commas"></label>
             <label>Subject <input x-model="subject" x-bind:readonly="sendKey !== null" maxlength="256"></label>
             <label>Message <textarea x-model="message" x-bind:readonly="sendKey !== null" rows="8" maxlength="65536"></textarea></label>
-            <button type="submit" x-bind:disabled="sending" x-text="sendKey && !sending ? 'Retry send' : 'Send'"></button>
+            <button type="submit" x-bind:disabled="sending || undoBusy" x-text="sendKey && !sending ? 'Retry send' : 'Send'"></button>
             <button type="button" x-on:click="resetComposer" x-bind:disabled="sending">Close</button>
           </form>
         </section>
@@ -53,9 +54,18 @@
             <li>
               <button class="message" x-on:click="readSent(item.id)" x-text="item.subject || '(No subject)'"></button>
               <time x-bind:datetime="item.sentAt" x-text="item.sentAt"></time>
-              <ul><template x-for="recipient in item.recipients" x-bind:key="recipient.address">
-                <li><span x-text="recipient.address"></span> <span x-text="deliveryLabel(recipient)"></span></li>
-              </template></ul>
+              <form x-on:submit.prevent="prepareRetry(item, $event)">
+                <ul><template x-for="recipient in item.recipients" x-bind:key="recipient.address">
+                  <li>
+                    <template x-if="isFailedRecipient(recipient)">
+                      <label><input type="checkbox" name="recipient" x-bind:value="recipient.address"> <span x-text="recipient.address"></span></label>
+                    </template>
+                    <template x-if="!isFailedRecipient(recipient)"><span x-text="recipient.address"></span></template>
+                    <span x-text="deliveryLabel(recipient)"></span>
+                  </li>
+                </template></ul>
+                <template x-if="hasFailedRecipients(item)"><button type="submit" x-bind:disabled="composing">Resend to selected recipients</button></template>
+              </form>
             </li>
           </template></ul>
           <nav aria-label="Sent pages">
