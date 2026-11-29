@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+: "${DEV_SSH_HOST:?Set DEV_SSH_HOST in the dev environment}"
+: "${DEV_SSH_USER:?Set DEV_SSH_USER in the dev environment}"
 : "${DEV_SSH_PRIVATE_KEY:?Set DEV_SSH_PRIVATE_KEY in the dev environment}"
 : "${DEV_SSH_KNOWN_HOSTS:?Set DEV_SSH_KNOWN_HOSTS in the dev environment}"
 umask 077

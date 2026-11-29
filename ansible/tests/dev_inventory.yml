@@ -1,0 +1,16 @@
+- name: Verify the dev connection settings use the deployment environment
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Check that the deployment targets one host
+      ansible.builtin.assert:
+        that: groups.get('dev', []) | length == 1
+
+    - name: Check the host, user, and SSH port without connecting
+      vars:
+        deploy_host: "{{ hostvars[groups['dev'][0]] }}"
+      ansible.builtin.assert:
+        that:
+          - deploy_host.ansible_host == 'deploy.example.test'
+          - deploy_host.ansible_user == 'deploy_fixture'
+          - deploy_host.ansible_port == 22

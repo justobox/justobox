@@ -1,6 +1,7 @@
 ---
 dev:
   hosts:
-    dev.justobox.com:
-      ansible_user: vds203
+    justobox-dev:
+      ansible_host: "{{ lookup('ansible.builtin.env', 'DEV_SSH_HOST', default=undef()) }}"
+      ansible_user: "{{ lookup('ansible.builtin.env', 'DEV_SSH_USER', default=undef()) }}"
       ansible_port: 22
