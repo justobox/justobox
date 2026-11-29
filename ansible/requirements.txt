@@ -1,5 +1,5 @@
 # Independently installed controller tools; see docs/licenses.md.
-ansible-core==2.19.4
+ansible-core==2.19.11rc1
 cffi==2.1.1
 cryptography==50.0.2
 Jinja2==3.1.6

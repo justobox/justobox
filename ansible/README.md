@@ -1,9 +1,6 @@
 # Debian and Ubuntu provisioning
 
-This provisions a **dedicated** Debian 12/13 or Ubuntu 24.04 VM with systemd,
-Python 3, SSH and sudo already available. It prepares the current development
-server; it does not establish production readiness. Application clients default
-to private networks until Internet deployment acceptance is complete.
+This provisions a **dedicated** Debian 12/13 or Ubuntu 24.04 VM with systemd, Python 3, SSH and sudo already available. It prepares the current development server; it does not establish production readiness. Application clients default to private networks until Internet deployment acceptance is complete.
 
 ## Inputs and first run
 
@@ -16,38 +13,16 @@ cp ansible/inventory.example.yml /private/path/inventory.yml
 .venv-ansible/bin/ansible-vault create /private/path/secrets.yml
 ```
 
-Fill in the example inventory. Put the database and object storage credentials
-for your selected mode in the Vault file.
-Passwords use independent 32–128 character alphanumeric, underscore or hyphen
-values. The RustFS access key uses 20–64 uppercase letters and digits. Retain
-backups and never check secrets into Git. Do not enable Ansible debug logging.
+Fill in the example inventory. Put the database and object storage credentials for your selected mode in the Vault file. Passwords use independent 32–128 character alphanumeric, underscore or hyphen values. The RustFS access key uses 20–64 uppercase letters and digits. Retain backups and never check secrets into Git. Do not enable Ansible debug logging.
 
-Supply a reviewed **raw Linux executable** for Justobox. With managed RustFS,
-supply its reviewed executable through an immutable HTTPS artifact URL.
-Extract upstream archives into your artifact store first. Neither role runs a
-remote installer or builds on the server. Match CPU architecture and libc to
-the VM. Supply SHA-256 values and exact-release license/build review references;
-there is no unaudited default RustFS release. Preserve artifact notices when
-distributing. Choose an exact NGINX package version from its official stable or
-mainline repository for the target distribution/codename. Independently verify
-the repository signing key and supply its SHA-256.
+Supply a reviewed **raw Linux executable** for Justobox. With managed RustFS, supply its reviewed executable through an immutable HTTPS artifact URL. Extract upstream archives into your artifact store first. Neither role runs a remote installer or builds on the server. Match CPU architecture and libc to the VM. Supply SHA-256 values and exact-release license/build review references; there is no unaudited default RustFS release. Preserve artifact notices when distributing. Choose an exact NGINX package version from its official stable or mainline repository for the target distribution/codename. Independently verify the repository signing key and supply its SHA-256.
 
 ### Object storage
 
-- `justobox_storage_backend: rustfs` installs the managed RustFS role and
-  configures the HTTP service to use its loopback endpoint. Supply the RustFS
-  artifact settings and RustFS administrator credentials listed in the example inventory.
-- `justobox_storage_backend: external` skips the RustFS role. Set
-  `justobox_s3_endpoint` to the provider's HTTPS endpoint with a trusted
-  certificate. An existing managed RustFS service
-  and its data are preserved when switching inventory modes.
+- `justobox_storage_backend: rustfs` installs the managed RustFS role and configures the HTTP service to use its loopback endpoint. Supply the RustFS artifact settings and RustFS administrator credentials listed in the example inventory.
+- `justobox_storage_backend: external` skips the RustFS role. Set `justobox_s3_endpoint` to the provider's HTTPS endpoint with a trusted certificate. An existing managed RustFS service and its data are preserved when switching inventory modes.
 
-For either mode, set `justobox_s3_region` and `justobox_s3_bucket` to match the
-provider and put a bucket-scoped `justobox_s3_access_key` and
-`justobox_s3_secret_key` in Vault. Create the private bucket and grant that pair
-access to it. For managed RustFS, run the playbook first and use its
-administrator credentials on port 9000 on the server or through SSH forwarding.
-Then verify the configured credentials and bucket as the service account:
+For either mode, set `justobox_s3_region` and `justobox_s3_bucket` to match the provider and put a bucket-scoped `justobox_s3_access_key` and `justobox_s3_secret_key` in Vault. Create the private bucket and grant that pair access to it. For managed RustFS, run the playbook first and use its administrator credentials on port 9000 on the server or through SSH forwarding. Then verify the configured credentials and bucket as the service account:
 
 ```sh
 sudo systemd-run --wait --pipe --collect --uid=justobox \
@@ -55,127 +30,54 @@ sudo systemd-run --wait --pipe --collect --uid=justobox \
   /usr/local/lib/justobox/justobox-server storage-check
 ```
 
-PostgreSQL, Certbot and utilities follow distribution package policies.
-`justobox_certbot_package` may specify an exact APT version. PostgreSQL must be 15+
-on port 5432 and listen only on loopback; its OS-managed policy is not rewritten.
-Both distinct web and mail hostnames must resolve to this VM. Every published
-address must reach NGINX on port 80 for HTTP-01. Configure cloud firewalls
-separately. NGINX serves IPv4/IPv6; current mail units bind IPv4. Do not publish
-a mail AAAA record expecting an IPv6 SMTP listener from this configuration.
+PostgreSQL, Certbot and utilities follow distribution package policies. `justobox_certbot_package` may specify an exact APT version. PostgreSQL must be 15+ on port 5432 and listen only on loopback; its OS-managed policy is not rewritten. Both distinct web and mail hostnames must resolve to this VM. Every published address must reach NGINX on port 80 for HTTP-01. Configure cloud firewalls separately. NGINX serves IPv4/IPv6; current mail units bind IPv4. Do not publish a mail AAAA record expecting an IPv6 SMTP listener from this configuration.
 
 ```sh
 .venv-ansible/bin/ansible-playbook -i /private/path/inventory.yml ansible/site.yml \
   -e @/private/path/secrets.yml --ask-vault-pass --limit mail1 --forks 1
 ```
 
-Use `--ask-become-pass` if sudo requires it. Keep SSH host-key checking enabled.
-Preflight runs before changes. `--check` is useful only after initial provisioning:
-dependent checks require installed packages, binaries and certificates. Test on
-a disposable VM before using real data.
+Use `--ask-become-pass` if sudo requires it. Keep SSH host-key checking enabled. Preflight runs before changes. `--check` is useful only after initial provisioning: dependent checks require installed packages, binaries and certificates. Test on a disposable VM before using real data.
 
 ## Managed services
 
-- Root-owned binaries/configuration and separate `justobox`, `justobox-migrator`, and
-  `rustfs` accounts. Listeners have only the capability to bind low ports.
-- Distribution PostgreSQL, restricted migration/runtime roles, and existing
-  migrations. Existing passwords are **not** rotated by replacing Vault values:
-  rotate database passwords and credential files together. Runtime services
-  cannot read the migration password.
-- When managed RustFS is selected, the API listens on `127.0.0.1:9000`, the
-  console on `127.0.0.1:9001`, and data lives under `/var/lib/rustfs` without redundancy.
-  Mount storage before provisioning and arrange independent backups. Use an SSH
-  tunnel for console access.
-- NGINX HTTPS to Justobox HTTP on `127.0.0.1:8080`, including WebSocket forwarding.
-  Ansible owns the complete NGINX configuration; use a dedicated host.
-- `justobox-http`, `justobox-smtp` (25), and `justobox-submission` (implicit TLS on 465).
-  No outbound worker is enabled; review the [relay contract](../docs/outbound.md)
-  before enabling delivery. Port 25 remains the plaintext development receiver
-  without STARTTLS. IMAP/POP and submission on 587 are not implemented.
+- Root-owned binaries/configuration and separate `justobox`, `justobox-migrator`, and `rustfs` accounts. Listeners have only the capability to bind low ports.
+- Distribution PostgreSQL, restricted migration/runtime roles, and existing migrations. Existing passwords are **not** rotated by replacing Vault values: rotate database passwords and credential files together. Runtime services cannot read the migration password.
+- When managed RustFS is selected, the API listens on `127.0.0.1:9000`, the console on `127.0.0.1:9001`, and data lives under `/var/lib/rustfs` without redundancy. Mount storage before provisioning and arrange independent backups. Use an SSH tunnel for console access.
+- NGINX HTTPS to Justobox HTTP on `127.0.0.1:8080`, including WebSocket forwarding. Ansible owns the complete NGINX configuration; use a dedicated host.
+- `justobox-http`, `justobox-smtp` (25), and `justobox-submission` (implicit TLS on 465). No outbound worker is enabled; review the [relay contract](../docs/outbound.md) before enabling delivery. Port 25 remains the plaintext development receiver without STARTTLS. IMAP/POP and submission on 587 are not implemented.
 
 ## Firewall
 
-The `inet justobox` nftables table defaults to dropping inbound IPv4/IPv6 traffic.
-It accepts loopback, established/related flows, ICMP (including IPv6 discovery
-and path-MTU traffic), DHCP client responses, SSH from `justobox_admin_networks`,
-HTTP on 80 for ACME, and ports 25/443/465 from `justobox_client_networks`. Other
-TCP/UDP ports stay closed, including 5432, 8080, 9000 and 9001. Outbound traffic
-is unrestricted; existing established sessions remain until they close.
+The `inet justobox` nftables table defaults to dropping inbound IPv4/IPv6 traffic. It accepts loopback, established/related flows, ICMP (including IPv6 discovery and path-MTU traffic), DHCP client responses, SSH from `justobox_admin_networks`, HTTP on 80 for ACME, and ports 25/443/465 from `justobox_client_networks`. Other TCP/UDP ports stay closed, including 5432, 8080, 9000 and 9001. Outbound traffic is unrestricted; existing established sessions remain until they close.
 
-Set your actual SSH port (`ansible_port` or `justobox_ssh_port`) and administration
-source ranges **before applying**. SSH ranges default to all addresses to reduce
-accidental lockout; narrow them in inventory. Keep an out-of-band console.
-Public application access requires `justobox_allow_public_access: true` and public
-client CIDRs. Port 80 stays public for ACME even with private application access.
+Set your actual SSH port (`ansible_port` or `justobox_ssh_port`) and administration source ranges **before applying**. SSH ranges default to all addresses to reduce accidental lockout; narrow them in inventory. Keep an out-of-band console. Public application access requires `justobox_allow_public_access: true` and public client CIDRs. Port 80 stays public for ACME even with private application access.
 
-The role atomically reloads its owned table on every run, repairing kernel drift,
-and persists it with
-`justobox-firewall.service`. It refuses other existing nftables tables. Reconcile
-UFW, firewalld, iptables, Docker networking and other managers before using this
-dedicated host. The distribution `nftables.service` loader is disabled without
-flushing rules. Forwarding and provider firewalls are outside this role. Console
-recovery: correct inventory and reapply, or temporarily remove only this table
-with `nft delete table inet justobox`.
+The role atomically reloads its owned table on every run, repairing kernel drift, and persists it with `justobox-firewall.service`. It refuses other existing nftables tables. Reconcile UFW, firewalld, iptables, Docker networking and other managers before using this dedicated host. The distribution `nftables.service` loader is disabled without flushing rules. Forwarding and provider firewalls are outside this role. Console recovery: correct inventory and reapply, or temporarily remove only this table with `nft delete table inet justobox`.
 
 ## Certificates and updates
 
-NGINX first serves challenge webroots. Certbot obtains separate `web` and `mail`
-lineages before HTTPS and Justobox listeners start. Web state stays root-owned under
-`/var/lib/justobox-web-acme`; mail state and generations stay private to Justobox under
-`/var/lib/justobox`. Separate twice-daily timers use explicit hooks and isolated
-state. The web hook validates/reloads NGINX; the mail hook reuses the existing
-[`certificate-install`](../docs/submission.md#managed-certificates) and hot reload.
-Provisioning replays hooks to recover failed deployment without reissuing; this
-intentionally creates a fresh managed mail generation on every provisioning run.
-Existing lineages are checked for hostname and expiry. A hostname change or
-expired certificate stops deployment; explicitly issue a matching replacement
-in the isolated state before retrying. Lineages are not silently reused for new names.
+NGINX first serves challenge webroots. Certbot obtains separate `web` and `mail` lineages before HTTPS and Justobox listeners start. Web state stays root-owned under `/var/lib/justobox-web-acme`; mail state and generations stay private to Justobox under `/var/lib/justobox`. Separate twice-daily timers use explicit hooks and isolated state. The web hook validates/reloads NGINX; the mail hook reuses the existing [`certificate-install`](../docs/submission.md#managed-certificates) and hot reload. Provisioning replays hooks to recover failed deployment without reissuing; this intentionally creates a fresh managed mail generation on every provisioning run. Existing lineages are checked for hostname and expiry. A hostname change or expired certificate stops deployment; explicitly issue a matching replacement in the isolated state before retrying. Lineages are not silently reused for new names.
 
-Perform the [staging drill](../docs/acme-renewal.md#authorized-staging-drill) with
-disposable DNS/state and matching staging trust roots before live issuance.
-`justobox_acme_directory` selects the endpoint; `justobox_tls_trust_file` must trust its
-issuer. Do not switch staging/live against an existing lineage in place.
+Perform the [staging drill](../docs/acme-renewal.md#authorized-staging-drill) with disposable DNS/state and matching staging trust roots before live issuance. `justobox_acme_directory` selects the endpoint; `justobox_tls_trust_file` must trust its issuer. Do not switch staging/live against an existing lineage in place.
 
-Monitor journal output and failures from `justobox-acme-web`, `justobox-acme-mail`, and
-`justobox-certificate-status`. Certbot may return success after a failed deploy hook;
-the hourly status timer checks the certificate actually loaded by submission.
-Connect these results to operator alerting; externally monitor NGINX's certificate
-too. Prune retired generations only after confirming a replacement is active,
-keeping protected known-good backups.
+Monitor journal output and failures from `justobox-acme-web`, `justobox-acme-mail`, and `justobox-certificate-status`. Certbot may return success after a failed deploy hook; the hourly status timer checks the certificate actually loaded by submission. Connect these results to operator alerting; externally monitor NGINX's certificate too. Prune retired generations only after confirming a replacement is active, keeping protected known-good backups.
 
-Update artifact/package pins and rerun to deploy approved versions. NGINX's exact
-version preference prevents ordinary APT upgrades advancing it past the approved
-version. Successful provisioning restarts NGINX, RustFS and Justobox even when files
-are unchanged, so retries activate files left by an interrupted earlier run.
-Expect a brief service interruption; certificate renewal itself still uses hot
-reload. RustFS readiness is checked before continuing. Migrations run before
-Justobox listener startup/restart. This is not a zero-downtime database upgrade:
-schedule maintenance, stop existing listeners if schema compatibility requires
-it, and back up PostgreSQL/RustFS first. No automatic downgrades, database restore,
-storage deletion or certificate pruning occurs. See the
-[license record](../docs/licenses.md#ansible-server-provisioning).
+Update artifact/package pins and rerun to deploy approved versions. NGINX's exact version preference prevents ordinary APT upgrades advancing it past the approved version. Successful provisioning restarts NGINX, RustFS and Justobox even when files are unchanged, so retries activate files left by an interrupted earlier run. Expect a brief service interruption; certificate renewal itself still uses hot reload. RustFS readiness is checked before continuing. Migrations run before Justobox listener startup/restart. This is not a zero-downtime database upgrade: schedule maintenance, stop existing listeners if schema compatibility requires it, and back up PostgreSQL/RustFS first. No automatic downgrades, database restore, storage deletion or certificate pruning occurs. See the [license record](../docs/licenses.md#ansible-server-provisioning).
 
 ## Local verification
 
-`tests/check.sh` requires a disposable Docker container with `NET_ADMIN`, NGINX,
-nftables, OpenSSL, Bash, and the pinned controller tools, with this checkout as
-its working directory. It refuses ordinary host execution. Inside that container:
+`tests/check.sh` requires a disposable Docker container with `NET_ADMIN`, NGINX, nftables, OpenSSL, Bash, and the pinned controller tools, with this checkout as its working directory. It refuses ordinary host execution. Inside that container:
 
 ```sh
 JUSTOBOX_VALIDATION_DISPOSABLE=1 bash ansible/tests/check.sh
 ```
 
-Checks exercise safe/unsafe inventories, actual kernel firewall loading, NGINX
-HTTP/HTTPS syntax, certificate hostname checks, rendered unit contracts, the
-existing Certbot hook fixture, and activation after interrupted provisioning
-through an isolated systemctl fixture. The fixture never controls host services.
-They do not contact an ACME server or start application services. Native Rust
-database fixtures own isolated containers and disposable volumes:
+Checks exercise safe/unsafe inventories, actual kernel firewall loading, NGINX HTTP/HTTPS syntax, certificate hostname checks, rendered unit contracts, the existing Certbot hook fixture, and activation after interrupted provisioning through an isolated systemctl fixture. The fixture never controls host services. They do not contact an ACME server or start application services. Native Rust database fixtures own isolated containers and disposable volumes:
 
 ```sh
 cargo test --locked --test ansible_database -- --ignored --test-threads=1
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-Actual systemd supervision, second-run convergence, off-host port probes, RustFS
-artifact compatibility, issuance and renewal require the disposable VM drill with
-your chosen artifacts and inventory.
+Actual systemd supervision, second-run convergence, off-host port probes, RustFS artifact compatibility, issuance and renewal require the disposable VM drill with your chosen artifacts and inventory.

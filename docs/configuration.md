@@ -1,9 +1,6 @@
 # Justobox configuration
 
-The server loads the settings for the command being run. Set environment variables
-before starting the process. For secret-file settings, supply a readable path
-and keep the file private. Commands report failure without printing supplied values
-or secret contents.
+The server loads the settings for the command being run. Set environment variables before starting the process. For secret-file settings, supply a readable path and keep the file private. Commands report failure without printing supplied values or secret contents.
 
 ## Server binary
 
@@ -26,18 +23,11 @@ or secret contents.
 | `JUSTOBOX_DKIM_SELECTOR`, `JUSTOBOX_DKIM_KEY_FILE` | `outbound`, `outbound-once`, `dkim-record`, `dkim-check` | Both required for DNS commands. Set both to sign relay mail using an unencrypted RSA PKCS8 PEM key. |
 | `JUSTOBOX_DNS_SERVER` | `dkim-check` | Required. Trusted DNS resolver IP and nonzero port. |
 
-`password-hash` reads its input from standard input and needs no environment
-settings. `outbound-cancel` takes a queue ID as its command argument.
-See [submission](submission.md), [relay](outbound.md), and [DKIM](dkim.md)
-for file limits, credential formats, and operator procedures.
+`password-hash` reads its input from standard input and needs no environment settings. `outbound-cancel` takes a queue ID as its command argument. See [submission](submission.md), [relay](outbound.md), and [DKIM](dkim.md) for file limits, credential formats, and operator procedures.
 
 ## Docker Compose and provisioning
 
-The root `compose.yaml` starts PostgreSQL, migrations, HTTP and local SMTP by
-default. Add the `submission`, `outbound` or `outbound-dkim` profile to enable the
-corresponding service. Choose one relay profile for a sender. To change modes,
-stop and remove the previous relay service before starting the other one. If you
-are switching to unsigned relay, unset both DKIM settings first.
+The root `compose.yaml` starts PostgreSQL, migrations, HTTP and local SMTP by default. Add the `submission`, `outbound` or `outbound-dkim` profile to enable the corresponding service. Choose one relay profile for a sender. To change modes, stop and remove the previous relay service before starting the other one. If you are switching to unsigned relay, unset both DKIM settings first.
 
 | Host setting | Default or requirement |
 | --- | --- |
@@ -50,10 +40,4 @@ are switching to unsigned relay, unset both DKIM settings first.
 | `JUSTOBOX_DKIM_SELECTOR`, `JUSTOBOX_DKIM_KEY_FILE` | Required for `outbound-dkim`. Compose mounts the key as a read-only secret. |
 | `JUSTOBOX_TEST_INIT_SCRIPT`, `JUSTOBOX_TEST_PYTHON` | Rust deployment fixture settings. The fixture sets the disposable database init script for `compose.test.yaml`. Set the Python executable only when discovery fails. |
 
-[Ansible provisioning](../ansible/README.md) uses inventory and group variables
-to generate systemd environment files. Database provisioning passes the migrator
-and runtime passwords to PostgreSQL bootstrap SQL through
-`JUSTOBOX_MIGRATOR_PASSWORD` and `JUSTOBOX_RUNTIME_PASSWORD` during setup.
-The [Certbot hook](acme-renewal.md) checks `RENEWED_LINEAGE` against the operator
-setting `JUSTOBOX_CERTBOT_LINEAGE` and passes the renewed PEM paths to
-`certificate-install`.
+[Ansible provisioning](../ansible/README.md) uses inventory and group variables to generate systemd environment files. Database provisioning passes the migrator and runtime passwords to PostgreSQL bootstrap SQL through `JUSTOBOX_MIGRATOR_PASSWORD` and `JUSTOBOX_RUNTIME_PASSWORD` during setup. The [Certbot hook](acme-renewal.md) checks `RENEWED_LINEAGE` against the operator setting `JUSTOBOX_CERTBOT_LINEAGE` and passes the renewed PEM paths to `certificate-install`.

@@ -1,25 +1,10 @@
 # DKIM DNS dependency review
 
-The DNS verification increment adds the exact crates below; no previously locked
-crate versions change. Source archives are fixed by checksums in `Cargo.lock`.
-The existing Tokio 1.54.1 dependency is now used directly for the bounded lookup.
+The DNS verification increment adds the exact crates below; no previously locked crate versions change. Source archives are fixed by checksums in `Cargo.lock`. The existing Tokio 1.54.1 dependency is now used directly for the bounded lookup.
 
-Exact archive license files, release metadata and accompanying notices were
-checked against declared expressions. Select MIT independently where available,
-Unicode-3.0 for ICU components, and MIT AND Apache-2.0 for Moka (its Caffeine-derived
-frequency sketch and timer wheel are Apache-only). Preserve copyright, permission
-and Unicode notices; for Apache preserve license, attribution/NOTICE and any
-modification notices. Do not imply endorsement. The image build copies these
-notices through the existing dependency gate.
+Exact archive license files, release metadata and accompanying notices were checked against declared expressions. Select MIT independently where available, Unicode-3.0 for ICU components, and MIT AND Apache-2.0 for Moka (its Caffeine-derived frequency sketch and timer wheel are Apache-only). Preserve copyright, permission and Unicode notices; for Apache preserve license, attribution/NOTICE and any modification notices. Do not imply endorsement. The image build copies these notices through the existing dependency gate.
 
-Three Android-only archives omit their workspace MIT grant. The dependency
-gate supplements jni 0.22.4, jni-macros 0.22.4 and jni-sys-macros 0.4.1 from
-the exact upstream revision shown below, retaining their original attribution.
-The URL provenance is recorded in the generated inventory. No GPL-family crate
-terms are selected. All targets, build dependencies and test dependencies are
-included in the 205-crate generated inventory, including these unused-on-Linux
-Android components. System DNS configuration and encrypted-DNS features are
-disabled; no new runtime service, OS package or browser asset is added.
+Three Android-only archives omit their workspace MIT grant. The dependency gate supplements jni 0.22.4, jni-macros 0.22.4 and jni-sys-macros 0.4.1 from the exact upstream revision shown below, retaining their original attribution. The URL provenance is recorded in the generated inventory. No GPL-family crate terms are selected. All targets, build dependencies and test dependencies are included in the 205-crate generated inventory, including these unused-on-Linux Android components. System DNS configuration and encrypted-DNS features are disabled; no new runtime service, OS package or browser asset is added.
 
 | Component / source | Release revision | Declared terms | Selected terms |
 | --- | --- | --- | --- |
