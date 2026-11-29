@@ -51,5 +51,5 @@ Require findings with severity, exact location, concrete failure or attack scena
 
 ## Present the final diff and confirm the commit
 
-- After verification and reviews pass, show the final diff for this task, including new files, and name the branch that would receive the commit. Keep unrelated working-tree changes out of the proposed commit.
-- End with: "Do you confirm committing these changes to branch init?" Wait for explicit confirmation before committing. If the user already explicitly authorized committing these same changes to that branch, proceed without asking again. A previous task's commit approval does not authorize this task's commit.
+- After verification and reviews pass, show the final diff for this task, including new files would receive the commit. Keep unrelated working-tree changes out of the proposed commit. Push the changes to the choosen branch and open Github pull request with merge to main, show the published PR link.
+- Watch for Github repository build checks on this branch. If there are build/test issues, please investigate and push fixes. If everything went well, please show published PR link again and ask user to review. Watch for contributor comments, work on them, and repeat the flow until it approved to merge. Then it's done.
