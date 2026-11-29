@@ -31,7 +31,7 @@ fn read_body() -> Result<String, &'static str> {
 }
 
 fn attempt(message: &Composition, sender: &str) -> Result<(), &'static str> {
-    let config = direct::Config::load().map_err(|_| {
+    let config = direct::Config::load(direct::Mode::OneShot).map_err(|_| {
         "Check JUSTOBOX_DIRECT_HOSTNAME, JUSTOBOX_DNS_SERVER, and JUSTOBOX_DIRECT_CA_FILE."
     })?;
     let signer = dkim::configured(sender)

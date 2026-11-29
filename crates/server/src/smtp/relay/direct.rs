@@ -3,7 +3,7 @@ use crate::{configuration, mailbox::Error, smtp::command};
 use hickory_resolver::{
     config::{NameServerConfig, ResolverConfig},
     net::runtime::TokioRuntimeProvider,
-    proto::rr::{DNSClass, Name, RData},
+    proto::rr::{DNSClass, Name, RData, Record},
     Resolver,
 };
 use std::{
@@ -12,24 +12,38 @@ use std::{
     time::Duration,
 };
 
+pub(super) mod test_tls;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mode {
+    Queued,
+    OneShot,
+}
+
 pub(super) struct Config {
+    mode: Mode,
     dns: SocketAddr,
     ehlo: String,
     tls: Arc<rustls::ClientConfig>,
 }
 
 impl Config {
-    pub fn load() -> Result<Self, Error> {
+    pub fn load(mode: Mode) -> Result<Self, Error> {
         let ehlo = std::env::var("JUSTOBOX_DIRECT_HOSTNAME")?;
         if !ehlo.contains('.') || command::address(&format!("mail@{ehlo}")).is_none() {
             return Err("valid direct SMTP hostname required".into());
         }
         let ca =
             std::env::var_os("JUSTOBOX_DIRECT_CA_FILE").ok_or("direct SMTP CA file required")?;
+        let tls = match mode {
+            Mode::Queued => super::config::tls(ca.as_ref())?,
+            Mode::OneShot => Arc::new(test_tls::client(super::config::roots(ca.as_ref())?)?),
+        };
         Ok(Self {
+            mode,
             dns: configuration::dns_resolver()?,
             ehlo,
-            tls: super::config::tls(ca.as_ref())?,
+            tls,
         })
     }
 
@@ -55,16 +69,21 @@ impl Config {
             .enable_all()
             .build()?;
         runtime.block_on(async {
-            tokio::time::timeout(Duration::from_secs(5), find(config, name)).await?
+            tokio::time::timeout(Duration::from_secs(5), find(config, name, self.mode)).await?
         })
     }
 }
 
 type Destination = (rustls::pki_types::ServerName<'static>, SocketAddr);
 
-async fn find(config: ResolverConfig, name: Name) -> Result<Option<Destination>, Error> {
-    let resolver =
-        Resolver::builder_with_config(config, TokioRuntimeProvider::default()).build()?;
+async fn find(
+    config: ResolverConfig,
+    name: Name,
+    mode: Mode,
+) -> Result<Option<Destination>, Error> {
+    let mut builder = Resolver::builder_with_config(config, TokioRuntimeProvider::default());
+    builder.options_mut().preserve_intermediates = true;
+    let resolver = builder.build()?;
     let answer = resolver.mx_lookup(name.clone()).await?;
     let exchanges = exchanges(&name, answer.answers());
     if matches!(exchanges.as_slice(), [(0, exchange)] if exchange.is_root()) {
@@ -75,20 +94,15 @@ async fn find(config: ResolverConfig, name: Name) -> Result<Option<Destination>,
     }
     for (_, host) in exchanges.into_iter().take(4) {
         if let Ok(answer) = resolver.ipv4_lookup(host.clone()).await {
-            if let Some(address) = answer
-                .answers()
-                .iter()
-                .find_map(|record| match record.data {
-                    RData::A(address)
-                        if record.name == host
-                            && record.dns_class == DNSClass::IN
-                            && public(address.0) =>
-                    {
-                        Some(address.0)
-                    }
-                    _ => None,
-                })
-            {
+            let Some(owner) = address_owner(&host, answer.answers(), mode) else {
+                continue;
+            };
+            if let Some(address) = public_ipv4(owner, answer.answers()) {
+                if owner != &host {
+                    eprintln!(
+                        "Warning: send-direct is following a DNS alias for the recipient MX."
+                    );
+                }
                 let hostname = host.to_ascii();
                 let name = hostname.trim_end_matches('.').to_owned().try_into()?;
                 return Ok(Some((name, (address, 25).into())));
@@ -96,6 +110,45 @@ async fn find(config: ResolverConfig, name: Name) -> Result<Option<Destination>,
         }
     }
     Err("no public IPv4 mail server".into())
+}
+
+fn public_ipv4(owner: &Name, records: &[Record]) -> Option<Ipv4Addr> {
+    records.iter().find_map(|record| match record.data {
+        RData::A(address)
+            if &record.name == owner && record.dns_class == DNSClass::IN && public(address.0) =>
+        {
+            Some(address.0)
+        }
+        _ => None,
+    })
+}
+
+fn address_owner<'a>(host: &'a Name, records: &'a [Record], mode: Mode) -> Option<&'a Name> {
+    if mode == Mode::Queued {
+        return Some(host);
+    }
+    let mut owner = host;
+    for _ in 0..=8 {
+        let mut aliases = records.iter().filter_map(|record| match &record.data {
+            RData::CNAME(alias) if &record.name == owner && record.dns_class == DNSClass::IN => {
+                Some(&alias.0)
+            }
+            _ => None,
+        });
+        let Some(target) = aliases.next() else {
+            return Some(owner);
+        };
+        let has_address = records.iter().any(|record| {
+            &record.name == owner
+                && record.dns_class == DNSClass::IN
+                && matches!(record.data, RData::A(_) | RData::AAAA(_))
+        });
+        if target.is_root() || aliases.any(|other| other != target) || has_address {
+            return None;
+        }
+        owner = target;
+    }
+    None
 }
 
 fn exchanges(name: &Name, records: &[hickory_resolver::proto::rr::Record]) -> Vec<(u16, Name)> {

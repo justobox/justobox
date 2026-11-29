@@ -55,10 +55,18 @@ public IP addresses to private infrastructure.
 ### Send one test message without Compose
 
 `send-direct` runs once from the host. It uses the same message formatting,
-outbound content checks, optional DKIM signing, MX routing, and verified
-STARTTLS delivery as the queued path. It requires no running database,
+outbound content checks and optional DKIM signing as the queued path. It
+looks up the recipient MX and requires STARTTLS before sending. It requires no running database,
 account token, or outbound worker. It makes one delivery attempt and reports
 the result without writing to the queue or Sent.
+
+Use it for test messages. It warns and proceeds over STARTTLS when the server
+certificate has an untrusted issuer or a hostname mismatch. In those cases
+the connection is encrypted but the receiving server's identity is unverified.
+It also warns and follows an MX hostname's DNS alias to a public IPv4 address.
+The queued worker requires a verified certificate and direct MX address
+records. See [SMTP STARTTLS](https://www.rfc-editor.org/rfc/rfc3207.html) and
+[MX record rules](https://www.rfc-editor.org/rfc/rfc2181.html#section-10.3).
 
 ```bash
 printf '%s\n' 'Hello from Justobox.' | \
