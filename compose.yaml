@@ -147,6 +147,22 @@ services:
       JUSTOBOX_DKIM_KEY_FILE: /run/secrets/dkim-key
     secrets: [runtime, outbound-token, relay-ca, relay-password, dkim-key]
 
+  outbound-direct:
+    <<: *outbound-service
+    profiles: [outbound-direct]
+    command: [outbound-direct]
+    environment:
+      JUSTOBOX_DB_PASSWORD_FILE: /run/secrets/runtime
+      JUSTOBOX_OUTBOUND_SENDER: ${JUSTOBOX_OUTBOUND_SENDER:-}
+      JUSTOBOX_OUTBOUND_TOKEN_FILE: /run/secrets/outbound-token
+      JUSTOBOX_DIRECT_HOSTNAME: ${JUSTOBOX_DIRECT_HOSTNAME:-}
+      JUSTOBOX_DIRECT_CA_FILE: /run/secrets/direct-ca
+      JUSTOBOX_DNS_SERVER: ${JUSTOBOX_DNS_SERVER:-}
+      JUSTOBOX_DKIM_SELECTOR: ${JUSTOBOX_DKIM_SELECTOR:-}
+      JUSTOBOX_DKIM_KEY_FILE: /run/secrets/dkim-key
+    secrets: [runtime, outbound-token, direct-ca, dkim-key]
+
+
 networks:
   database:
     internal: true
@@ -170,6 +186,8 @@ secrets:
     file: ${JUSTOBOX_TLS_KEY_FILE:-./.secrets/unconfigured/submission-key}
   outbound-token:
     file: ${JUSTOBOX_OUTBOUND_TOKEN_FILE:-./.secrets/unconfigured/outbound-token}
+  direct-ca:
+    file: ${JUSTOBOX_DIRECT_CA_FILE:-./.secrets/unconfigured/direct-ca}
   relay-ca:
     file: ${JUSTOBOX_RELAY_CA_FILE:-./.secrets/unconfigured/relay-ca}
   relay-password:

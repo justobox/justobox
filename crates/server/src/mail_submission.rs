@@ -47,24 +47,42 @@ impl From<postgres::Error> for BrowserError {
 
 impl Composition {
     pub fn parse(body: &[u8]) -> Option<Self> {
-        let mut composition: Self = serde_json::from_slice(body).ok()?;
-        if composition.recipients.is_empty()
-            || composition.recipients.len() > 40
-            || composition.subject.len() > 256
-            || composition.subject.chars().any(char::is_control)
-            || composition.message.len() > 65_536
-            || composition.message.contains('\0')
+        serde_json::from_slice::<Self>(body).ok()?.validated()
+    }
+
+    pub(crate) fn single(recipient: String, subject: String, message: String) -> Option<Self> {
+        Self {
+            tenant_id: String::new(),
+            account_id: String::new(),
+            recipients: vec![recipient],
+            subject,
+            message,
+        }
+        .validated()
+    }
+
+    pub(crate) fn recipient(&self) -> &str {
+        &self.recipients[0]
+    }
+
+    fn validated(mut self) -> Option<Self> {
+        if self.recipients.is_empty()
+            || self.recipients.len() > 40
+            || self.subject.len() > 256
+            || self.subject.chars().any(char::is_control)
+            || self.message.len() > 65_536
+            || self.message.contains('\0')
         {
             return None;
         }
-        composition.recipients = composition
+        self.recipients = self
             .recipients
             .iter()
             .map(|address| crate::smtp::normalize_address(address.trim()))
             .collect::<Option<BTreeSet<_>>>()?
             .into_iter()
             .collect();
-        if composition
+        if self
             .recipients
             .iter()
             .map(|address| address.len() + 2)
@@ -73,7 +91,7 @@ impl Composition {
         {
             return None;
         }
-        Some(composition)
+        Some(self)
     }
 
     fn matches_account(&self, tenant: i64, account: i64) -> bool {
@@ -93,7 +111,7 @@ impl Composition {
         )
     }
 
-    fn mime(&self, sender: &str, date: &str, message_id: &str) -> String {
+    pub(crate) fn mime(&self, sender: &str, date: &str, message_id: &str) -> String {
         let domain = sender.split_once('@').expect("validated sender").1;
         let mut message = format!(
             "From: {sender}\r\nDate: {date}\r\nMessage-ID: <{message_id}@{domain}>\r\nTo: {}\r\nSubject:",

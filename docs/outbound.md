@@ -2,7 +2,7 @@
 
 This opt-in stage 3 increment dispatches submitted external mail through one
 operator-configured **implicit TLS** SMTP relay. The relay handles Internet
-routing, DNS authentication and downstream delivery. Direct MX delivery, managed
+routing, DNS authentication and downstream delivery. Managed
 DKIM rotation and independent-provider acceptance remain future work. Ordinary startup does not start a delivery worker.
 
 [Optional DKIM signing](dkim.md) adds sender-aligned signatures and DNS record
@@ -22,6 +22,61 @@ Replace the example resolver address with your resolver. The report orders
 explicit MX records on the queried name by preference. For a DNS alias, run
 the check again with its target name. A null MX reports that the domain
 refuses mail. Other root exchange configurations are reported as malformed.
+
+## Direct delivery pilot
+
+The `outbound-direct` Compose profile takes queued messages directly to a
+recipient domain's explicitly published mail exchanger on TCP port 25. It uses
+the same account token and queue as the relay worker. Run one outbound profile
+per sender so the selected transport is predictable.
+
+Set `JUSTOBOX_OUTBOUND_SENDER` to the account address and
+`JUSTOBOX_OUTBOUND_TOKEN_FILE` to that account's private token file.
+Set `JUSTOBOX_DIRECT_HOSTNAME` to the sending machine's fully qualified
+hostname, `JUSTOBOX_DNS_SERVER` to a trusted recursive resolver's IP and port,
+and `JUSTOBOX_DIRECT_CA_FILE` to a readable PEM trust bundle. Configure
+`JUSTOBOX_DKIM_SELECTOR` and `JUSTOBOX_DKIM_KEY_FILE` as described in
+[DKIM signing](dkim.md), and publish the sender domain's DNS records.
+Then run:
+
+```bash
+docker compose --profile outbound-direct up --build -d
+```
+
+This pilot chooses one publicly routable IPv4 address from the explicit MX
+records and requires verified STARTTLS before transmitting the envelope or
+message. A temporary rejection or unavailable connection keeps the recipient
+in the retry queue. DNS aliases, implicit MX fallback, IPv6, and retrying another MX when
+the chosen server is unreachable remain outside this pilot.
+Restrict TCP port 25 egress at the deployment boundary if the machine routes
+public IP addresses to private infrastructure.
+
+
+### Send one test message without Compose
+
+`send-direct` runs once from the host. It uses the same message formatting,
+outbound content checks, optional DKIM signing, MX routing, and verified
+STARTTLS delivery as the queued path. It requires no running database,
+account token, or outbound worker. It makes one delivery attempt and reports
+the result without writing to the queue or Sent.
+
+```bash
+printf '%s\n' 'Hello from Justobox.' | \
+JUSTOBOX_OUTBOUND_SENDER=me@example.com \
+JUSTOBOX_DIRECT_HOSTNAME=mail.example.com \
+JUSTOBOX_DNS_SERVER=1.1.1.1:53 \
+JUSTOBOX_DIRECT_CA_FILE=/etc/ssl/certs/ca-certificates.crt \
+cargo run --locked --bin justobox-server -- \
+  send-direct 'recipient@example.net' 'Justobox SMTP test'
+```
+
+Use your sender address, sending hostname, reachable resolver, host CA bundle,
+and current test recipient. Omit the body argument and pipe in UTF-8 text for a
+multiline body. To test DKIM, also set both signing variables described above.
+The host still needs outbound TCP port 25. SMTP 250 means the receiving server
+accepted the message. Check the receiver for delivery and authentication
+results.
+
 
 ## Configuration
 

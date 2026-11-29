@@ -1,12 +1,14 @@
-//! Opt-in, account-authorized relay dispatch. No direct MX delivery.
+//! Opt-in, account-authorized outbound dispatch.
 mod config;
+mod direct;
 pub mod dkim;
+pub mod one_shot;
 mod policy;
 mod queue;
 mod transport;
 
 use crate::{configuration, database, mailbox::Error};
-use config::Config;
+use config::{Config, Route};
 use std::time::Duration;
 
 const MAX_AGE_SECONDS: f64 = 48.0 * 60.0 * 60.0;
@@ -25,7 +27,15 @@ pub fn cancel(id: i64) -> Result<(), Error> {
 }
 
 pub fn run(once: bool) -> Result<(), Error> {
-    let config = Config::load()?;
+    run_with_route(once, false)
+}
+
+pub fn run_direct(once: bool) -> Result<(), Error> {
+    run_with_route(once, true)
+}
+
+fn run_with_route(once: bool, direct: bool) -> Result<(), Error> {
+    let config = Config::load(direct)?;
     loop {
         let result = dispatch(&config);
         if once {
@@ -43,7 +53,10 @@ pub fn run(once: bool) -> Result<(), Error> {
 
 fn dispatch(config: &Config) -> Result<bool, Error> {
     // Resolve configured relay before opening a locking transaction.
-    let addresses = config.addresses();
+    let addresses = match &config.route {
+        Route::Relay(relay) => relay.addresses().ok(),
+        Route::Direct(_) => None,
+    };
     let token = config::secret(&config.token_file, 64)?;
     let mut db = database::connect("justobox_runtime", "justobox-outbound")?;
     let mut tx = db.transaction()?;
@@ -65,10 +78,7 @@ fn dispatch(config: &Config) -> Result<bool, Error> {
     {
         transport::Outcome::Failed(550)
     } else {
-        match addresses {
-            Ok(addresses) => deliver(config, &addresses, &recipient, &bytes),
-            Err(_) => transport::Outcome::Retry(None),
-        }
+        deliver(config, addresses.as_deref(), &recipient, &bytes)
     };
     let (status, code) = outcome.stored();
     let status = retry_status(status, attempts, age);
@@ -80,22 +90,32 @@ fn dispatch(config: &Config) -> Result<bool, Error> {
 
 fn deliver(
     config: &Config,
-    addresses: &[std::net::SocketAddr],
+    addresses: Option<&[std::net::SocketAddr]>,
     recipient: &str,
     bytes: &[u8],
 ) -> transport::Outcome {
-    let signed;
-    let bytes = if let Some(signer) = &config.dkim {
-        signed = match signer.sign(bytes) {
-            Ok(signed) => signed,
-            Err(dkim::SignError::Unsupported) => return transport::Outcome::Failed(550),
-            Err(dkim::SignError::Unavailable) => return transport::Outcome::Retry(None),
-        };
-        &signed
-    } else {
-        bytes
+    let bytes = match signed(config.dkim.as_ref(), bytes) {
+        Ok(bytes) => bytes,
+        Err(dkim::SignError::Unsupported) => return transport::Outcome::Failed(550),
+        Err(dkim::SignError::Unavailable) => return transport::Outcome::Retry(None),
     };
-    transport::deliver(config, addresses, recipient, bytes)
+    match (&config.route, addresses) {
+        (Route::Relay(relay), Some(addresses)) => {
+            transport::deliver(relay, addresses, &config.sender, recipient, &bytes)
+        }
+        (Route::Direct(direct), _) => direct.deliver(&config.sender, recipient, &bytes),
+        _ => transport::Outcome::Retry(None),
+    }
+}
+
+fn signed<'a>(
+    signer: Option<&dkim::Signer>,
+    bytes: &'a [u8],
+) -> Result<std::borrow::Cow<'a, [u8]>, dkim::SignError> {
+    match signer {
+        Some(signer) => signer.sign(bytes).map(std::borrow::Cow::Owned),
+        None => Ok(std::borrow::Cow::Borrowed(bytes)),
+    }
 }
 
 fn retry_after(attempts: i32) -> Duration {
@@ -107,6 +127,28 @@ fn retry_status(status: &str, attempts: i32, age: f64) -> &str {
         "failed"
     } else {
         status
+    }
+}
+
+#[cfg(test)]
+fn accept_test_socket(listener: std::net::TcpListener) -> std::net::TcpStream {
+    listener.set_nonblocking(true).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match listener.accept() {
+            Ok((socket, _)) => {
+                socket.set_nonblocking(false).unwrap();
+                return socket;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "fixture received no connection"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => panic!("fixture could not accept connection: {error}"),
+        }
     }
 }
 

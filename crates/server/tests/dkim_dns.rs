@@ -291,3 +291,26 @@ fn mx_check_reports_a_root_exchange_with_other_records_as_malformed() {
     let dns = dns_support::Server::mx(vec![(0, b"\0"), (10, b"\x07primary\x04test\0")]);
     denied(mx_check(&dns), "Malformed MX records");
 }
+
+#[test]
+fn one_shot_reaches_dns_without_a_database_and_reports_null_mx() {
+    let dns = dns_support::Server::mx(vec![(0, b"\0")]);
+    let output = Command::new(env!("CARGO_BIN_EXE_justobox-server"))
+        .args(["send-direct", "person@recipient.test", "Test", "hello"])
+        .env("JUSTOBOX_OUTBOUND_SENDER", "sender@example.test")
+        .env("JUSTOBOX_DIRECT_HOSTNAME", "mail.example.test")
+        .env("JUSTOBOX_DNS_SERVER", dns.address().to_string())
+        .env(
+            "JUSTOBOX_DIRECT_CA_FILE",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/submission_support/cert.pem"
+            ),
+        )
+        .env_remove("JUSTOBOX_DB_PASSWORD_FILE")
+        .env_remove("JUSTOBOX_DKIM_SELECTOR")
+        .env_remove("JUSTOBOX_DKIM_KEY_FILE")
+        .output()
+        .unwrap();
+    denied(output, "publishes a null MX");
+}

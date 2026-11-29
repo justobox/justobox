@@ -11,12 +11,21 @@ use std::{
 
 pub(super) struct Config {
     pub sender: String,
-    pub address: String,
+    pub route: Route,
     pub token_file: PathBuf,
+    pub dkim: Option<super::dkim::Signer>,
+}
+
+pub(super) enum Route {
+    Relay(RelayTransport),
+    Direct(super::direct::Config),
+}
+
+pub(super) struct RelayTransport {
+    pub address: String,
     pub name: rustls::pki_types::ServerName<'static>,
     pub tls: Arc<rustls::ClientConfig>,
     pub auth: Option<String>,
-    pub dkim: Option<super::dkim::Signer>,
 }
 
 pub(super) fn secret(path: &Path, limit: usize) -> Result<String, Error> {
@@ -31,17 +40,30 @@ pub(super) fn secret(path: &Path, limit: usize) -> Result<String, Error> {
 }
 
 impl Config {
-    pub fn load() -> Result<Self, Error> {
+    pub fn load(direct: bool) -> Result<Self, Error> {
         let sender = configuration::outbound_sender()?;
         if super::super::command::address(&sender).as_ref() != Some(&sender) {
             return Err("invalid outbound sender".into());
         }
-        let relay = Relay::load()?;
+        let route = if direct {
+            Route::Direct(super::direct::Config::load()?)
+        } else {
+            Route::Relay(RelayTransport::load()?)
+        };
         Ok(Self {
             dkim: super::dkim::configured(&sender)?,
             sender,
-            address: relay.address,
+            route,
             token_file: configuration::outbound_token_file()?,
+        })
+    }
+}
+
+impl RelayTransport {
+    fn load() -> Result<Self, Error> {
+        let relay = Relay::load()?;
+        Ok(Self {
+            address: relay.address,
             name: relay.name,
             tls: tls(&relay.ca)?,
             auth: authentication(relay.credentials)?,
@@ -57,7 +79,7 @@ impl Config {
     }
 }
 
-fn tls(ca: &Path) -> Result<Arc<rustls::ClientConfig>, Error> {
+pub(super) fn tls(ca: &Path) -> Result<Arc<rustls::ClientConfig>, Error> {
     let mut bytes = Vec::new();
     std::fs::File::open(ca)?
         .take(262145)

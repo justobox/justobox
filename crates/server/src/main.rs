@@ -75,23 +75,36 @@ fn run() -> Result<(), Error> {
         Some("certificate-status") => smtp::certificates::status::report(),
         Some("outbound") => smtp::relay::run(false),
         Some("outbound-once") => smtp::relay::run(true),
+        Some("outbound-direct") => smtp::relay::run_direct(false),
+        Some("outbound-direct-once") => smtp::relay::run_direct(true),
+        Some("send-direct") => send_direct(args),
         Some("outbound-cancel") => {
             smtp::relay::cancel(args.next().ok_or("queue ID required")?.parse()?)
         }
         Some("dkim-record") => smtp::relay::dkim::record(),
         Some("mx-check") => smtp::mx::check(&args.next().ok_or("recipient domain required")?),
         Some("dkim-check") => smtp::relay::dkim::dns::check(),
-        Some("storage-check") => {
-            if let Err(error) = justobox_server::storage::check() {
-                eprintln!("justobox: {error}");
-                std::process::exit(1);
-            }
-            Ok(())
-        }
+        Some("storage-check") => storage_check(),
         Some("smtp-check") => smtp::check(),
         Some("check") => ready().then_some(()).ok_or_else(|| "unavailable".into()),
         Some(_) => Err("unknown command".into()),
     }
+}
+
+fn send_direct(args: impl Iterator<Item = String>) -> Result<(), Error> {
+    if let Err(message) = smtp::relay::one_shot::run(args) {
+        eprintln!("justobox: {message}");
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+fn storage_check() -> Result<(), Error> {
+    if let Err(error) = justobox_server::storage::check() {
+        eprintln!("justobox: {error}");
+        std::process::exit(1);
+    }
+    Ok(())
 }
 
 fn serve_http() -> Result<(), Error> {
