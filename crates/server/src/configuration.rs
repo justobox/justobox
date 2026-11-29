@@ -1,4 +1,4 @@
-//! Environment settings for the commands that use them.
+//! Configuration defaults and environment settings for the commands that use them.
 use crate::mailbox::Error;
 use rustls::pki_types::ServerName;
 use std::{
@@ -9,6 +9,9 @@ use std::{
     path::PathBuf,
 };
 use tungstenite::http::uri::Authority;
+
+pub const SEND_UNDO_SECONDS: i32 = 10;
+pub const SENT_RETENTION_DAYS: i32 = 30;
 
 fn optional(name: &str) -> Result<Option<String>, Error> {
     match env::var(name) {

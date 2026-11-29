@@ -22,6 +22,19 @@ pub struct Outcome {
     pub queued: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub send_id: Option<String>,
+    #[serde(flatten)]
+    undo: Option<UndoWindow>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UndoWindow {
+    undo_until: String,
+    undo_remaining_ms: i32,
+}
+
+pub fn undo(session: &str, id: i64) -> Result<Option<Vec<sent::SentRecipient>>, BrowserError> {
+    repository::undo(session, id)
 }
 
 pub enum BrowserError {

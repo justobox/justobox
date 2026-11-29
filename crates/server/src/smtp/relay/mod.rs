@@ -62,7 +62,7 @@ fn dispatch(config: &Config) -> Result<bool, Error> {
     let mut tx = db.transaction()?;
     tx.batch_execute("SET LOCAL synchronous_commit=on; SET LOCAL transaction_timeout='45s'; SET LOCAL idle_in_transaction_session_timeout='40s'")?;
     queue::authorize(&mut tx, &token, &config.sender)?;
-    queue::maintain(&mut tx)?;
+    queue::maintain(&mut tx, &config.sender)?;
     let Some(row) = queue::claim(&mut tx, &config.sender)? else {
         tx.commit()?;
         return Ok(false);

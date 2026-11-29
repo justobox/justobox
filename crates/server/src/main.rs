@@ -11,6 +11,8 @@ mod http;
 mod jmap;
 mod setup;
 
+const SCHEMA_VERSION: i32 = 13;
+
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
 fn migrate() -> Result<(), Error> {
@@ -30,6 +32,16 @@ fn migrate() -> Result<(), Error> {
     ))?;
     transaction.batch_execute(include_str!("../../../migrations/011_sent.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/012_login_retries.sql"))?;
+    transaction.batch_execute(include_str!("../../../migrations/013_browser_undo.sql"))?;
+    transaction.execute(
+        "INSERT INTO justobox.outbound_policy(undo_seconds,sent_retention_days) VALUES($1,$2)
+         ON CONFLICT(singleton) DO UPDATE SET undo_seconds=excluded.undo_seconds,
+           sent_retention_days=excluded.sent_retention_days",
+        &[
+            &configuration::SEND_UNDO_SECONDS,
+            &configuration::SENT_RETENTION_DAYS,
+        ],
+    )?;
     transaction.commit()?;
     setup::announce(&mut db)
 }
@@ -39,12 +51,12 @@ fn ready() -> bool {
         return false;
     };
     let Ok(row) = db.query_one(
-        "SELECT version, current_user::text FROM justobox.schema_version WHERE version = 12 AND (SELECT count(*) FROM justobox.schema_version WHERE version BETWEEN 3 AND 12)=10",
-        &[],
+        "SELECT version, current_user::text FROM justobox.schema_version WHERE version = $1 AND (SELECT count(*) FROM justobox.schema_version WHERE version BETWEEN 3 AND $1) = $1 - 2",
+        &[&SCHEMA_VERSION],
     ) else {
         return false;
     };
-    row.get::<_, i32>(0) == 12 && row.get::<_, String>(1) == "justobox_runtime"
+    row.get::<_, i32>(0) == SCHEMA_VERSION && row.get::<_, String>(1) == "justobox_runtime"
 }
 
 fn password_hash() -> Result<(), Error> {
