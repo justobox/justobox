@@ -1,6 +1,7 @@
 name: Ubuntu binary build
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
@@ -26,11 +27,11 @@ jobs:
         run: bash scripts/check-mailbox-browser.sh
       - run: cargo build --locked --release --bin justobox-server
         if: github.event_name == 'pull_request'
-      - name: Package the verified main build
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Package the verified branch build
+        if: github.ref_type == 'branch' && github.event_name != 'pull_request'
         run: bash scripts/release-linux.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.ref_type == 'branch' && github.event_name != 'pull_request'
         with:
           name: justobox-dev
           path: target/linux-release/*

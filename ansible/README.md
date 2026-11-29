@@ -88,11 +88,16 @@ Actual systemd supervision, second-run convergence, off-host port probes, RustFS
 
 In GitHub, create an Actions environment named `dev` restricted to the `main` branch, with no required reviewer if deploys should start automatically. Add these environment secrets before merging the workflow:
 
-- `DEV_SSH_PRIVATE_KEY` is the dedicated deploy key authorized for `vds203`. This key reaches a user with noninteractive sudo on the dev VM. Treat it as a privileged credential.
-- `DEV_SSH_KNOWN_HOSTS` contains the OpenSSH known-hosts entry for `dev.justobox.com`. Verify the host key independently through the VM console before adding it.
+- `DEV_SSH_USER` is the dedicated non-root deployment account on the dev VM.
+- `DEV_SSH_PRIVATE_KEY` is the dedicated deploy key authorized for that account. This key reaches a user with noninteractive sudo on the dev VM. Treat it as a privileged credential.
 
-The `dev.justobox.com` VM must already be provisioned with the Justobox listeners, database credentials, certificates, and active firewall service. The updater connects on TCP 22, stages the binary and complete web directory from the same verified bundle, applies migrations, restarts the Justobox listeners, and checks HTTP readiness. Host and provider firewall rules are left untouched. The runner must be able to reach the existing SSH endpoint.
+Add these `dev` environment variables:
 
-The **Deploy to dev** workflow runs automatically for the newest successful `main` push build. A newer failed build does not block it. To manually select a previous green build, open **Actions > Deploy to dev > Run workflow**, select `main`, and enter the build run ID from the build page URL. The run must be from a push to this repository's `main` and still have its `justobox-dev` artifact. A previous binary must be compatible with the current database schema. Deploying it does not reverse migrations.
+- `DEV_SSH_HOST` is the dev VM's DNS hostname, without a scheme or port. The updater also uses it as the hostname in the HTTPS browser origin for migrations.
+- `DEV_SSH_KNOWN_HOSTS` contains the dev VM's public OpenSSH host key and hostname. Verify the host key independently through the VM console before adding it.
+
+The dev VM must already be provisioned with the Justobox listeners, database credentials, certificates, and active firewall service. The updater connects on TCP 22, stages the binary and complete web directory from the same verified bundle, applies migrations, restarts the Justobox listeners, and checks HTTP readiness. Host and provider firewall rules are left untouched. The runner must be able to reach the existing SSH endpoint.
+
+The **Deploy to dev** workflow automatically deploys the newest successful `main` push build when its commit matches a pull request merged into `main`. A direct push does not deploy automatically. A newer successful direct push supersedes older builds. To manually select a previous green build, open **Actions > Deploy to dev > Run workflow**, select a branch permitted by the `dev` environment, and enter the build run ID from the build page URL. Select `main` with the recommended environment policy. To test workflow changes, allow the specific trusted branch in the environment deployment branch policy. The selected branch supplies deployment scripts and can access the environment secrets. To build a branch manually, open **Actions > Ubuntu binary build > Run workflow** and select the branch. Once the build passes, use its run ID and select the same branch in **Deploy to dev**. If the branch has moved since the build, build it again before deploying. A successful push build from this repository's `main` is also accepted. The build must still have its `justobox-dev` artifact. A previous binary must be compatible with the current database schema. Deploying it does not reverse migrations.
 
 If installation, restart, or readiness fails, inspect the failed task and listener logs, correct the cause, and rerun a schema-compatible build.

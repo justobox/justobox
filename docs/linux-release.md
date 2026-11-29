@@ -22,15 +22,8 @@ JUSTOBOX_DB_PASSWORD_FILE=/path/to/runtime.password ./justobox-server
 
 Without `JUSTOBOX_WEB_DIR` set, the server looks for a `web` directory next to the executable. Set `JUSTOBOX_WEB_DIR` to link a folder placed anywhere else. If the folder is missing at startup, the server exits and names the configured location together with the export command (`node scripts/export-web.mjs`) that re-publishes it. The Docker image deploys the same folder at `/usr/share/justobox/web`, and the Ansible role installs it at `/usr/local/lib/justobox/web` through `justobox_web_source`.
 
-## SSH credentials for a future dev deployment
+## SSH credentials for dev deployment
 
-The release workflow publishes to GitHub. For an SSH deployment to `dev.justobox.com`, create a GitHub Actions environment named `dev` and configure:
-
-| Kind | Name | Value |
-| --- | --- | --- |
-| Environment secret | `DEV_SSH_PRIVATE_KEY` | Dedicated Ed25519 deployment private key, including its header and footer |
-| Environment variable | `DEV_SSH_HOST` | `dev.justobox.com` |
-| Environment variable | `DEV_SSH_USER` | Dedicated non-root deployment account on the VPS |
-| Environment variable | `DEV_SSH_KNOWN_HOSTS` | Verified OpenSSH known_hosts entry for `dev.justobox.com` |
+The release workflow publishes to GitHub. Configure the GitHub Actions `dev` environment secrets and variables as described in [Deploy successful main builds to dev](../ansible/README.md#deploy-successful-main-builds-to-dev).
 
 Install the deployment key's public half in that account's `~/.ssh/authorized_keys`. Obtain the server host public key through the VPS console or another trusted channel and keep strict host-key checking enabled when wiring the deployment job.

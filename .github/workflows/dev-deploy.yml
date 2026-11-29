@@ -8,13 +8,14 @@ on:
   workflow_dispatch:
     inputs:
       build_run_id:
-        description: Successful Ubuntu binary build run ID on main
+        description: Successful main push or manual build run ID for the selected branch commit
         required: true
         type: string
 
 permissions:
   actions: read
   contents: read
+  pull-requests: read
 
 concurrency:
   group: justobox-dev-deploy
@@ -23,7 +24,7 @@ concurrency:
 jobs:
   deploy:
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch') ||
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push')
@@ -47,6 +48,8 @@ jobs:
       - name: Update the application
         if: steps.bundle.outputs.ready == 'true'
         env:
+          DEV_SSH_HOST: ${{ vars.DEV_SSH_HOST }}
+          DEV_SSH_USER: ${{ secrets.DEV_SSH_USER }}
           DEV_SSH_PRIVATE_KEY: ${{ secrets.DEV_SSH_PRIVATE_KEY }}
-          DEV_SSH_KNOWN_HOSTS: ${{ secrets.DEV_SSH_KNOWN_HOSTS }}
+          DEV_SSH_KNOWN_HOSTS: ${{ vars.DEV_SSH_KNOWN_HOSTS }}
         run: bash scripts/deploy-dev.sh
