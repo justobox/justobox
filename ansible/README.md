@@ -81,3 +81,16 @@ cargo clippy --locked --all-targets -- -D warnings
 ```
 
 Actual systemd supervision, second-run convergence, off-host port probes, RustFS artifact compatibility, issuance and renewal require the disposable VM drill with your chosen artifacts and inventory.
+
+## Deploy successful main builds to dev
+
+In GitHub, create an Actions environment named `dev` restricted to the `main` branch, with no required reviewer if deploys should start automatically. Add these environment secrets before merging the workflow:
+
+- `DEV_SSH_PRIVATE_KEY` is the dedicated deploy key authorized for `vds203`. This key reaches a user with noninteractive sudo on the dev VM. Treat it as a privileged credential.
+- `DEV_SSH_KNOWN_HOSTS` contains the OpenSSH known-hosts entry for `dev.justobox.com`. Verify the host key independently through the VM console before adding it.
+
+The `dev.justobox.com` VM must already be provisioned with the Justobox listeners, database credentials, certificates, and active firewall service. The updater connects on TCP 22, stages the binary and complete web directory from the same verified bundle, applies migrations, restarts the Justobox listeners, and checks HTTP readiness. Host and provider firewall rules are left untouched. The runner must be able to reach the existing SSH endpoint.
+
+The **Deploy to dev** workflow runs automatically for the newest successful `main` push build. A newer failed build does not block it. To manually select a previous green build, open **Actions > Deploy to dev > Run workflow**, select `main`, and enter the build run ID from the build page URL. The run must be from a push to this repository's `main` and still have its `justobox-dev` artifact. A previous binary must be compatible with the current database schema. Deploying it does not reverse migrations.
+
+If installation, restart, or readiness fails, inspect the failed task and listener logs, correct the cause, and rerun a schema-compatible build.

@@ -155,3 +155,7 @@ The disposable acceptance fixture pulls RustFS 1.0.7 directly from Docker Hub. T
 ## Ubuntu release tooling
 
 The release workflow uses [actions/checkout v6.0.2](https://github.com/actions/checkout/tree/de0fac2e4500dabe0009e67214ff5f5447ce83dd) under the [MIT license](https://github.com/actions/checkout/blob/de0fac2e4500dabe0009e67214ff5f5447ce83dd/LICENSE). Preserve its copyright and license notice if redistributing the action. The release archive contains the binary and applicable crate and web notices.
+
+## GitHub Actions artifact upload
+
+The dev build uses [actions/upload-artifact v7.0.2 at cf430e0](https://github.com/actions/upload-artifact/tree/cf430e030ddbb5b0abf93d22962f4752f3646cd9) as a CI tool under its [MIT license](https://github.com/actions/upload-artifact/blob/cf430e030ddbb5b0abf93d22962f4752f3646cd9/LICENSE). Its pinned runtime lockfile dependencies declare MIT (including MIT/X11), ISC, Apache-2.0, BSD-3-Clause, 0BSD, and BlueOak-1.0.0. Where the lock resolves a component with Apache-2.0 AND BSD-3-Clause, both sets of obligations apply. The `buffers` 0.1.1 npm package omits license metadata. Its runtime `index.js` matches the [upstream revision declaring MIT/X11](https://github.com/bitpay/node-buffers/commit/1b745ee35d33eb166e15ef1866073a07c6d7de87) byte for byte. GitHub supplies the action and its dependencies on the runner. Justobox artifacts contain neither. If redistributing the action separately, retain upstream copyright, license and notice files for it and its dependencies.
