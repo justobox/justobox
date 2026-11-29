@@ -1,5 +1,5 @@
 //! Shared first-run setup helpers for deployment cases.
-use super::{wire, HttpResponse, Stack, PASSWORD};
+use super::{password, wire, HttpResponse, Stack};
 use serde_json::json;
 
 pub fn reissue_link(stack: &Stack) -> String {
@@ -19,7 +19,7 @@ pub fn setup_token(log: &str, origin: &str) -> String {
 }
 
 pub fn register_account(stack: &Stack, email: &str, token: &str) -> HttpResponse {
-    register_with_password(stack, email, token, PASSWORD)
+    register_with_password(stack, email, token, password())
 }
 
 pub fn register_with_password(

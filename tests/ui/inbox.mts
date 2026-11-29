@@ -1,5 +1,6 @@
 // Playwright is explicitly requested for UI checks; Rust owns provisioning and SMTP.
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { chromium, type Page } from 'playwright';
 
@@ -47,7 +48,7 @@ async function rejectsBadPassword(): Promise<void> {
   await page.getByLabel('Username', { exact: true }).focus();
   await page.keyboard.press('Tab');
   assert.equal(await page.getByLabel('Password', { exact: true }).evaluate(input => input === document.activeElement), true);
-  await signIn(page, 'one@example.test', 'incorrect password');
+  await signIn(page, 'one@example.test', randomBytes(16).toString('hex'));
   await page.getByRole('status').filter({ hasText: 'Check your username and password' }).waitFor();
   assert.equal(await page.getByLabel('Password', { exact: true }).inputValue(), '');
 }
