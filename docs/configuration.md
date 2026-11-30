@@ -26,6 +26,8 @@ The server loads the settings for the command being run. Set environment variabl
 
 `password-hash` reads its input from standard input and needs no environment settings. `outbound-cancel` takes a queue ID as its command argument. See [submission](submission.md), [relay](outbound.md), and [DKIM](dkim.md) for file limits, credential formats, and operator procedures.
 
+The migrator initializes `justobox.outbound_policy` with a 10-second Undo window and 30-day Sent retention. Later migration runs preserve the stored policy. The browser, outbound worker, and database write checks use those same values. Changing a value applies to existing rows based on their creation time.
+
 ## Docker Compose and provisioning
 
 The root `compose.yaml` starts PostgreSQL, migrations, HTTP and local SMTP by default. Add the `submission`, `outbound` or `outbound-dkim` profile to enable the corresponding service. Choose one relay profile for a sender. To change modes, stop and remove the previous relay service before starting the other one. If you are switching to unsigned relay, unset both DKIM settings first.

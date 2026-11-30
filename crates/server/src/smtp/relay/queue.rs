@@ -1,4 +1,4 @@
-use crate::{configuration::SEND_UNDO_SECONDS, mailbox::Error};
+use crate::mailbox::Error;
 use postgres::{Row, Transaction};
 
 pub(super) fn authorize(tx: &mut Transaction<'_>, token: &str, sender: &str) -> Result<(), Error> {
@@ -60,12 +60,13 @@ pub(super) fn claim(tx: &mut Transaction<'_>, sender: &str) -> Result<Option<Row
                 WHERE lower(split_part(a.address,'@',2))=lower(split_part(d.recipient,'@',2))) AS hosted,
             d.attempts,(extract(epoch FROM now())-extract(epoch FROM q.created_at))::double precision AS age_seconds
         FROM justobox.outbound_deliveries d JOIN justobox.outbound_queue q ON q.id=d.queue_id
+        CROSS JOIN justobox.outbound_policy p
         WHERE d.status='pending' AND d.next_attempt_at<=now()
-          AND q.sender=$1 AND q.completed_at IS NULL AND q.created_at+make_interval(secs=>$2::integer)<=now()
+          AND q.sender=$1 AND q.completed_at IS NULL AND q.created_at+make_interval(secs=>p.undo_seconds)<=statement_timestamp()
           AND NOT EXISTS (SELECT 1 FROM justobox.browser_undo_requests u
             JOIN justobox.sent_messages m ON m.id=u.send_id WHERE m.queue_id=q.id)
         ORDER BY d.next_attempt_at,q.id,d.recipient LIMIT 1 FOR UPDATE OF d",
-        &[&sender, &SEND_UNDO_SECONDS],
+        &[&sender],
     )?)
 }
 

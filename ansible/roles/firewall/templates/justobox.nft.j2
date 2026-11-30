@@ -15,8 +15,10 @@ table inet justobox {
 {% endfor %}
         # HTTP-01 validation must be reachable by the certificate authority.
         tcp dport 80 accept
+        # Internet mail exchangers must be able to deliver on port 25.
+        tcp dport 25 accept
 {% for network in justobox_client_networks %}
-        {{ 'ip6' if ':' in network else 'ip' }} saddr {{ network }} tcp dport { 25, 443, 465 } accept
+        {{ 'ip6' if ':' in network else 'ip' }} saddr {{ network }} tcp dport { 443, 465 } accept
 {% endfor %}
     }
 }

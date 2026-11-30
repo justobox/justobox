@@ -176,6 +176,39 @@ fn browser_undo_stops_only_the_owners_pending_external_recipients() {
     assert_undo_leaves_expired_requests_pending(&browser, &cookie);
 }
 
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
+fn browser_and_worker_honor_the_database_outbound_policy() {
+    let browser = Browser::given();
+    let stack = &browser.accounts.stack;
+    let cookie = browser.cookie("one@example.test");
+    stack.sql("UPDATE justobox.outbound_policy SET undo_seconds=120,sent_retention_days=60");
+    stack.compose(&["run", "--rm", "--no-deps", "migrate"]);
+    let accepted = send(&browser, &cookie, KEY).json();
+    let id = accepted["sendId"].as_str().unwrap();
+    assert!(accepted["undoRemainingMs"].as_i64().unwrap() > 10_000);
+    stack.sql("UPDATE justobox.outbound_queue SET created_at=now()-interval '30 seconds'; UPDATE justobox.sent_messages SET created_at=now()-interval '45 days'");
+    let token = browser.accounts.token(1, 1);
+    stack.outbound_once(&token, "127.0.0.1:1");
+    assert_eq!(
+        stack
+            .sql("SELECT attempts FROM justobox.outbound_deliveries")
+            .trim(),
+        "0"
+    );
+    assert_eq!(
+        browser.request("/sent", Some(&cookie), None).json()["sends"][0]["id"],
+        id
+    );
+    assert_eq!(
+        browser
+            .request(&format!("/sent/message/{id}"), Some(&cookie), None)
+            .status,
+        200
+    );
+    assert_eq!(undo(&browser, &cookie, id).json()[0]["status"], "cancelled");
+}
+
 fn assert_worker_honors_browser_undo(browser: &Browser) {
     let stack = &browser.accounts.stack;
     assert_eq!(

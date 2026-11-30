@@ -37,8 +37,7 @@ fn migrate() -> Result<(), Error> {
     transaction.batch_execute(include_str!("../../../migrations/013_browser_undo.sql"))?;
     transaction.execute(
         "INSERT INTO justobox.outbound_policy(undo_seconds,sent_retention_days) VALUES($1,$2)
-         ON CONFLICT(singleton) DO UPDATE SET undo_seconds=excluded.undo_seconds,
-           sent_retention_days=excluded.sent_retention_days",
+         ON CONFLICT(singleton) DO NOTHING",
         &[
             &configuration::SEND_UNDO_SECONDS,
             &configuration::SENT_RETENTION_DAYS,
