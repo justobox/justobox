@@ -17,14 +17,48 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: stable
       RUST_BACKTRACE: "1"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      - name: Identify the Rust toolchain
+        id: rust
+        run: |
+          rustc -vV | sed -n 's/^commit-hash: /revision=/p' >> "$GITHUB_OUTPUT"
+      - name: Restore host Cargo dependencies
+        id: cargo-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            target/debug
+            target/release
+          key: cargo-ubuntu-24.04-${{ runner.arch }}-${{ steps.rust.outputs.revision }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
+      - name: Restore Compose build cache
+        id: compose-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/justobox-buildkit
+          key: compose-buildkit-v1-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'Cargo.lock', '**/Cargo.toml') }}
       - run: python3 scripts/test-dev-build.py
       - run: bash scripts/check-linux.sh
       - name: Run mailbox integration and browser acceptance
-        run: bash scripts/check-mailbox-browser.sh
+        env:
+          COMPOSE_BAKE: "true"
+          CACHE_HIT: ${{ steps.compose-cache.outputs.cache-hit }}
+          SAVE_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: |
+          BUILDX_BUILDER="$(docker buildx create --driver docker-container)"
+          export BUILDX_BUILDER
+          cache="$RUNNER_TEMP/justobox-buildkit"
+          if [[ "$CACHE_HIT" == true ]]; then
+            export JUSTOBOX_TEST_CACHE_FROM="type=local,src=$cache"
+          elif [[ "$SAVE_CACHE" == true ]]; then
+            docker buildx build --target rust-dependencies --output type=cacheonly --cache-to "type=local,dest=$cache,mode=max" .
+          fi
+          bash scripts/check-mailbox-browser.sh
       - run: cargo build --locked --release --bin justobox-server
         if: github.event_name == 'pull_request'
       - name: Package the verified branch build
@@ -36,6 +70,22 @@ jobs:
           name: justobox-dev
           path: target/linux-release/*
           if-no-files-found: error
+      - name: Save host Cargo dependencies
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            target/debug
+            target/release
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+      - name: Upload Compose build cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.compose-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/justobox-buildkit
+          key: ${{ steps.compose-cache.outputs.cache-primary-key }}
 
   ansible:
     name: Ansible validation

@@ -1,0 +1,14 @@
+# Loaded by the deployment fixture when CI restores a dependency cache.
+x-cache: &cache
+  context: .
+  cache_from: ["${JUSTOBOX_TEST_CACHE_FROM:?restored BuildKit cache required}"]
+
+services:
+  app:
+    build: *cache
+  migrate:
+    build: *cache
+  smtp:
+    build: *cache
+  mailbox-tests:
+    build: *cache
