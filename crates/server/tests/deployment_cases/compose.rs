@@ -1,4 +1,4 @@
-use crate::fixture::{wire, Browser, HttpResponse, Relay, RelayMode};
+use crate::fixture::{wire, wire_at, Browser, HttpResponse, Relay, RelayMode};
 use serde_json::json;
 
 const SUBJECT: &str = "h\u{e9}llo";
@@ -127,4 +127,28 @@ fn assert_relay_delivery(browser: &Browser) {
         .unwrap();
     assert_eq!(parsed.subject(), Some(SUBJECT));
     assert_eq!(parsed.body_text(0).unwrap().trim(), "hello from compose");
+}
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
+fn when_a_supported_message_exceeds_the_old_proxy_limit_it_can_be_sent() {
+    let mut browser = Browser::given();
+    browser.accounts.stack.enable_browser();
+    let stack = &browser.accounts.stack;
+    let cookie = browser.cookie("one@example.test");
+    let origin = stack.browser_origin();
+    let body = json!({
+        "tenantId": "1", "accountId": "1",
+        "recipients": ["two@example.test"],
+        "subject": SUBJECT,
+        "message": "a".repeat(32 * 1024),
+    })
+    .to_string();
+    let request = format!(
+        "POST /compose HTTP/1.1\r\nHost: localhost\r\nOrigin: {origin}\r\nCookie: {cookie}\r\nIdempotency-Key: {KEY}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let response = wire_at(stack.port("nginx", "8080"), request.as_bytes());
+    assert_eq!(response.status, 200, "{}", response.body);
+    assert_eq!(response.json()["local"], 1);
 }

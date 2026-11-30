@@ -39,6 +39,7 @@ reject '{"justobox_migrator_password":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' 'cens
 reject '{"justobox_binary_sha256":"missing"}' 'Supply supported OS'
 reject '{"ansible_distribution":"Ubuntu","ansible_distribution_version":"22.04"}' 'Supply supported OS'
 "$playbook" -i ansible/inventory.example.yml ansible/site.yml --syntax-check
+"$playbook" -i ansible/inventory.example.yml ansible/update-dev.yml --syntax-check
 DEV_SSH_HOST=deploy.example.test DEV_SSH_USER=deploy_fixture \
     "$playbook" -i ansible/inventory.dev.yml ansible/tests/dev_inventory.yml
 "$playbook" ansible/tests/firewall_preflight.yml

@@ -4,7 +4,7 @@ The increment evidence below records its original verification. Application acce
 
 Stage 2 now has a local SMTP ingress process using the existing Rust binary and transactional mailbox storage. Compose starts it with the application and binds `127.0.0.1:${JUSTOBOX_SMTP_PORT:-2525}`. The database stays on its private network.
 
-This is a restricted development receiver. Any local process can send to known active recipients. It has no user authentication, TLS, outbound delivery, bounce generation, spam controls, or per-tenant disk quotas. Do not expose its port to untrusted hosts. Recipient lookup prevents external relay; it does not authenticate the message sender. Internet operation remains stage 3.
+This is a restricted development receiver. Any local process can send to known active recipients. It has no user authentication, TLS, outbound delivery, bounce generation, spam controls, or per-tenant disk quotas. Compose keeps this listener private. Ansible provisioning opens port 25 for external delivery trials. See the [internet ingress prerequisites](next-implementation-steps.md) before relying on it for production mail. Recipient lookup prevents external relay; it does not authenticate the message sender. Internet operation remains stage 3.
 
 ## Try a delivery
 

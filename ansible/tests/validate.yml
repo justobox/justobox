@@ -38,6 +38,8 @@
         that:
           - "'\"policy\": \"drop\"' in firewall.stdout"
           - "'2222' in firewall.stdout"
+          - "'"right": 25' in firewall.stdout"
+          - "'[25, 443, 465]' not in firewall.stdout"
           - "'465' in firewall.stdout"
           - "'443' in firewall.stdout"
           - "'587' not in firewall.stdout"
@@ -69,6 +71,7 @@
     - name: Require private HTTP settings and keep the submission renewal environment readable
       ansible.builtin.assert:
         that:
+          - "'JUSTOBOX_SMTP_BIND=[::]:25' in lookup('file', '/etc/justobox/smtp.env')"
           - listener_environment_files.results[0].stat.mode == '0600'
           - listener_environment_files.results[1].stat.mode == '0644'
           - "'JUSTOBOX_S3_ACCESS_KEY=' ~ justobox_s3_access_key in lookup('file', '/etc/justobox/http.env')"

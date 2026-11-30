@@ -23,7 +23,7 @@ pub fn wire(stack: &Stack, bytes: &[u8]) -> HttpResponse {
     wire_at(stack.port("app", "8080"), bytes)
 }
 
-fn wire_at(port: u16, bytes: &[u8]) -> HttpResponse {
+pub fn wire_at(port: u16, bytes: &[u8]) -> HttpResponse {
     exchange(port, bytes, Duration::from_secs(10)).expect("complete application HTTP response")
 }
 
