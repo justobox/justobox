@@ -3,6 +3,7 @@
 use justobox_server::{browser_auth, configuration, database, smtp, workers};
 use std::env;
 use std::net::TcpListener;
+mod acme;
 mod browser;
 mod compose;
 mod content;
@@ -10,6 +11,7 @@ mod events;
 mod http;
 mod jmap;
 mod setup;
+mod web_connection;
 
 const SCHEMA_VERSION: i32 = 13;
 
@@ -81,6 +83,7 @@ fn run() -> Result<(), Error> {
             }
         }
         Some("password-hash") => password_hash(),
+        Some("acme-http") => acme::run(),
         Some("smtp") => smtp::run(),
         Some("submission") => smtp::run_submission(),
         Some("certificate-install") => smtp::certificates::install(),
@@ -124,11 +127,27 @@ fn serve_http() -> Result<(), Error> {
     configuration::Database::load()?.password()?;
     let settings = configuration::Http::load()?;
     let assets = load_web_assets()?;
+    let certificates = if configuration::https_enabled()? {
+        if !settings.origin.is_secure() {
+            return Err("HTTPS listener requires an HTTPS browser origin".into());
+        }
+        Some(smtp::certificates::Source::load()?)
+    } else {
+        None
+    };
     let listener = TcpListener::bind(&settings.bind)?;
     announce_startup(&settings);
     events::initialize();
     workers::serve(listener, move |stream| {
-        http::handle(stream, &settings.origin, &assets)
+        let connection = match &certificates {
+            Some(source) => source
+                .snapshot()
+                .and_then(|config| web_connection::Connection::tls(stream, config).ok()),
+            None => Some(web_connection::Connection::plain(stream)),
+        };
+        if let Some(connection) = connection {
+            http::handle(connection, &settings.origin, &assets);
+        }
     })?;
     Ok(())
 }

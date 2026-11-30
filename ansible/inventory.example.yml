@@ -13,9 +13,6 @@ justobox:
       # Private clients by default. Public service is an explicit opt-in:
       # justobox_allow_public_access: true
       # justobox_client_networks: ['0.0.0.0/0', '::/0']
-      # Exact Debian package version from the official NGINX stable repository.
-      justobox_nginx_version: REPLACE_WITH_REVIEWED_PACKAGE_VERSION
-      justobox_nginx_key_sha256: REPLACE_WITH_REVIEWED_KEY_SHA256
       # Absolute or controller-relative path to the independently built Linux executable.
       justobox_binary_source: /srv/artifacts/justobox-server
       justobox_binary_sha256: REPLACE_WITH_ARTIFACT_SHA256

@@ -41,7 +41,6 @@
   vars:
     base_artifacts:
       justobox: {sha256: "{{ justobox_binary_sha256 }}", review: "{{ justobox_binary_review }}"}
-      nginx: {version: "{{ justobox_nginx_version }}", key_sha256: "{{ justobox_nginx_key_sha256 }}"}
     managed_artifacts:
       rustfs:
         url: "{{ justobox_rustfs_url }}"

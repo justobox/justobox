@@ -34,6 +34,7 @@
   loop:
     - {path: /var/lib/justobox, owner: justobox}
     - {path: /var/lib/justobox/tls, owner: justobox}
+    - {path: /var/lib/justobox/web-tls, owner: justobox}
     - {path: /var/lib/justobox/acme, owner: justobox}
     - {path: /var/lib/justobox-web-acme, owner: root}
 

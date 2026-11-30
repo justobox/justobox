@@ -17,6 +17,13 @@
         argv: [systemctl, is-active, justobox-firewall.service]
       changed_when: false
 
+    - name: Detect whether the server has switched to direct HTTPS
+      ansible.builtin.command:
+        argv: [systemctl, is-enabled, justobox-acme-http.service]
+      register: direct_https
+      failed_when: false
+      changed_when: false
+
     - name: Stage and install the build
       block:
         - name: Allocate staging inside the installation directory
@@ -99,11 +106,13 @@
           ansible.builtin.systemd_service:
             name: "justobox-{{ item }}"
             state: restarted
-          loop: "{{ listeners }}"
+          loop: "{{ listeners + (['acme-http'] if direct_https.rc == 0 else []) }}"
 
         - name: Check HTTP readiness
           ansible.builtin.uri:
-            url: http://127.0.0.1:8080/ready
+            url: "{{ 'https://127.0.0.1/ready' if direct_https.rc == 0 else 'http://127.0.0.1:8080/ready' }}"
+            validate_certs: false
+            use_proxy: false
           register: readiness
           retries: 10
           delay: 2

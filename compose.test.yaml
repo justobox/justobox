@@ -4,8 +4,6 @@ services:
     volumes:
       - ${JUSTOBOX_TEST_INIT_SCRIPT:?native fixture must supply an initialization script}:/docker-entrypoint-initdb.d/999_test_delay.sh:ro
   app:
-    # Direct HTTP framing and fault-injection tests exercise Rust itself.
-    ports: ["127.0.0.1:0:8080"]
     # Native Linux needs an explicit route. Docker Desktop keeps its built-in
     # host.docker.internal name, so this test-only alias cannot shadow it.
     extra_hosts:

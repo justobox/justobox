@@ -1,11 +1,11 @@
 //! Fixed socket and verification pools. Stalled database work cannot hold a socket open.
 mod transport;
 use crate::http::{Request, Response};
+use crate::web_connection::Connection;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use justobox_server::{auth::Identity, browser_auth};
 use std::{
     io::Write,
-    net::TcpStream,
     sync::{mpsc, Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
@@ -26,7 +26,7 @@ struct Check {
     reply: mpsc::SyncSender<Option<State>>,
 }
 struct Socket {
-    stream: TcpStream,
+    stream: Connection,
     token: String,
     scope: Scope,
     response: server::Response,
@@ -101,7 +101,7 @@ fn handshake(request: &Request) -> Option<server::Response> {
 }
 
 pub(crate) fn upgrade(
-    mut stream: TcpStream,
+    mut stream: Connection,
     request: &Request,
     origin: &justobox_server::configuration::Origin,
 ) {
@@ -169,9 +169,8 @@ fn release(scope: Scope) {
 }
 
 fn serve(mut job: Socket) {
-    let _ = job
-        .stream
-        .set_write_timeout(Some(Duration::from_millis(500)));
+    job.stream
+        .set_write_deadline(Instant::now() + transport::WRITE_TIMEOUT);
     if server::write_response(&mut job.stream, &job.response).is_ok() && job.stream.flush().is_ok()
     {
         let config = WebSocketConfig::default()

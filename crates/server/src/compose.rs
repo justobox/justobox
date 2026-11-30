@@ -1,3 +1,4 @@
+use crate::web_connection::Connection;
 use crate::{
     browser,
     http::{read_body, Request, Response},
@@ -6,9 +7,8 @@ use justobox_server::{
     configuration::Origin,
     mail_submission::{BrowserError, Composition},
 };
-use std::net::TcpStream;
 
-pub(crate) fn send(stream: &mut TcpStream, request: &Request, origin: &Origin) -> Response {
+pub(crate) fn send(stream: &mut Connection, request: &Request, origin: &Origin) -> Response {
     let Some(session) = &request.session else {
         return Response::text("401 Unauthorized", "Sign in to send mail.\n");
     };
@@ -25,7 +25,7 @@ pub(crate) fn send(stream: &mut TcpStream, request: &Request, origin: &Origin) -
 }
 
 fn parse<'a>(
-    stream: &mut TcpStream,
+    stream: &mut Connection,
     request: &'a Request,
 ) -> Result<(&'a str, Composition), Response> {
     if request.length > 131_072 {

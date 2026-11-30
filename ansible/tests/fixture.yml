@@ -7,8 +7,6 @@ ansible_distribution_version: '12'
 justobox_web_hostname: inbox.example.test
 justobox_mail_hostname: mail.example.test
 justobox_acme_email: admin@example.test
-justobox_nginx_version: 1.28.0-1~bookworm
-justobox_nginx_key_sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 justobox_binary_source: /tmp/fixture-binary
 justobox_binary_sha256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 justobox_binary_review: fixture-only

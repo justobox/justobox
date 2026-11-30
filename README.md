@@ -6,7 +6,7 @@ The rename requires a fresh PostgreSQL volume and deployment configuration using
 
 Self-hosted Rust mail, calendar, and drive suite. The current implementation provides the Docker/PostgreSQL foundation, mailbox storage, a bounded local SMTP receiver, bearer account authentication, and read-only JMAP metadata API described in [the plan](docs/plan.md), plus bounded MIME bodies and attachment downloads. The local [password browser inbox](docs/browser-inbox.md) adds persistent sessions, live mail hints, and device/authentication history. Calendar and drive remain subsequent work. [TLS submission](docs/submission.md) queues authenticated outbound mail; an opt-in [SMTP relay worker](docs/outbound.md) dispatches it with per-recipient retries and [optional DKIM signing](docs/dkim.md) with DNS record output, a bounded publication check and operator rotation guidance. Internet deployment acceptance remains incomplete.
 
-[Ansible provisioning](ansible/README.md) prepares dedicated Debian/Ubuntu VMs with supplied binaries, PostgreSQL, NGINX, Certbot, systemd and host firewall rules.
+[Ansible provisioning](ansible/README.md) prepares dedicated Debian/Ubuntu VMs with supplied binaries, PostgreSQL, Certbot, systemd and host firewall rules.
 
 All product code is intended to be open source except the separate email antifraud service, which may use standard free or SaaS integrations. See [scope and tentative pricing](docs/plan.md#open-source-scope-and-tentative-pricing) for the initial EUR 12/year antifraud and EUR 25 full SaaS price guesses and the remaining pricing decisions. Justobox's own license has not yet been selected.
 
@@ -33,7 +33,7 @@ If a previous first boot logged a permission error in `001_roles.sh`, check `doc
 ```bash
 docker compose down                  # retain database volume
 python3 scripts/start.py             # reuse credentials and persisted data
-docker compose logs nginx app smtp migrate db
+docker compose logs app smtp migrate db
 ```
 
 Compose creates a project-scoped persistent volume and a private database network; PostgreSQL has no published port. The bootstrap superuser creates roles and the schema only when the volume is empty. The one-shot migration container has the migration credential. The application receives only its runtime credential and can read the schema marker but cannot change it. The runtime can also look up active recipients and insert/read mailbox messages. It can create the first account through the one-time setup function. It cannot provision subsequent accounts, edit messages, read/manage credential hashes, or change the schema. A restricted database function verifies account credentials. Changing secret files does not rotate existing PostgreSQL passwords: perform an explicit database password rotation and replace the corresponding secret. Never regenerate lost secrets for an existing volume. Failed initialization requires operator repair or reinitialization of a confirmed disposable volume; the startup command never deletes database data to recover.
@@ -75,7 +75,7 @@ bash scripts/release-linux.sh
 
 The script runs the locked Cargo release build and exports the browser resources with the pinned TypeScript compiler. It writes a tarball and SHA-256 checksum under `target/linux-release/`. Verify the checksum before extracting the archive. Ship the release binary, complete `web/` directory (including `manifest.json`), and `third-party/` notices together. Set `JUSTOBOX_WEB_DIR` to the extracted `web/` directory when running the binary. Node.js and npm are build tools.
 
-For a container distribution, run `docker compose build`. The Node build stage exports the web resources into the Nginx image. Nginx serves them and proxies API, session, and WebSocket requests to the Rust app. Only Nginx publishes the browser port, on loopback. PostgreSQL uses its own pinned image and persistent volume. For a public HTTPS endpoint, use the documented Ansible deployment or put an HTTPS reverse proxy in front of Nginx and set `JUSTOBOX_BROWSER_ORIGIN` to the public HTTPS origin. Before external distribution, select a Justobox product license and satisfy the [deployment license obligations](docs/licenses.md#deployment-and-toolchain-components).
+For a container distribution, run `docker compose build`. The Node build stage exports the web resources into the Justobox runtime image. Rust serves assets, API, sessions, and WebSockets on the published loopback browser port. PostgreSQL uses its own pinned image and persistent volume. Use the documented Ansible deployment for public HTTPS. When upgrading an existing Compose project, run `docker compose up -d --build --remove-orphans` to free the old proxy's host port while keeping the database volume. Before external distribution, select a Justobox product license and satisfy the [deployment license obligations](docs/licenses.md#deployment-and-toolchain-components).
 
 ## Deployment tests
 

@@ -6,7 +6,7 @@ First-party browser and runner sources are TypeScript, strictly type-checked and
 
 - `inbox.mts` is the Playwright runner's source; its compiled `inbox.mjs` is committed so the Rust fixture can start it directly with Node.
 - `http.mts` is the HTTP acceptance runner's source; its compiled `http.mjs` is committed the same way. Each case spawns the locally built `justobox-server` with an unreachable database and a published web folder, then speaks raw TCP: request framing, header budgets, credential handling, origin denial, and the served pages and assets. Rejections that close the connection with unread request bytes are tolerated as resets, matching the TCP behavior of the server's bounded reader.
-- The browser inbox and setup scripts live in [`crates/server/web`](../../crates/server/web) as `inbox.ts` and `setup.ts`. They are compiled into the published web folder by [`scripts/export-web.mts`](../../scripts/export-web.mts) at build time; the Nginx and Rust images and the native release archive ship that folder. Compose routes browser traffic through Nginx.
+- The browser inbox and setup scripts live in [`crates/server/web`](../../crates/server/web) as `inbox.ts` and `setup.ts`. They are compiled into the published web folder by [`scripts/export-web.mts`](../../scripts/export-web.mts) at build time; the Justobox runtime image and the native release archive ship that folder. Rust serves the same asset manifest in Compose and native deployments.
 - Browser sources are compiled without Node typings, so accidental use of host APIs in browser code fails type checking.
 
 Install Node.js 18+ and the pinned host-only test dependencies:

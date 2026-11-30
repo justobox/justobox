@@ -13,9 +13,6 @@
       - justobox_ssh_port | int > 0 and justobox_ssh_port | int < 65536
       - justobox_admin_networks | length > 0
       - justobox_client_networks | length > 0
-      - justobox_nginx_channel in ['stable', 'mainline']
-      - justobox_nginx_version is match('^[0-9][a-zA-Z0-9.+:~_-]+$')
-      - justobox_nginx_key_sha256 is match('^[a-f0-9]{64}$')
       - justobox_binary_source | length > 0
       - justobox_binary_sha256 is match('^[a-f0-9]{64}$')
       - justobox_binary_review | length > 0

@@ -79,6 +79,14 @@ impl Http {
     }
 }
 
+pub fn https_enabled() -> Result<bool, Error> {
+    match optional("JUSTOBOX_HTTPS")?.as_deref() {
+        None | Some("0") => Ok(false),
+        Some("1") => Ok(true),
+        Some(_) => Err("JUSTOBOX_HTTPS must be 0 or 1".into()),
+    }
+}
+
 /// The published web folder that provides the browser assets.
 pub struct Web {
     pub dir: PathBuf,

@@ -1,11 +1,11 @@
 use crate::http::{read_body, Request, Response};
+use crate::web_connection::Connection;
 use justobox_server::{
     browser_auth::{self, LoginFailure},
     configuration::Origin,
     mailbox::Error,
     payload::{validate_json, Object},
 };
-use std::net::TcpStream;
 
 pub(crate) fn same_origin(request: &Request, origin: &Origin) -> bool {
     request
@@ -78,7 +78,7 @@ pub(crate) fn accepts_post(path: &str) -> bool {
     )
 }
 
-pub(crate) fn post(stream: &mut TcpStream, request: &Request, origin: &Origin) -> Response {
+pub(crate) fn post(stream: &mut Connection, request: &Request, origin: &Origin) -> Response {
     if !same_origin(request, origin) {
         return forbidden(origin);
     }
@@ -104,7 +104,7 @@ pub(crate) fn post(stream: &mut TcpStream, request: &Request, origin: &Origin) -
     }
 }
 
-fn account_post(stream: &TcpStream, request: &Request, origin: &Origin, body: &[u8]) -> Response {
+fn account_post(stream: &Connection, request: &Request, origin: &Origin, body: &[u8]) -> Response {
     let agent: String = request
         .fields
         .get("user-agent")
