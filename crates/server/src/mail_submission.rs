@@ -33,6 +33,14 @@ struct UndoWindow {
     undo_remaining_ms: i32,
 }
 
+pub fn browser_readiness(session: &str) -> Result<Readiness, BrowserError> {
+    let address = repository::session_address(session)?;
+    Ok(readiness(
+        &address,
+        crate::configuration::outbound_sender().ok().as_deref(),
+    ))
+}
+
 pub fn undo(session: &str, id: i64) -> Result<Option<Vec<sent::SentRecipient>>, BrowserError> {
     repository::undo(session, id)
 }
@@ -80,7 +88,7 @@ impl Composition {
 
     fn validated(mut self) -> Option<Self> {
         if self.recipients.is_empty()
-            || self.recipients.len() > 40
+            || self.recipients.len() > MAX_COMPOSE_RECIPIENTS
             || self.subject.len() > 256
             || self.subject.chars().any(char::is_control)
             || self.message.len() > 65_536
@@ -166,3 +174,35 @@ fn encoded_subject(mut subject: &str) -> impl Iterator<Item = String> + '_ {
 }
 
 pub(crate) use repository::accept_smtp;
+
+const MAX_COMPOSE_RECIPIENTS: usize = 40;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Readiness {
+    pub external_queue_enabled: bool,
+    max_recipients: usize,
+}
+
+fn readiness(address: &str, outbound_sender: Option<&str>) -> Readiness {
+    Readiness {
+        external_queue_enabled: outbound_sender == Some(address),
+        max_recipients: MAX_COMPOSE_RECIPIENTS,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_configured_account_can_queue_external_mail() {
+        let enabled = readiness("sender@example.test", Some("sender@example.test"));
+        let other = readiness("other@example.test", Some("sender@example.test"));
+        let unconfigured = readiness("sender@example.test", None);
+        assert!(enabled.external_queue_enabled);
+        assert!(!other.external_queue_enabled);
+        assert!(!unconfigured.external_queue_enabled);
+        assert_eq!(enabled.max_recipients, 40);
+    }
+}

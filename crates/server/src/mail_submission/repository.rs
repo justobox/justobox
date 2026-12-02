@@ -138,6 +138,19 @@ struct BrowserSender {
     message_id: String,
 }
 
+pub(super) fn session_address(session: &str) -> Result<String, BrowserError> {
+    let mut db = database::connect("justobox_runtime", "justobox-compose-readiness")?;
+    let row = db
+        .query_opt(
+            "SELECT a.address FROM justobox.session_identity($1) i
+             JOIN justobox.accounts a USING (tenant_id, account_id)
+             WHERE a.active",
+            &[&session],
+        )?
+        .ok_or(BrowserError::Unauthorized)?;
+    crate::smtp::normalize_address(row.get(0)).ok_or(BrowserError::Unavailable)
+}
+
 fn browser_sender(tx: &mut Transaction<'_>, session: &str) -> Result<BrowserSender, BrowserError> {
     let identity = tx
         .query_opt(
@@ -173,7 +186,7 @@ fn submit_composition(
         None
     } else {
         reject_missing_local_recipients(tx, &remote)?;
-        if outbound_sender != Some(&sender.address) {
+        if !super::readiness(&sender.address, outbound_sender).external_queue_enabled {
             return Err(BrowserError::OutboundDisabled);
         }
         Some(enqueue(
