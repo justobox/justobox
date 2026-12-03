@@ -152,8 +152,9 @@ pub(super) fn session_readiness(
             &[&session],
         )?
         .ok_or(BrowserError::Unauthorized)?;
-    let address = crate::smtp::normalize_address(row.get(0)).ok_or(BrowserError::Unavailable)?;
-    let (tenant, account) = (row.get(1), row.get(2));
+    let address =
+        crate::smtp::normalize_address(row.try_get("address")?).ok_or(BrowserError::Unavailable)?;
+    let (tenant, account) = (row.try_get("tenant_id")?, row.try_get("account_id")?);
     scope(&mut tx, tenant, account)?;
     let queue = queue_snapshot(&mut tx, tenant, account)?;
     tx.commit()?;
@@ -174,24 +175,23 @@ fn queue_snapshot(
     let status = tx.query_one(
         &format!(
             "WITH usage AS ({QUEUE_USAGE_SQL})
-         SELECT usage.*,
+         SELECT pending_messages, pending_bytes, oldest_pending_seconds,
             (SELECT count(*) FROM justobox.outbound_deliveries
-             WHERE tenant_id=$1 AND account_id=$2 AND status='pending' AND attempts>0),
+             WHERE tenant_id=$1 AND account_id=$2 AND status='pending' AND attempts>0) AS retrying_recipients,
             EXISTS (SELECT 1 FROM justobox.outbound_worker_activity
                     WHERE tenant_id=$1 AND account_id=$2
-                      AND polled_at >= statement_timestamp()-make_interval(secs=>$3::integer))
+                      AND polled_at >= statement_timestamp()-make_interval(secs=>$3::integer)) AS worker_recently_active
          FROM usage"
         ),
         &[&tenant, &account, &super::WORKER_RECENT_SECONDS],
     )?;
-    let usage = queue_usage(&status);
-    let oldest_pending_seconds = (usage.pending_messages > 0).then(|| status.get(2));
+    let usage = queue_usage(&status)?;
     Ok((
         usage,
         super::QueueActivity {
-            oldest_pending_seconds,
-            retrying_recipients: status.get(3),
-            worker_recently_active: status.get(4),
+            oldest_pending_seconds: status.try_get("oldest_pending_seconds")?,
+            retrying_recipients: status.try_get("retrying_recipients")?,
+            worker_recently_active: status.try_get("worker_recently_active")?,
         },
     ))
 }
@@ -429,7 +429,7 @@ fn enqueue(
     bytes: &[u8],
 ) -> Result<Option<i64>, Error> {
     scope(tx, tenant, account)?;
-    let usage = queue_usage(&tx.query_one(QUEUE_USAGE_SQL, &[&tenant, &account])?);
+    let usage = queue_usage(&tx.query_one(QUEUE_USAGE_SQL, &[&tenant, &account])?)?;
     if usage.pending_messages >= super::MAX_PENDING_MESSAGES
         || usage.pending_bytes + bytes.len() as i64 > super::MAX_PENDING_BYTES
     {
@@ -438,15 +438,18 @@ fn enqueue(
     Ok(Some(tx.query_one("INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message) VALUES($1,$2,$3,$4,$5) RETURNING id", &[&tenant,&account,&sender,&remote,&bytes])?.get(0)))
 }
 
-const QUEUE_USAGE_SQL: &str = "SELECT count(*), COALESCE(sum(octet_length(raw_message)),0)::bigint,
-            greatest(0,extract(epoch FROM statement_timestamp()-min(created_at)))::bigint
+const QUEUE_USAGE_SQL: &str = "SELECT count(*) AS pending_messages,
+            COALESCE(sum(octet_length(raw_message)),0)::bigint AS pending_bytes,
+            CASE WHEN min(created_at) IS NOT NULL THEN
+                greatest(0,extract(epoch FROM statement_timestamp()-min(created_at)))::bigint
+            END AS oldest_pending_seconds
      FROM justobox.outbound_queue WHERE tenant_id=$1 AND account_id=$2 AND completed_at IS NULL";
 
-fn queue_usage(row: &postgres::Row) -> super::QueueUsage {
-    super::QueueUsage {
-        pending_messages: row.get(0),
-        pending_bytes: row.get(1),
-    }
+fn queue_usage(row: &postgres::Row) -> Result<super::QueueUsage, postgres::Error> {
+    Ok(super::QueueUsage {
+        pending_messages: row.try_get("pending_messages")?,
+        pending_bytes: row.try_get("pending_bytes")?,
+    })
 }
 
 fn scope(tx: &mut postgres::Transaction<'_>, tenant: i64, account: i64) -> Result<(), Error> {

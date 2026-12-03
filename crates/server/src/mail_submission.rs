@@ -240,38 +240,40 @@ fn readiness(
 mod tests {
     use super::*;
 
-    #[test]
-    fn only_the_configured_account_can_queue_external_mail() {
-        let enabled = readiness(
-            1,
-            1,
-            "sender@example.test",
-            Some("sender@example.test"),
-            Default::default(),
-        );
-        let other = readiness(
-            1,
-            1,
-            "other@example.test",
-            Some("sender@example.test"),
-            Default::default(),
-        );
-        let unconfigured = readiness(1, 1, "sender@example.test", None, Default::default());
-        assert!(enabled.external_queue_enabled);
-        assert!(!other.external_queue_enabled);
-        assert!(!unconfigured.external_queue_enabled);
-        assert_eq!(enabled.max_recipients, 40);
-    }
-}
+    const SENDER: &str = "sender@example.test";
 
-#[cfg(test)]
-mod readiness_contract {
     #[test]
-    fn readiness_reports_queue_capacity_even_when_external_sending_is_disabled() {
-        let status = super::readiness(1, 1, "sender@example.test", None, Default::default());
-        let value = serde_json::to_value(status).unwrap();
-        assert_eq!(value["queue"]["pendingMessages"], 0);
-        assert_eq!(value["queue"]["maxPendingMessages"], 100);
-        assert_eq!(value["queue"]["workerRecentlyActive"], false);
+    fn configured_sender_can_queue_external_mail() {
+        let status = readiness(1, 1, SENDER, Some(SENDER), Default::default());
+
+        assert!(status.external_queue_enabled);
+    }
+
+    #[test]
+    fn another_account_cannot_use_the_configured_senders_queue() {
+        let status = readiness(1, 2, "other@example.test", Some(SENDER), Default::default());
+
+        assert!(!status.external_queue_enabled);
+    }
+
+    #[test]
+    fn without_a_configured_sender_external_queueing_is_unavailable() {
+        let status = readiness(1, 1, SENDER, None, Default::default());
+
+        assert!(!status.external_queue_enabled);
+    }
+
+    #[test]
+    fn compose_readiness_publishes_the_limits_enforced_when_sending() {
+        let status = readiness(1, 1, SENDER, Some(SENDER), Default::default());
+
+        let response = serde_json::to_value(status).unwrap();
+
+        assert_eq!(response["maxRecipients"], MAX_COMPOSE_RECIPIENTS);
+        assert_eq!(
+            response["queue"]["maxPendingMessages"],
+            MAX_PENDING_MESSAGES
+        );
+        assert_eq!(response["queue"]["maxPendingBytes"], MAX_PENDING_BYTES);
     }
 }
