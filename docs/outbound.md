@@ -71,6 +71,8 @@ Each worker serves one account. For another account, run a separate configured w
 
 ## Browser submission
 
+The signed-in composer shows whether its account can queue external mail and the maximum number of addresses per message, including local recipients. External queue eligibility comes from the app's configured outbound sender. A configured sender can still queue messages during a worker outage. Check Sent for per-recipient outcomes and use the worker's sanitized logs to diagnose dispatch.
+
 In the inbox, select **Compose** to send plain-text mail. Compose can submit to an enabled local recipient. External submission requires `JUSTOBOX_OUTBOUND_SENDER` to match the signed-in sender. Run the outbound worker for that account to dispatch queued mail.
 
 The browser retries unconfirmed submissions with the same `Idempotency-Key`. A successful send records the result for seven days, scoped to the sending account. Local delivery, enqueueing, and the idempotency record commit together. The composer rejects an unknown or disabled recipient at a hosted domain.

@@ -198,6 +198,9 @@ interface InboxState {
   pendingLogout: boolean;
   signingOut: boolean;
   composing: boolean;
+  composeReadiness: string;
+  readinessRequest: AbortController | null;
+  openComposer(): Promise<void>;
   sending: boolean;
   loginKey: string | null;
   sendKey: string | null;
@@ -264,7 +267,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
     sentBody: null, sentSelection: 0, sentNext: null,
     account: null, status: '', connection: '', busy: false, pendingLogout: false, signingOut: false,
     undoId: null, undoBusy: false, undoTimer: null,
-    composing: false, sending: false, loginKey: null, sendKey: null, sendStatus: "", sendPayload: null,
+    composeReadiness: '', readinessRequest: null, composing: false, sending: false, loginKey: null, sendKey: null, sendStatus: "", sendPayload: null,
     to: "", subject: "", message: "",
     messages: [], text: '', attachments: [], selected: null, position: 0,
     devices: [], events: [], showSecurity: false, epoch: 0, selection: 0,
@@ -361,7 +364,35 @@ function inboxState(): InboxState & ThisType<InboxState> {
         default: return 'Status unavailable';
       }
     },
+    async openComposer() {
+      this.composing = true;
+      this.readinessRequest?.abort();
+      const request = new AbortController();
+      this.readinessRequest = request;
+      this.composeReadiness = '';
+      try {
+        const response = await fetch('/compose/readiness', {
+          credentials: 'same-origin', cache: 'no-store', signal: request.signal,
+        });
+        if (!response.ok) throw new Error('Unable to check external sending availability');
+        const status: unknown = await response.json();
+        if (request.signal.aborted || !isObject(status)) return;
+        const { externalQueueEnabled, maxRecipients } = status;
+        if (typeof externalQueueEnabled !== 'boolean' || typeof maxRecipients !== 'number') return;
+        const limit = `At most ${maxRecipients} addresses per message.`;
+        this.composeReadiness = externalQueueEnabled
+          ? `This account can queue mail for external delivery. ${limit}`
+          : `This account can send to local addresses only. ${limit}`;
+      } catch {
+        if (!request.signal.aborted) {
+          this.composeReadiness = 'Could not check external sending availability.';
+        }
+      }
+    },
     resetComposer() {
+      this.readinessRequest?.abort();
+      this.readinessRequest = null;
+      this.composeReadiness = '';
       this.composing = false; this.sending = false; this.sendKey = null; this.sendPayload = null;
       this.sendStatus = ''; this.to = ''; this.subject = ''; this.message = '';
     },
@@ -421,7 +452,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
         if (this.composing) return;
         this.resetComposer();
         this.to = addresses.join(', '); this.subject = item.subject; this.message = body.text;
-        this.composing = true;
+        await this.openComposer();
       } catch {
         if (epoch === this.epoch && selection === this.sentSelection) {
           this.sentStatus = 'Unable to load this message. Refresh Sent and try again.';

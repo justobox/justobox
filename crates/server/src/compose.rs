@@ -8,6 +8,16 @@ use justobox_server::{
     mail_submission::{BrowserError, Composition},
 };
 
+pub(crate) fn readiness(request: &Request) -> Response {
+    let Some(session) = &request.session else {
+        return Response::text("401 Unauthorized", "Sign in to send mail.\n");
+    };
+    match justobox_server::mail_submission::browser_readiness(session) {
+        Ok(status) => Response::json(status),
+        Err(error) => failure(error),
+    }
+}
+
 pub(crate) fn send(stream: &mut Connection, request: &Request, origin: &Origin) -> Response {
     let Some(session) = &request.session else {
         return Response::text("401 Unauthorized", "Sign in to send mail.\n");

@@ -348,6 +348,7 @@ fn route(request: &Request, assets: &justobox_server::web_assets::Assets) -> Res
         ),
         "/ready" => Response::text("503 Service Unavailable", "unavailable\n"),
         "/account" => account(request),
+        "/compose/readiness" => crate::compose::readiness(request),
         "/sent" => sent(request, None),
         path if path.starts_with("/sent/message/") => {
             sent_message(request, &path["/sent/message/".len()..])
