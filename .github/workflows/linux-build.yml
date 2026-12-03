@@ -18,6 +18,8 @@ jobs:
       RUSTUP_TOOLCHAIN: stable
       RUST_BACKTRACE: "1"
       CARGO_INCREMENTAL: "0"
+      # Bake can read local cache sources inside its working directory.
+      BUILDKIT_CACHE_DIR: target/justobox-buildkit
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -40,7 +42,7 @@ jobs:
         id: compose-cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
-          path: ${{ runner.temp }}/justobox-buildkit
+          path: ${{ env.BUILDKIT_CACHE_DIR }}
           key: compose-buildkit-v1-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'Cargo.lock', '**/Cargo.toml') }}
       - run: python3 scripts/test-dev-build.py
       - run: bash scripts/check-linux.sh
@@ -52,7 +54,7 @@ jobs:
         run: |
           BUILDX_BUILDER="$(docker buildx create --driver docker-container)"
           export BUILDX_BUILDER
-          cache="$RUNNER_TEMP/justobox-buildkit"
+          cache="$BUILDKIT_CACHE_DIR"
           if [[ "$CACHE_HIT" == true ]]; then
             export JUSTOBOX_TEST_CACHE_FROM="type=local,src=$cache"
           elif [[ "$SAVE_CACHE" == true ]]; then
@@ -84,7 +86,7 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.compose-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
-          path: ${{ runner.temp }}/justobox-buildkit
+          path: ${{ env.BUILDKIT_CACHE_DIR }}
           key: ${{ steps.compose-cache.outputs.cache-primary-key }}
 
   ansible:

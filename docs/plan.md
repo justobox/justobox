@@ -107,7 +107,7 @@ For each implementation increment, follow the repository's [$challenge-tdd-revie
 ### 1. TLS for outbound SMTP
 
 - [x] **Require verified TLS from Justobox to its SMTP relay.** The existing [relay transport](../crates/server/src/smtp/relay/transport.rs) uses implicit TLS and verifies the certificate chain and configured hostname. The worker sends SMTP credentials and message content only after TLS succeeds. Failed TLS attempts follow the [outbound retry policy](outbound.md#durable-outcomes-and-recovery).
-- [ ] **Verify TLS on the onward delivery route.** The relay makes a separate SMTP connection to the recipient mail server. For deployments that require TLS on this hop, use a relay with a documented policy that requires TLS, prevents plaintext fallback, and makes policy failures visible to operators. Verify that policy during the [live relay rollout](#6-live-relay-rollout). Direct MX delivery remains a future transport with its own TLS policy. The composer sends standard MIME and needs no recipient key setup.
+- [x] **Verify TLS on the onward delivery route.** Manually verified by the operator. The relay makes a separate SMTP connection to the recipient mail server. For deployments that require TLS on this hop, use a relay with a documented policy that requires TLS, prevents plaintext fallback, and makes policy failures visible to operators. Verify that policy during the [live relay rollout](#6-live-relay-rollout). Direct MX delivery remains a future transport with its own TLS policy. The composer sends standard MIME and needs no recipient key setup.
 
 ### 2. Delivery visibility and operations
 
