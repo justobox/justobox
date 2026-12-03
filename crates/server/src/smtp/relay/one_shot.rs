@@ -1,6 +1,6 @@
 use super::{direct, dkim, policy, signed, transport::Outcome};
 use crate::{configuration, mail_submission::Composition, smtp::normalize_address};
-use std::{io::Read, time::SystemTime};
+use std::io::Read;
 
 pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), &'static str> {
     const USAGE: &str =
@@ -36,9 +36,8 @@ fn attempt(message: &Composition, sender: &str) -> Result<(), &'static str> {
     })?;
     let signer = dkim::configured(sender)
         .map_err(|_| "Check JUSTOBOX_DKIM_SELECTOR and JUSTOBOX_DKIM_KEY_FILE.")?;
-    let (date, id) = identity()?;
     let recipient = message.recipient();
-    let mime = message.mime(sender, &date, &id);
+    let mime = message.render_message(sender)?;
     if !policy::allowed(sender, recipient, mime.as_bytes()) {
         return Err("Message failed the outbound content checks.");
     }
@@ -58,19 +57,4 @@ fn attempt(message: &Composition, sender: &str) -> Result<(), &'static str> {
             Err("Delivery could not be confirmed. Check DNS, outbound TCP port 25, and the recipient server's STARTTLS. The one-shot command does not queue retries.")
         }
     }
-}
-
-fn identity() -> Result<(String, String), &'static str> {
-    let seconds = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_err(|_| "Check the system clock.")?
-        .as_secs();
-    let seconds = i64::try_from(seconds).map_err(|_| "Check the system clock.")?;
-    let mut random = [0; 16];
-    getrandom::fill(&mut random).map_err(|_| "Message ID randomness unavailable.")?;
-    let id = format!("{:032x}", u128::from_be_bytes(random));
-    Ok((
-        mail_parser::DateTime::from_timestamp(seconds).to_rfc822(),
-        id,
-    ))
 }

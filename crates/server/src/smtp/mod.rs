@@ -27,7 +27,7 @@ struct Session {
 }
 
 fn store() -> Result<Store, Error> {
-    let mut client = database::connect("justobox_runtime", "justobox-smtp")?;
+    let mut client = database::connect(database::Role::Runtime, database::Application::Smtp)?;
     client.batch_execute("SET transaction_timeout = '10s'")?;
     Ok(Store::new(client))
 }
@@ -255,7 +255,7 @@ pub fn check() -> Result<(), Error> {
     if !wire.line(512, wire.deadline(2))?.starts_with(b"220 ") {
         return Err("SMTP unavailable".into());
     }
-    database::connect("justobox_runtime", "justobox-smtp-check")?;
+    database::connect(database::Role::Runtime, database::Application::SmtpCheck)?;
     Ok(())
 }
 

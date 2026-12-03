@@ -8,6 +8,51 @@ const EMAIL: &str = "first@example.test";
 
 #[test]
 #[ignore = "owns an isolated disposable Compose project"]
+fn when_an_address_is_too_long_setup_rejects_it_before_consuming_the_link() {
+    let mut stack = Stack::start();
+    stack.enable_browser();
+    let token = reissue_link(&stack);
+    let oversized = format!(
+        "{}@{}.{}.{}",
+        "a".repeat(64),
+        "b".repeat(63),
+        "c".repeat(63),
+        "d".repeat(62)
+    );
+
+    let address_constraint = stack.sql(
+        "SELECT NOT EXISTS (
+            SELECT 1 FROM pg_constraint WHERE conrelid = 'justobox.accounts'::regclass
+            AND conname = 'accounts_address_check'
+         )",
+    );
+    let rejected = register_account(&stack, &oversized, &token);
+    let direct = direct_oversized_setup(&stack, &token);
+    let accepted = register_account(&stack, EMAIL, &token);
+
+    assert_eq!(address_constraint.trim(), "t");
+    assert_eq!(rejected.status, 400);
+    assert!(direct.lines().any(|line| line == "44000"));
+    assert_eq!(accepted.status, 200);
+}
+
+fn direct_oversized_setup(stack: &Stack, token: &str) -> String {
+    stack.sql(&format!(
+        "\\set ON_ERROR_STOP off
+         BEGIN;
+         SET LOCAL ROLE justobox_runtime;
+         SET LOCAL justobox.setup_token = '{token}';
+         INSERT INTO justobox.setup_claim (claimed_by, singleton)
+         VALUES (pg_current_xact_id(), true);
+         INSERT INTO justobox.setup_account (tenant_id, account_id, address, is_instance_admin)
+         VALUES (1, 1, repeat('a', 255), true);
+         \\echo :SQLSTATE
+         ROLLBACK;"
+    ))
+}
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
 fn when_an_empty_instance_is_claimed_only_one_admin_is_created_and_can_sign_in() {
     let mut stack = Stack::start();
     let startup = stack.compose(&["logs", "--no-log-prefix", "migrate"]);

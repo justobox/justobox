@@ -4,6 +4,10 @@ use crate::{database, mailbox::Error};
 use postgres::{Row, Transaction};
 use serde::Serialize;
 
+// The inbox uses the same page size to detect whether another page may exist.
+const SENT_PAGE_SIZE: i64 = 25;
+const SENT_PURGE_BATCH_SIZE: i64 = 10;
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SentList {
@@ -36,7 +40,7 @@ pub struct SentBody {
 
 /// Read the plain-text body from the MIME copy generated at acceptance.
 pub fn read(tenant: i64, account: i64, id: i64) -> Result<Option<SentBody>, Error> {
-    let mut db = database::connect("justobox_runtime", "justobox-sent")?;
+    let mut db = database::connect(database::Role::Runtime, database::Application::Sent)?;
     let mut tx = db.transaction()?;
     scope(&mut tx, tenant, account)?;
     let row = tx.query_opt(
@@ -59,7 +63,7 @@ pub fn read(tenant: i64, account: i64, id: i64) -> Result<Option<SentBody>, Erro
 
 /// Account-scoped recent sends, newest first, bounded to one page.
 pub fn list(tenant: i64, account: i64, before: Option<i64>) -> Result<SentList, Error> {
-    let mut db = database::connect("justobox_runtime", "justobox-sent")?;
+    let mut db = database::connect(database::Role::Runtime, database::Application::Sent)?;
     let mut tx = db
         .build_transaction()
         .isolation_level(postgres::IsolationLevel::RepeatableRead)
@@ -69,8 +73,8 @@ pub fn list(tenant: i64, account: i64, before: Option<i64>) -> Result<SentList, 
     let rows = tx.query(
         "SELECT id, to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), subject \
          FROM justobox.sent_messages WHERE tenant_id=$1 AND account_id=$2 AND created_at >= now()-make_interval(days=>(SELECT sent_retention_days FROM justobox.outbound_policy)) AND ($3::bigint IS NULL OR id<$3) \
-         ORDER BY id DESC LIMIT 25",
-        &[&tenant, &account, &before],
+         ORDER BY id DESC LIMIT $4",
+        &[&tenant, &account, &before, &SENT_PAGE_SIZE],
     )?;
     let ids: Vec<i64> = rows.iter().map(|row| row.get(0)).collect();
     let outcomes = recipient_rows(&mut tx, &ids)?;
@@ -161,8 +165,8 @@ pub(crate) fn purge_expired(tx: &mut Transaction<'_>) -> Result<(), Error> {
     tx.execute(
         "DELETE FROM justobox.sent_messages WHERE id IN ( \
          SELECT id FROM justobox.sent_messages WHERE created_at < now()-make_interval(days=>(SELECT sent_retention_days FROM justobox.outbound_policy)) \
-         ORDER BY created_at, id LIMIT 10)",
-        &[],
+         ORDER BY created_at, id LIMIT $1)",
+        &[&SENT_PURGE_BATCH_SIZE],
     )?;
     Ok(())
 }

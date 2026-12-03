@@ -12,11 +12,11 @@ Use the locally vendored Alpine CSP bundle for browser event bindings and state-
 
 For every request, read and apply the repository's [$challenge-tdd-review skill](.agents/skills/challenge-tdd-review/SKILL.md). For implementation requests, use exactly one reviewer agent for code and security review, reuse that same agent for every re-review, return feedback to the primary implementer, and resolve findings before finishing. Do not spawn additional review agents for specialties or iterations. For questions and planning, apply its proportional assessment steps.
 
-After final verification and reviews, show the task's final diff and ask for confirmation to commit to the named branch, unless the user has already explicitly authorized that commit. Keep unrelated changes out of the commit.
+After final verification and reviews, follow the challenge-tdd-review skill's pull request workflow. Keep unrelated changes out of the commit.
 
 Go challenging and re-asking on sub-optimal, contradictory behaviour.
 
-Start every new feature in a dedicated Git worktree and feature branch before editing. Inspect existing worktrees and choose the correct base; preserve unrelated work. Keep implementation, tests, reviews, and the final diff in that worktree. Do not commit or merge without the applicable authorization.
+Start every new feature in a dedicated Git worktree and feature branch before editing. Inspect existing worktrees and choose the correct base; preserve unrelated work. Keep implementation, tests, reviews, and the final diff in that worktree. Merge only with explicit authorization.
 
 Keep unit tests and functional tests in the implementation language (Rust for Justobox), including protocol clients, domain fixtures, and database fixtures. Acceptance tests for the HTTP API and the web surface run in the pinned Node.js toolchain under `tests/ui`: browser UI through Playwright and wire-level HTTP through `tests/ui/http.mts`. Their compiled output stays committed so host and CI runners can start them directly with Node. Keep Python tests for Python automation. A deployment script may start tools, but must not become a parallel application test framework. Preserve coverage when migrating existing tests.
 

@@ -100,7 +100,7 @@ pub struct SmtpMailbox {
 impl SmtpMailbox {
     pub fn given() -> Self {
         let stack = Stack::start();
-        stack.sql("INSERT INTO justobox.accounts VALUES (3,1,'smtp@example.test',true),(3,2,'disabled-smtp@example.test',false),(4,1,'other-smtp@example.test',true)");
+        stack.sql("INSERT INTO justobox.accounts (tenant_id, account_id, address, active) VALUES (3,1,'smtp@example.test',true),(3,2,'disabled-smtp@example.test',false),(4,1,'other-smtp@example.test',true)");
         Self {
             stack,
             message: include_bytes!("smtp-message.eml").to_vec(),

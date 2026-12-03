@@ -1,13 +1,14 @@
 CREATE TABLE IF NOT EXISTS justobox.access_tokens (
-    token_hash bytea PRIMARY KEY CHECK (octet_length(token_hash) = 32),
     tenant_id bigint NOT NULL,
     account_id bigint NOT NULL,
     expires_at timestamptz NOT NULL,
     revoked boolean NOT NULL DEFAULT false,
+    token_hash bytea PRIMARY KEY CHECK (octet_length(token_hash) = 32),
     FOREIGN KEY (tenant_id, account_id) REFERENCES justobox.accounts (tenant_id, account_id)
 );
 
--- Keep credential hashes inaccessible to the runtime, including the SMTP process.
+-- Match the presented token against protected hashes and return only the
+-- active account's identity. A direct runtime query would require hash access.
 CREATE OR REPLACE FUNCTION justobox.authenticate(token text)
 RETURNS TABLE (tenant_id bigint, account_id bigint)
 LANGUAGE sql SECURITY DEFINER

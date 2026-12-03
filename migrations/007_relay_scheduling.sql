@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS justobox.outbound_write_grants (
 );
 REVOKE ALL ON justobox.outbound_write_grants FROM PUBLIC,justobox_runtime;
 
+-- Bind the verified sender to a protected transaction grant. Caller-writable
+-- settings alone cannot authorize worker writes.
 CREATE FUNCTION justobox.outbound_authorize(token text,sender_address text)
 RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $function$
     WITH granted AS (
@@ -38,6 +40,8 @@ $function$;
 REVOKE ALL ON FUNCTION justobox.outbound_authorize(text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION justobox.outbound_authorize(text,text) TO justobox_runtime;
 
+-- RLS must verify the protected grant on each write, including direct SQL
+-- from the runtime role, without granting that role access to the grant table.
 CREATE OR REPLACE FUNCTION justobox.outbound_write_allowed(tenant bigint,account bigint)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $function$
     SELECT EXISTS (

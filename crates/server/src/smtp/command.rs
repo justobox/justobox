@@ -1,4 +1,7 @@
-use crate::mailbox::MAX_MESSAGE_BYTES;
+use crate::mailbox::{MAX_MAILBOX_ADDRESS_BYTES, MAX_MESSAGE_BYTES};
+
+const MAX_LOCAL_PART_BYTES: usize = 64;
+const MAX_DOMAIN_LABEL_BYTES: usize = 63;
 
 pub fn path<'a>(argument: &'a str, prefix: &str) -> Option<(&'a str, &'a str)> {
     let start = argument.get(..prefix.len())?;
@@ -15,7 +18,10 @@ pub fn path<'a>(argument: &'a str, prefix: &str) -> Option<(&'a str, &'a str)> {
 
 pub fn address(value: &str) -> Option<String> {
     let (local, domain) = value.split_once('@')?;
-    if local.is_empty() || local.len() > 64 || value.len() > 254 {
+    if local.is_empty()
+        || local.len() > MAX_LOCAL_PART_BYTES
+        || value.len() > MAX_MAILBOX_ADDRESS_BYTES
+    {
         return None;
     }
     if local.starts_with('.') || local.ends_with('.') || local.contains("..") {
@@ -35,7 +41,7 @@ pub fn address(value: &str) -> Option<String> {
 
 fn domain_label(label: &str) -> bool {
     !label.is_empty()
-        && label.len() <= 63
+        && label.len() <= MAX_DOMAIN_LABEL_BYTES
         && !label.starts_with('-')
         && !label.ends_with('-')
         && label

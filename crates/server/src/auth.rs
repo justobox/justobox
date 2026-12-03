@@ -18,7 +18,7 @@ pub fn bearer(header: Option<&str>) -> Option<&str> {
 }
 
 pub fn authenticate(token: &str) -> Result<Option<Identity>, Error> {
-    let mut client = database::connect("justobox_runtime", "justobox-auth")?;
+    let mut client = database::connect(database::Role::Runtime, database::Application::Auth)?;
     let row = client.query_opt(
         "SELECT tenant_id, account_id FROM justobox.authenticate($1)",
         &[&token],

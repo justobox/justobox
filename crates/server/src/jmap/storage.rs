@@ -8,7 +8,7 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn new(identity: &Identity) -> Result<Self, Error> {
-        let mut client = database::connect("justobox_runtime", "justobox-jmap")?;
+        let mut client = database::connect(database::Role::Runtime, database::Application::Jmap)?;
         client.batch_execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")?;
         client.query_one(
             "SELECT set_config('justobox.tenant_id',$1,true), set_config('justobox.account_id',$2,true)",

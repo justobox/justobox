@@ -13,12 +13,12 @@ mod jmap;
 mod setup;
 mod web_connection;
 
-const SCHEMA_VERSION: i32 = 14;
+const SCHEMA_VERSION: i32 = 16;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
 fn migrate() -> Result<(), Error> {
-    let mut db = database::connect("justobox_migrator", "justobox-migrate")?;
+    let mut db = database::connect(database::Role::Migrator, database::Application::Migrate)?;
     let mut transaction = db.transaction()?;
     transaction.batch_execute(include_str!("../../../migrations/001_foundation.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/002_mailbox.sql"))?;
@@ -38,6 +38,12 @@ fn migrate() -> Result<(), Error> {
     transaction.batch_execute(include_str!(
         "../../../migrations/014_outbound_worker_activity.sql"
     ))?;
+    transaction.batch_execute(include_str!(
+        "../../../migrations/015_browser_history_rows.sql"
+    ))?;
+    transaction.batch_execute(include_str!(
+        "../../../migrations/016_account_address_validation.sql"
+    ))?;
     transaction.execute(
         "INSERT INTO justobox.outbound_policy(undo_seconds,sent_retention_days) VALUES($1,$2)
          ON CONFLICT(singleton) DO NOTHING",
@@ -51,7 +57,7 @@ fn migrate() -> Result<(), Error> {
 }
 
 fn ready() -> bool {
-    let Ok(mut db) = database::connect("justobox_runtime", "justobox-http") else {
+    let Ok(mut db) = database::connect(database::Role::Runtime, database::Application::Http) else {
         return false;
     };
     let Ok(row) = db.query_one(
@@ -77,7 +83,7 @@ fn run() -> Result<(), Error> {
         None => serve_http(),
         Some("migrate") => migrate(),
         Some("setup-link") => {
-            let mut db = database::connect("justobox_migrator", "justobox-setup")?;
+            let mut db = database::connect(database::Role::Migrator, database::Application::Setup)?;
             match args.next().as_deref() {
                 None => setup::announce(&mut db),
                 Some("--reset") => setup::announce_reset(&mut db),
@@ -170,7 +176,7 @@ fn announce_startup(settings: &configuration::Http) {
         settings.origin.as_str()
     );
     // Startup tolerates an offline database; the health check reports readiness.
-    if let Ok(mut db) = database::connect("justobox_runtime", "justobox-http") {
+    if let Ok(mut db) = database::connect(database::Role::Runtime, database::Application::Http) {
         // First-run registration stays possible only while no account exists; operator
         // provisioning of any account closes it permanently.
         let account_exists = db

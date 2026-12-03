@@ -2,9 +2,9 @@ ALTER TABLE justobox.outbound_queue ALTER COLUMN created_at SET DEFAULT clock_ti
 
 -- The migrator binds the defaults from Rust. Runtime policies may read them.
 CREATE TABLE IF NOT EXISTS justobox.outbound_policy (
-    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
     undo_seconds integer NOT NULL CHECK (undo_seconds > 0),
-    sent_retention_days integer NOT NULL CHECK (sent_retention_days > 0)
+    sent_retention_days integer NOT NULL CHECK (sent_retention_days > 0),
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton)
 );
 GRANT SELECT ON justobox.outbound_policy TO justobox_runtime;
 
@@ -26,7 +26,7 @@ USING (tenant_id=NULLIF(current_setting('justobox.tenant_id',true),'')::bigint
 DROP POLICY IF EXISTS browser_undo_insert ON justobox.browser_undo_requests;
 CREATE POLICY browser_undo_insert ON justobox.browser_undo_requests FOR INSERT TO justobox_runtime
 WITH CHECK (EXISTS (
-    SELECT 1 FROM justobox.browser_submission_identity(current_setting('justobox.undo_session',true)) i
+    SELECT 1 FROM justobox.lock_browser_sender(current_setting('justobox.undo_session',true)) i
     WHERE i.tenant_id=browser_undo_requests.tenant_id AND i.account_id=browser_undo_requests.account_id
 ) AND EXISTS (
     SELECT 1 FROM justobox.sent_messages m

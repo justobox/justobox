@@ -3,6 +3,7 @@ ALTER TABLE justobox.accounts ADD COLUMN IF NOT EXISTS is_instance_admin boolean
 CREATE TABLE IF NOT EXISTS justobox.first_run_setup (
     expires_at timestamptz,
     singleton boolean PRIMARY KEY CHECK (singleton),
+    reset boolean NOT NULL DEFAULT false,
     token_hash bytea CHECK (octet_length(token_hash) = 32),
     CHECK ((token_hash IS NULL) = (expires_at IS NULL))
 );
@@ -34,9 +35,12 @@ WHERE claimed_by = pg_current_xact_id_if_assigned()
   AND NOT EXISTS (SELECT 1 FROM justobox.accounts)
 WITH LOCAL CHECK OPTION;
 
+-- Bound addresses written directly through this runtime-visible view. Rust
+-- validates address syntax and size for requests before opening a setup claim.
 CREATE OR REPLACE VIEW justobox.setup_account AS
 SELECT tenant_id, account_id, address, is_instance_admin FROM justobox.accounts
 WHERE tenant_id = 1 AND account_id = 1 AND is_instance_admin
+  AND octet_length(address) BETWEEN 3 AND 254
   AND EXISTS (
       SELECT 1 FROM justobox.first_run_claim WHERE claimed_by = pg_current_xact_id_if_assigned()
   )

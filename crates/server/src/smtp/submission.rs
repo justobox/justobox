@@ -73,7 +73,10 @@ impl Session {
 }
 
 pub(super) fn authorized(address: &str, token: &str) -> Result<bool, Error> {
-    let mut db = database::connect("justobox_runtime", "justobox-submission-auth")?;
+    let mut db = database::connect(
+        database::Role::Runtime,
+        database::Application::SubmissionAuth,
+    )?;
     Ok(db
         .query_opt(
             "SELECT * FROM justobox.submission_identity($1,$2)",

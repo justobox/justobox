@@ -1,6 +1,10 @@
 use crate::mailbox::Error;
 use postgres::{Row, Transaction};
 
+const COMPLETED_QUEUE_RETENTION_DAYS: i32 = 7;
+const QUEUE_PURGE_BATCH_SIZE: i64 = 10;
+const BROWSER_UNDO_BATCH_SIZE: i64 = 10;
+
 pub(super) fn authorize(tx: &mut Transaction<'_>, token: &str, sender: &str) -> Result<(), Error> {
     let authorized: bool = tx
         .query_one(
@@ -28,10 +32,10 @@ pub(super) fn record_poll(tx: &mut Transaction<'_>) -> Result<(), Error> {
 pub(super) fn maintain(tx: &mut Transaction<'_>, sender: &str) -> Result<(), Error> {
     tx.execute(
         "DELETE FROM justobox.outbound_queue WHERE id IN (
-            SELECT id FROM justobox.outbound_queue WHERE completed_at < now()-interval '7 days'
-            ORDER BY completed_at,id LIMIT 10
+            SELECT id FROM justobox.outbound_queue WHERE completed_at < now() - make_interval(days => $1)
+            ORDER BY completed_at, id LIMIT $2
         )",
-        &[],
+        &[&COMPLETED_QUEUE_RETENTION_DAYS, &QUEUE_PURGE_BATCH_SIZE],
     )?;
     finish_browser_undos(tx, sender)?;
     crate::mail_submission::sent::purge_expired(tx)?;
@@ -43,8 +47,8 @@ fn finish_browser_undos(tx: &mut Transaction<'_>, sender: &str) -> Result<(), Er
         "SELECT q.id FROM justobox.browser_undo_requests u
          JOIN justobox.sent_messages m ON m.id=u.send_id
          JOIN justobox.outbound_queue q ON q.id=m.queue_id
-         WHERE q.sender=$1 AND q.completed_at IS NULL ORDER BY q.id LIMIT 10",
-        &[&sender],
+         WHERE q.sender=$1 AND q.completed_at IS NULL ORDER BY q.id LIMIT $2",
+        &[&sender, &BROWSER_UNDO_BATCH_SIZE],
     )?;
     for row in requests {
         cancel(tx, sender, row.get(0))?;

@@ -10,6 +10,39 @@ fn when_migrations_are_repeated_runtime_can_still_read_schema_version() {
 
 #[test]
 #[ignore = "owns an isolated disposable Compose project"]
+fn when_loading_device_history_the_database_exposes_rows_without_credential_access() {
+    let stack = Stack::start();
+
+    let boundaries = stack.sql(
+        "SELECT to_regprocedure('justobox.list_sessions(text)') IS NULL,
+                to_regprocedure('justobox.list_auth_events(text)') IS NULL,
+                has_table_privilege('justobox_runtime', 'justobox.browser_sessions', 'SELECT'),
+                has_table_privilege('justobox_runtime', 'justobox.auth_events', 'SELECT')",
+    );
+
+    assert_eq!(boundaries.trim(), "t|t|f|f");
+}
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
+fn when_creating_the_outbound_delivery_table_fixed_width_fields_come_first() {
+    let stack = Stack::start();
+
+    let columns = stack.sql(
+        "SELECT string_agg(attname::text, ', ' ORDER BY attnum)
+         FROM pg_attribute
+         WHERE attrelid = 'justobox.outbound_deliveries'::regclass
+           AND attnum > 0 AND NOT attisdropped",
+    );
+
+    assert_eq!(
+        columns.trim(),
+        "queue_id, tenant_id, account_id, next_attempt_at, attempts, last_code, recipient, status"
+    );
+}
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
 fn when_authentication_migration_is_missing_readiness_is_unavailable() {
     let stack = Stack::start();
     stack.sql("DELETE FROM justobox.schema_version WHERE version=3");

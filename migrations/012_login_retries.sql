@@ -29,8 +29,9 @@ DROP FUNCTION justobox.issue_session(bigint,bigint,text,text,text,text);
 
 -- Lock the account and identity before locking its session. Password changes
 -- and same-key sign-in retries can invalidate sessions while holding the identity.
-CREATE OR REPLACE FUNCTION justobox.browser_submission_identity(token text)
-RETURNS TABLE(tenant_id bigint, account_id bigint, address text, message_date text, message_id text)
+-- The runtime cannot read session credentials or acquire the account row lock.
+CREATE OR REPLACE FUNCTION justobox.lock_browser_sender(token text)
+RETURNS TABLE(tenant_id bigint, account_id bigint, address text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
 DECLARE owner justobox.auth_identities; mailbox justobox.accounts;
 BEGIN
@@ -51,9 +52,11 @@ BEGIN
         AND i.tenant_id=mailbox.tenant_id AND i.account_id=mailbox.account_id AND i.enabled FOR SHARE;
     IF NOT FOUND THEN RETURN; END IF;
 
-    RETURN QUERY SELECT mailbox.tenant_id, mailbox.account_id, mailbox.address,
-           to_char(statement_timestamp() AT TIME ZONE 'UTC', 'DD Mon YYYY HH24:MI:SS') || ' +0000', gen_random_uuid()::text
+    RETURN QUERY SELECT mailbox.tenant_id, mailbox.account_id, mailbox.address
     FROM justobox.session_identity(token) caller WHERE caller.identity_id=owner.id;
 END $fn$;
+
+REVOKE ALL ON FUNCTION justobox.lock_browser_sender(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION justobox.lock_browser_sender(text) TO justobox_runtime;
 
 INSERT INTO justobox.schema_version(version) VALUES(12) ON CONFLICT DO NOTHING;

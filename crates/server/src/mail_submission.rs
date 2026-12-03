@@ -130,6 +130,19 @@ impl Composition {
         )
     }
 
+    pub(crate) fn render_message(&self, sender: &str) -> Result<String, &'static str> {
+        let seconds = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| "Check the system clock.")?
+            .as_secs();
+        let timestamp = i64::try_from(seconds).map_err(|_| "Check the system clock.")?;
+        let mut random = [0; 16];
+        getrandom::fill(&mut random).map_err(|_| "Message ID randomness unavailable.")?;
+        let date = mail_parser::DateTime::from_timestamp(timestamp).to_rfc822();
+        let message_id = format!("{:032x}", u128::from_be_bytes(random));
+        Ok(self.mime(sender, &date, &message_id))
+    }
+
     pub(crate) fn mime(&self, sender: &str, date: &str, message_id: &str) -> String {
         let domain = sender.split_once('@').expect("validated sender").1;
         let mut message = format!(
