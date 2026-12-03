@@ -291,8 +291,10 @@ async function showsQueuedMailWhenTheWorkerHasNotPolledRecently() {
 }
 
 async function ignoresQueueStatusForAnAccountInAnotherTab() {
+  const current = await page.evaluate(async () => (await fetch('/account')).json());
+  const foreign = { tenantId: current.tenantId === '1' ? '2' : '1', accountId: current.accountId };
   await page.route('**/compose/readiness', route => route.fulfill({ json: {
-    tenantId: '2', accountId: '1', externalQueueEnabled: true, maxRecipients: 40,
+    ...foreign, externalQueueEnabled: true, maxRecipients: 40,
     queue: {
       pendingMessages: 9, maxPendingMessages: 100, pendingBytes: 512, maxPendingBytes: 1024,
       oldestPendingSeconds: 180, retryingRecipients: 1, workerRecentlyActive: true,
