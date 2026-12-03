@@ -138,17 +138,62 @@ struct BrowserSender {
     message_id: String,
 }
 
-pub(super) fn session_address(session: &str) -> Result<String, BrowserError> {
+pub(super) fn session_readiness(
+    session: &str,
+    outbound_sender: Option<&str>,
+) -> Result<super::Readiness, BrowserError> {
     let mut db = database::connect("justobox_runtime", "justobox-compose-readiness")?;
-    let row = db
+    let mut tx = db.transaction()?;
+    let row = tx
         .query_opt(
-            "SELECT a.address FROM justobox.session_identity($1) i
+            "SELECT a.address, a.tenant_id, a.account_id FROM justobox.session_identity($1) i
              JOIN justobox.accounts a USING (tenant_id, account_id)
              WHERE a.active",
             &[&session],
         )?
         .ok_or(BrowserError::Unauthorized)?;
-    crate::smtp::normalize_address(row.get(0)).ok_or(BrowserError::Unavailable)
+    let address =
+        crate::smtp::normalize_address(row.try_get("address")?).ok_or(BrowserError::Unavailable)?;
+    let (tenant, account) = (row.try_get("tenant_id")?, row.try_get("account_id")?);
+    scope(&mut tx, tenant, account)?;
+    let queue = queue_snapshot(&mut tx, tenant, account)?;
+    tx.commit()?;
+    Ok(super::readiness(
+        tenant,
+        account,
+        &address,
+        outbound_sender,
+        queue,
+    ))
+}
+
+fn queue_snapshot(
+    tx: &mut Transaction<'_>,
+    tenant: i64,
+    account: i64,
+) -> Result<(super::QueueUsage, super::QueueActivity), postgres::Error> {
+    let status = tx.query_one(
+        &format!(
+            "WITH usage AS ({QUEUE_USAGE_SQL})
+         SELECT pending_messages, pending_bytes, oldest_pending_seconds,
+            (SELECT count(*) FROM justobox.outbound_deliveries
+             WHERE tenant_id=$1 AND account_id=$2 AND status='pending' AND attempts>0) AS retrying_recipients,
+            EXISTS (SELECT 1 FROM justobox.outbound_worker_activity
+                    WHERE tenant_id=$1 AND account_id=$2
+                      AND polled_at >= statement_timestamp()-make_interval(secs=>$3::integer)) AS worker_recently_active
+         FROM usage"
+        ),
+        &[&tenant, &account, &super::WORKER_RECENT_SECONDS],
+    )?;
+    let usage = queue_usage(&status)?;
+    Ok((
+        usage,
+        super::QueueActivity {
+            oldest_pending_seconds: status.try_get("oldest_pending_seconds")?,
+            retrying_recipients: status.try_get("retrying_recipients")?,
+            worker_recently_active: status.try_get("worker_recently_active")?,
+        },
+    ))
 }
 
 fn browser_sender(tx: &mut Transaction<'_>, session: &str) -> Result<BrowserSender, BrowserError> {
@@ -182,22 +227,7 @@ fn submit_composition(
         message.as_bytes(),
     )?;
     scope(tx, sender.tenant, sender.account)?;
-    let queue_id = if remote.is_empty() {
-        None
-    } else {
-        reject_missing_local_recipients(tx, &remote)?;
-        if !super::readiness(&sender.address, outbound_sender).external_queue_enabled {
-            return Err(BrowserError::OutboundDisabled);
-        }
-        Some(enqueue(
-            tx,
-            sender.tenant,
-            sender.account,
-            &sender.address,
-            &remote,
-            message.as_bytes(),
-        )?)
-    };
+    let queue_id = queue_browser_send(tx, sender, &remote, message.as_bytes(), outbound_sender)?;
     let send_id = save_sent(
         tx,
         sender,
@@ -215,6 +245,32 @@ fn submit_composition(
         },
         send_id,
     ))
+}
+
+fn queue_browser_send(
+    tx: &mut Transaction<'_>,
+    sender: &BrowserSender,
+    remote: &[String],
+    message: &[u8],
+    outbound_sender: Option<&str>,
+) -> Result<Option<i64>, BrowserError> {
+    if remote.is_empty() {
+        return Ok(None);
+    }
+    reject_missing_local_recipients(tx, remote)?;
+    if outbound_sender != Some(sender.address.as_str()) {
+        return Err(BrowserError::OutboundDisabled);
+    }
+    enqueue(
+        tx,
+        sender.tenant,
+        sender.account,
+        &sender.address,
+        remote,
+        message,
+    )?
+    .map(Some)
+    .ok_or(BrowserError::QueueFull)
 }
 
 fn save_sent(
@@ -326,7 +382,8 @@ pub(crate) fn accept_smtp(
     let (_, remote) =
         deliver_local(&mut tx, recipients, bytes).map_err(|_| "local delivery failed")?;
     if !remote.is_empty() {
-        enqueue(&mut tx, tenant, account, &credential.0, &remote, bytes)?;
+        enqueue(&mut tx, tenant, account, &credential.0, &remote, bytes)?
+            .ok_or("outbound queue full")?;
     }
     tx.commit()?;
     Ok(())
@@ -370,15 +427,29 @@ fn enqueue(
     sender: &str,
     remote: &[String],
     bytes: &[u8],
-) -> Result<i64, Error> {
+) -> Result<Option<i64>, Error> {
     scope(tx, tenant, account)?;
-    let usage = tx.query_one("SELECT count(*),COALESCE(sum(octet_length(raw_message)),0)::bigint FROM justobox.outbound_queue WHERE tenant_id=$1 AND account_id=$2 AND completed_at IS NULL", &[&tenant,&account])?;
-    if usage.get::<_, i64>(0) >= 100
-        || usage.get::<_, i64>(1) + bytes.len() as i64 > 100 * 1024 * 1024
+    let usage = queue_usage(&tx.query_one(QUEUE_USAGE_SQL, &[&tenant, &account])?)?;
+    if usage.pending_messages >= super::MAX_PENDING_MESSAGES
+        || usage.pending_bytes + bytes.len() as i64 > super::MAX_PENDING_BYTES
     {
-        return Err("outbound queue full".into());
+        return Ok(None);
     }
-    Ok(tx.query_one("INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message) VALUES($1,$2,$3,$4,$5) RETURNING id", &[&tenant,&account,&sender,&remote,&bytes])?.get(0))
+    Ok(Some(tx.query_one("INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message) VALUES($1,$2,$3,$4,$5) RETURNING id", &[&tenant,&account,&sender,&remote,&bytes])?.get(0)))
+}
+
+const QUEUE_USAGE_SQL: &str = "SELECT count(*) AS pending_messages,
+            COALESCE(sum(octet_length(raw_message)),0)::bigint AS pending_bytes,
+            CASE WHEN min(created_at) IS NOT NULL THEN
+                greatest(0,extract(epoch FROM statement_timestamp()-min(created_at)))::bigint
+            END AS oldest_pending_seconds
+     FROM justobox.outbound_queue WHERE tenant_id=$1 AND account_id=$2 AND completed_at IS NULL";
+
+fn queue_usage(row: &postgres::Row) -> Result<super::QueueUsage, postgres::Error> {
+    Ok(super::QueueUsage {
+        pending_messages: row.try_get("pending_messages")?,
+        pending_bytes: row.try_get("pending_bytes")?,
+    })
 }
 
 fn scope(tx: &mut postgres::Transaction<'_>, tenant: i64, account: i64) -> Result<(), Error> {

@@ -71,7 +71,9 @@ Each worker serves one account. For another account, run a separate configured w
 
 ## Browser submission
 
-The signed-in composer shows whether its account can queue external mail and the maximum number of addresses per message, including local recipients. External queue eligibility comes from the app's configured outbound sender. A configured sender can still queue messages during a worker outage. Check Sent for per-recipient outcomes and use the worker's sanitized logs to diagnose dispatch.
+The composer reports the account's external queue eligibility and 40-address limit, including local recipients. Eligible accounts can queue up to 100 pending messages and 100 MiB of queued MIME. If the external queue has insufficient capacity, the whole browser send is rejected and the composer keeps the message so the sender can check Sent and retry. A missing or mismatched sender configuration permits local-only submission. After an external send has been accepted, an unavailable or misconfigured worker leaves it queued for recovery.
+
+Reopening the composer checks current queue usage, the age of the oldest queued message, and the number of recipients waiting for another attempt. The activity indicator reflects a successfully committed poll by an account-authorized worker in the last two minutes. It measures worker activity even when the relay is temporarily unreachable, so use the recipient outcomes in Sent to check delivery progress. The status includes counts and elapsed time, with no addresses, message data, or credentials. If activity is missing, the operator can verify the worker's configuration and restart it with the original account's scoped token. Pending recipients keep their retry schedule; recipients already accepted by the relay are tracked separately.
 
 In the inbox, select **Compose** to send plain-text mail. Compose can submit to an enabled local recipient. External submission requires `JUSTOBOX_OUTBOUND_SENDER` to match the signed-in sender. Run the outbound worker for that account to dispatch queued mail.
 

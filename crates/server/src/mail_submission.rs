@@ -34,11 +34,8 @@ struct UndoWindow {
 }
 
 pub fn browser_readiness(session: &str) -> Result<Readiness, BrowserError> {
-    let address = repository::session_address(session)?;
-    Ok(readiness(
-        &address,
-        crate::configuration::outbound_sender().ok().as_deref(),
-    ))
+    let outbound_sender = crate::configuration::outbound_sender().ok();
+    repository::session_readiness(session, outbound_sender.as_deref())
 }
 
 pub fn undo(session: &str, id: i64) -> Result<Option<Vec<sent::SentRecipient>>, BrowserError> {
@@ -51,6 +48,7 @@ pub enum BrowserError {
     AccountChanged,
     OutboundDisabled,
     RecipientUnavailable,
+    QueueFull,
     Unavailable,
 }
 
@@ -180,14 +178,61 @@ const MAX_COMPOSE_RECIPIENTS: usize = 40;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Readiness {
+    tenant_id: String,
+    account_id: String,
     pub external_queue_enabled: bool,
     max_recipients: usize,
+    queue: QueueStatus,
 }
 
-fn readiness(address: &str, outbound_sender: Option<&str>) -> Readiness {
+const MAX_PENDING_MESSAGES: i64 = 100;
+const MAX_PENDING_BYTES: i64 = 100 * 1024 * 1024;
+const WORKER_RECENT_SECONDS: i32 = 120;
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QueueUsage {
+    pending_messages: i64,
+    pending_bytes: i64,
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QueueActivity {
+    oldest_pending_seconds: Option<i64>,
+    retrying_recipients: i64,
+    worker_recently_active: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QueueStatus {
+    #[serde(flatten)]
+    usage: QueueUsage,
+    #[serde(flatten)]
+    activity: QueueActivity,
+    max_pending_messages: i64,
+    max_pending_bytes: i64,
+}
+
+fn readiness(
+    tenant: i64,
+    account: i64,
+    address: &str,
+    outbound_sender: Option<&str>,
+    queue: (QueueUsage, QueueActivity),
+) -> Readiness {
     Readiness {
+        tenant_id: tenant.to_string(),
+        account_id: account.to_string(),
         external_queue_enabled: outbound_sender == Some(address),
         max_recipients: MAX_COMPOSE_RECIPIENTS,
+        queue: QueueStatus {
+            usage: queue.0,
+            activity: queue.1,
+            max_pending_messages: MAX_PENDING_MESSAGES,
+            max_pending_bytes: MAX_PENDING_BYTES,
+        },
     }
 }
 
@@ -195,14 +240,40 @@ fn readiness(address: &str, outbound_sender: Option<&str>) -> Readiness {
 mod tests {
     use super::*;
 
+    const SENDER: &str = "sender@example.test";
+
     #[test]
-    fn only_the_configured_account_can_queue_external_mail() {
-        let enabled = readiness("sender@example.test", Some("sender@example.test"));
-        let other = readiness("other@example.test", Some("sender@example.test"));
-        let unconfigured = readiness("sender@example.test", None);
-        assert!(enabled.external_queue_enabled);
-        assert!(!other.external_queue_enabled);
-        assert!(!unconfigured.external_queue_enabled);
-        assert_eq!(enabled.max_recipients, 40);
+    fn configured_sender_can_queue_external_mail() {
+        let status = readiness(1, 1, SENDER, Some(SENDER), Default::default());
+
+        assert!(status.external_queue_enabled);
+    }
+
+    #[test]
+    fn another_account_cannot_use_the_configured_senders_queue() {
+        let status = readiness(1, 2, "other@example.test", Some(SENDER), Default::default());
+
+        assert!(!status.external_queue_enabled);
+    }
+
+    #[test]
+    fn without_a_configured_sender_external_queueing_is_unavailable() {
+        let status = readiness(1, 1, SENDER, None, Default::default());
+
+        assert!(!status.external_queue_enabled);
+    }
+
+    #[test]
+    fn compose_readiness_publishes_the_limits_enforced_when_sending() {
+        let status = readiness(1, 1, SENDER, Some(SENDER), Default::default());
+
+        let response = serde_json::to_value(status).unwrap();
+
+        assert_eq!(response["maxRecipients"], MAX_COMPOSE_RECIPIENTS);
+        assert_eq!(
+            response["queue"]["maxPendingMessages"],
+            MAX_PENDING_MESSAGES
+        );
+        assert_eq!(response["queue"]["maxPendingBytes"], MAX_PENDING_BYTES);
     }
 }

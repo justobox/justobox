@@ -30,6 +30,29 @@ interface FieldMap {
   [field: string]: unknown;
 }
 
+function describeQueue(queue: unknown, enabled: boolean): string {
+  if (!isObject(queue)) return '';
+  const {
+    pendingMessages, maxPendingMessages, pendingBytes, maxPendingBytes,
+    oldestPendingSeconds, retryingRecipients, workerRecentlyActive,
+  } = queue;
+  if (typeof pendingMessages !== 'number' || typeof maxPendingMessages !== 'number' ||
+      typeof pendingBytes !== 'number' || typeof maxPendingBytes !== 'number' ||
+      typeof retryingRecipients !== 'number' || typeof workerRecentlyActive !== 'boolean') return '';
+
+  if (!enabled && pendingMessages === 0) return '';
+
+  const storage = Math.ceil(100 * pendingBytes / maxPendingBytes);
+  const usage = `External queue: ${pendingMessages} of ${maxPendingMessages} messages, ${storage}% of storage used.`;
+  const oldest = typeof oldestPendingSeconds === 'number'
+    ? ` Oldest queued: ${Math.floor(oldestPendingSeconds / 60)} min.` : '';
+  const retries = retryingRecipients > 0 ? ` Recipients awaiting retry: ${retryingRecipients}.` : '';
+  const worker = workerRecentlyActive
+    ? ' Delivery worker checked in recently.'
+    : ' No recent delivery worker activity. External mail can wait in the queue.';
+  return ` ${usage}${oldest}${retries}${worker}`;
+}
+
 function isObject(value: unknown): value is FieldMap {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -377,12 +400,16 @@ function inboxState(): InboxState & ThisType<InboxState> {
         if (!response.ok) throw new Error('Unable to check external sending availability');
         const status: unknown = await response.json();
         if (request.signal.aborted || !isObject(status)) return;
+        const identity = parseAccount(status);
+        if (!identity || identity.tenantId !== this.account?.tenantId ||
+            identity.accountId !== this.account.accountId) throw new Error('Account changed');
         const { externalQueueEnabled, maxRecipients } = status;
         if (typeof externalQueueEnabled !== 'boolean' || typeof maxRecipients !== 'number') return;
         const limit = `At most ${maxRecipients} addresses per message.`;
         this.composeReadiness = externalQueueEnabled
           ? `This account can queue mail for external delivery. ${limit}`
           : `This account can send to local addresses only. ${limit}`;
+        this.composeReadiness += describeQueue(status.queue, externalQueueEnabled);
       } catch {
         if (!request.signal.aborted) {
           this.composeReadiness = 'Could not check external sending availability.';
@@ -483,7 +510,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
         if (!response.ok) {
           const detail = await response.text();
           if (epoch !== this.epoch) return;
-          if ([400, 409, 413, 415, 422].includes(response.status)) {
+          if ([400, 409, 413, 415, 422, 429].includes(response.status)) {
             this.sendKey = null; this.sendPayload = null;
             this.sendStatus = detail;
           } else if (response.status === 401) {

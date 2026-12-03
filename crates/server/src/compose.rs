@@ -83,6 +83,10 @@ fn failure(error: BrowserError) -> Response {
             "422 Unprocessable Content",
             "A local recipient is unavailable. Check the recipient addresses.\n",
         ),
+        BrowserError::QueueFull => Response::text(
+            "429 Too Many Requests",
+            "The external mail queue is full. Check Sent and retry when queued mail has cleared.\n",
+        ),
         BrowserError::Unavailable => Response::text(
             "503 Service Unavailable",
             "Sending is temporarily unavailable. Retry this message.\n",

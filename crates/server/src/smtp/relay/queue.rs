@@ -14,6 +14,17 @@ pub(super) fn authorize(tx: &mut Transaction<'_>, token: &str, sender: &str) -> 
     Ok(())
 }
 
+pub(super) fn record_poll(tx: &mut Transaction<'_>) -> Result<(), Error> {
+    tx.execute(
+        "INSERT INTO justobox.outbound_worker_activity(tenant_id,account_id,polled_at)
+         VALUES (current_setting('justobox.tenant_id')::bigint,
+                 current_setting('justobox.account_id')::bigint,statement_timestamp())
+         ON CONFLICT (tenant_id,account_id) DO UPDATE SET polled_at=excluded.polled_at",
+        &[],
+    )?;
+    Ok(())
+}
+
 pub(super) fn maintain(tx: &mut Transaction<'_>, sender: &str) -> Result<(), Error> {
     tx.execute(
         "DELETE FROM justobox.outbound_queue WHERE id IN (

@@ -271,6 +271,60 @@ async function clearsPrivateStateWhenAnotherTabChangesAccount(): Promise<void> {
   }
 }
 
+async function showsQueuedMailWhenTheWorkerHasNotPolledRecently() {
+  const identity = await page.evaluate(async () => (await fetch('/account')).json());
+  await page.route('**/compose/readiness', route => route.fulfill({ json: {
+    tenantId: identity.tenantId, accountId: identity.accountId, externalQueueEnabled: true, maxRecipients: 40,
+    queue: {
+      pendingMessages: 2, maxPendingMessages: 100, pendingBytes: 512, maxPendingBytes: 1024,
+      oldestPendingSeconds: 180, retryingRecipients: 1, workerRecentlyActive: false,
+    },
+  } }));
+  try {
+    await page.getByRole('button', { name: 'Compose', exact: true }).click();
+    const status = page.getByRole('status').filter({ hasText: '2 of 100 messages, 50% of storage used.' });
+    await status.filter({ hasText: 'Oldest queued: 3 min.' })
+      .filter({ hasText: 'Recipients awaiting retry: 1.' })
+      .filter({ hasText: 'No recent delivery worker activity.' }).waitFor();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+  } finally { await page.unroute('**/compose/readiness'); }
+}
+
+async function ignoresQueueStatusForAnAccountInAnotherTab() {
+  const current = await page.evaluate(async () => (await fetch('/account')).json());
+  const foreign = { tenantId: current.tenantId === '1' ? '2' : '1', accountId: current.accountId };
+  await page.route('**/compose/readiness', route => route.fulfill({ json: {
+    ...foreign, externalQueueEnabled: true, maxRecipients: 40,
+    queue: {
+      pendingMessages: 9, maxPendingMessages: 100, pendingBytes: 512, maxPendingBytes: 1024,
+      oldestPendingSeconds: 180, retryingRecipients: 1, workerRecentlyActive: true,
+    },
+  } }));
+  try {
+    await page.getByRole('button', { name: 'Compose', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: 'Could not check external sending availability.' })
+      .waitFor({ timeout: 5000 });
+    assert.equal(await page.getByText('9 of 100 messages', { exact: false }).count(), 0);
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+  } finally { await page.unroute('**/compose/readiness'); }
+}
+
+async function keepsTheDraftEditableWhenTheQueueIsFull() {
+  const full = 'The external mail queue is full. Check Sent and retry when queued mail has cleared.';
+  await page.route('**/compose', route => route.fulfill({ status: 429, body: full }));
+  try {
+    await page.getByRole('button', { name: 'Compose', exact: true }).click();
+    await page.getByLabel('To', { exact: true }).fill('remote@example.net');
+    const message = page.getByRole('textbox', { name: 'Message', exact: true });
+    await message.fill('Keep this draft');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: full }).waitFor({ timeout: 5000 });
+    assert.equal(await message.inputValue(), 'Keep this draft');
+    assert.equal(await message.isEditable(), true);
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+  } finally { await page.unroute('**/compose'); }
+}
+
 async function composesAndRetriesAfterLostReply() {
   const attempts: [string | undefined, string | null][] = [];
   await page.route('**/compose', async route => {
@@ -398,7 +452,7 @@ try {
     ['password rejection', rejectsBadPassword], ['sign-in retry', signInRetryKeepsKeyUntilAResponseIsDefinitive], ['read and download', readsAndDownloads],
     ['malformed server data', rejectsMalformedServerData], ['serialized sign-out', preventsDuplicateSignOut],
     ['reconnect', reconnectsAndReceivesMail], ['device revocation', revokesOtherDevices],
-    ['account switch', clearsPrivateStateWhenAnotherTabChangesAccount], ['late response', discardsLateMailAfterSignOut], ['compose retry', composesAndRetriesAfterLostReply],
+    ['account switch', clearsPrivateStateWhenAnotherTabChangesAccount], ['late response', discardsLateMailAfterSignOut], ['queue readiness', showsQueuedMailWhenTheWorkerHasNotPolledRecently], ['other account queue status', ignoresQueueStatusForAnAccountInAnotherTab], ['queue full', keepsTheDraftEditableWhenTheQueueIsFull], ['compose retry', composesAndRetriesAfterLostReply],
     ['undo outcome', reportsTheActualUndoOutcome], ['retry selected', preparesANewSendForSelectedFailedRecipients], ['sent copy', readsTheSentCopy], ['foreign sent response', ignoresSentDataForAnotherAccount]
   ];
   for (const [name, run] of scenarios) { console.error(`UI: ${name}`); await run(); }
