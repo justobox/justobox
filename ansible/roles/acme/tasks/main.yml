@@ -1,4 +1,29 @@
 ---
+- name: Install the Rust ACME HTTP listener
+  ansible.builtin.template:
+    src: acme-http.service.j2
+    dest: /etc/systemd/system/justobox-acme-http.service
+    mode: '0644'
+
+- name: Uninstall the former Justobox-managed proxy before binding the public ports
+  ansible.builtin.apt:
+    name: nginx
+    state: absent
+  when: previous_proxy.stat.exists
+
+- name: Remove the former Justobox-managed service override
+  ansible.builtin.file:
+    path: /etc/systemd/system/nginx.service.d/justobox-firewall.conf
+    state: absent
+  when: previous_proxy.stat.exists
+
+- name: Start challenge routing before certificate issuance
+  ansible.builtin.systemd_service:
+    name: justobox-acme-http.service
+    daemon_reload: true
+    enabled: true
+    state: restarted
+
 - name: Install the existing validated Justobox certificate hook
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../scripts/certbot-deploy.sh"
@@ -18,33 +43,22 @@
   loop_control:
     loop_var: certificate
 
-- name: Enable HTTPS after initial certificate installation
-  ansible.builtin.template:
-    src: "{{ role_path }}/../nginx/templates/nginx.conf.j2"
-    dest: /etc/nginx/nginx.conf
-    mode: '0644'
-    validate: /usr/sbin/nginx -t -c %s
-  vars:
-    nginx_tls: true
-  register: nginx_https
-
-- name: Reload NGINX after enabling HTTPS
-  ansible.builtin.systemd_service:
-    name: nginx
-    state: reloaded
-  when: nginx_https.changed
-
 - name: Install loaded-certificate monitoring units
   ansible.builtin.template:
-    src: "status.{{ item }}.j2"
-    dest: "/etc/systemd/system/justobox-certificate-status.{{ item }}"
+    src: "status.{{ item.1 }}.j2"
+    dest: "/etc/systemd/system/{{ item.0.unit }}.{{ item.1 }}"
     mode: '0644'
-  loop: [service, timer]
+  loop: "{{ certificate_checks | product(['service', 'timer']) | list }}"
+  vars:
+    certificate_checks:
+      - {unit: justobox-certificate-status, listener: submission, store: /var/lib/justobox/tls}
+      - {unit: justobox-web-certificate-status, listener: http, store: /var/lib/justobox/web-tls}
   register: status_units
 
 - name: Enable hourly loaded-certificate checks
   ansible.builtin.systemd_service:
-    name: justobox-certificate-status.timer
+    name: "{{ item }}.timer"
     daemon_reload: "{{ status_units.changed }}"
     enabled: true
     state: started
+  loop: [justobox-certificate-status, justobox-web-certificate-status]

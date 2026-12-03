@@ -9,12 +9,6 @@ COPY crates/server/web ./crates/server/web
 COPY scripts/export-web.mjs ./scripts/
 RUN node scripts/export-web.mjs web-export
 
-FROM nginx:1.30.8@sha256:755983e0e0e568e4c86297cc91485d7a6f9fb73e42d8a19cdba3eac9e8b8cfc9 AS nginx
-COPY deploy/nginx.conf /etc/nginx/nginx.conf
-COPY --from=web-build /build/web-export /usr/share/justobox/web
-USER 10001:10001
-ENTRYPOINT ["nginx", "-g", "daemon off;"]
-
 FROM rust:bookworm@sha256:c38b1b917cb749e50aea7dd6e87f6e315d62a4bc84e38d63f5eb8b1908db1b9a AS rust-dependencies
 WORKDIR /build
 RUN rustup component add clippy

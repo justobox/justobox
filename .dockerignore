@@ -15,4 +15,3 @@
 !tests/ui/http.mjs
 
 !deploy
-!deploy/nginx.conf

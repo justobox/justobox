@@ -5,6 +5,8 @@
   vars:
     listeners: [http, smtp, submission]
     install_dir: /usr/local/lib/justobox
+    activation_listeners: "{{ listeners + (['acme-http'] if direct_https.rc == 0 else []) }}"
+    readiness_url: "{{ 'https://127.0.0.1/ready' if direct_https.rc == 0 else 'http://127.0.0.1:8080/ready' }}"
   tasks:
     - name: Check that the provisioned listeners are enabled
       ansible.builtin.command:
@@ -15,6 +17,13 @@
     - name: Confirm the provisioned firewall service is already active
       ansible.builtin.command:
         argv: [systemctl, is-active, justobox-firewall.service]
+      changed_when: false
+
+    - name: Detect whether the server has switched to direct HTTPS
+      ansible.builtin.command:
+        argv: [systemctl, is-enabled, justobox-acme-http.service]
+      register: direct_https
+      failed_when: false
       changed_when: false
 
     - name: Stage and install the build
@@ -59,55 +68,92 @@
             path: "{{ install_dir }}/web"
           register: previous_web
 
-        - name: Retire the previous web directory
+        - name: Preserve the installed executable through readiness
           ansible.builtin.command:
-            argv: [mv, -T, "{{ install_dir }}/web", "{{ stage.path }}/previous-web"]
-          when: previous_web.stat.exists
+            argv: [ln, "{{ install_dir }}/justobox-server", "{{ stage.path }}/previous-binary"]
 
-        - name: Install the matching binary and web directory
+        - name: Activate and verify the staged build
           block:
+            - name: Retire the previous web directory
+              ansible.builtin.command:
+                argv: [mv, -T, "{{ install_dir }}/web", "{{ stage.path }}/previous-web"]
+              when: previous_web.stat.exists
+              register: retired_web
+
             - name: Move the staged web directory into place
               ansible.builtin.command:
                 argv: [mv, -T, "{{ stage.path }}/web", "{{ install_dir }}/web"]
+              register: installed_web
 
             - name: Install the verified executable
               ansible.builtin.command:
                 argv: [mv, -T, "{{ stage.path }}/justobox-server", "{{ install_dir }}/justobox-server"]
+              register: installed_binary
+
+            - name: Restart the application listeners
+              ansible.builtin.systemd_service:
+                name: "justobox-{{ item }}"
+                state: restarted
+              loop: "{{ activation_listeners }}"
+
+            - name: Check HTTP readiness
+              ansible.builtin.uri:
+                url: "{{ readiness_url }}"
+                validate_certs: false
+                use_proxy: false
+              register: readiness
+              retries: 10
+              delay: 2
+              until: readiness.status == 200
           rescue:
-            - name: Preserve the old assets if recovery is interrupted
+            - name: Preserve staging until recovery is verified
               ansible.builtin.set_fact:
                 keep_stage: true
-            - name: Move any installed web assets back to staging
+
+            - name: Move installed web assets back to staging
               ansible.builtin.command:
                 argv: [mv, -T, "{{ install_dir }}/web", "{{ stage.path }}/rejected-web"]
-              when: ansible_failed_task.name == 'Install the verified executable'
+              when: installed_web is defined and installed_web is changed and installed_web is succeeded
 
             - name: Restore the previous web directory
               ansible.builtin.command:
-                argv: [mv, -T, "{{ stage.path }}/previous-web", "{{ install_dir }}/web"]
-              when: previous_web.stat.exists
+                argv: [cp, -alT, "{{ stage.path }}/previous-web", "{{ install_dir }}/web"]
+              when: retired_web is defined and retired_web is changed and retired_web is succeeded
+
+            - name: Recover the previous executable and listeners
+              when: installed_binary is defined and installed_binary is succeeded
+              block:
+                - name: Stage the preserved executable for restoration
+                  ansible.builtin.command:
+                    argv: [ln, "{{ stage.path }}/previous-binary", "{{ stage.path }}/restore-binary"]
+
+                - name: Restore the previous executable
+                  ansible.builtin.command:
+                    argv: [mv, -T, "{{ stage.path }}/restore-binary", "{{ install_dir }}/justobox-server"]
+
+                - name: Restart listeners with the previous build
+                  ansible.builtin.systemd_service:
+                    name: "justobox-{{ item }}"
+                    state: restarted
+                  loop: "{{ activation_listeners }}"
+
+                - name: Check restored HTTP readiness
+                  ansible.builtin.uri:
+                    url: "{{ readiness_url }}"
+                    validate_certs: false
+                    use_proxy: false
+                  register: restored_readiness
+                  retries: 10
+                  delay: 2
+                  until: restored_readiness.status == 200
 
             - name: Mark recovery complete
               ansible.builtin.set_fact:
                 keep_stage: false
 
-            - name: Report that the update failed
+            - name: Report that activation failed
               ansible.builtin.fail:
-                msg: The build could not be installed. The previous web directory was restored if present.
-
-        - name: Restart the application listeners
-          ansible.builtin.systemd_service:
-            name: "justobox-{{ item }}"
-            state: restarted
-          loop: "{{ listeners }}"
-
-        - name: Check HTTP readiness
-          ansible.builtin.uri:
-            url: http://127.0.0.1:8080/ready
-          register: readiness
-          retries: 10
-          delay: 2
-          until: readiness.status == 200
+                msg: The build failed to activate. Previous files were restored. Database migrations were retained.
       always:
         - name: Remove staging
           ansible.builtin.file:

@@ -1,9 +1,5 @@
 use super::{BrowserError, Composition, Outcome, UndoWindow};
-use crate::{
-    configuration::{SEND_UNDO_SECONDS, SENT_RETENTION_DAYS},
-    database,
-    mailbox::Error,
-};
+use crate::{database, mailbox::Error};
 use postgres::Transaction;
 
 pub(super) fn send(
@@ -52,15 +48,17 @@ fn add_undo_window(
     id: i64,
     outcome: &mut Outcome,
 ) -> Result<(), postgres::Error> {
+    // Browser timers take a signed 32-bit delay. The database still enforces the full deadline.
     if let Some(row) = tx.query_opt(
         "SELECT to_char(deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),
-         floor(extract(epoch FROM deadline-as_of)*1000)::integer
+         least(floor(extract(epoch FROM deadline-as_of)*1000), $2::integer)::integer
          FROM justobox.sent_messages m JOIN justobox.outbound_queue q ON q.id=m.queue_id
-         CROSS JOIN LATERAL (SELECT q.created_at+make_interval(secs=>$2::integer) AS deadline) d
+         CROSS JOIN justobox.outbound_policy p
+         CROSS JOIN LATERAL (SELECT q.created_at+make_interval(secs=>p.undo_seconds) AS deadline) d
          CROSS JOIN (SELECT clock_timestamp() AS as_of) t
          WHERE m.id=$1 AND q.completed_at IS NULL AND deadline>as_of
          AND NOT EXISTS (SELECT 1 FROM justobox.browser_undo_requests u WHERE u.send_id=m.id)",
-        &[&id, &SEND_UNDO_SECONDS],
+        &[&id, &i32::MAX],
     )? {
         outcome.undo = Some(UndoWindow {
             undo_until: row.get(0),
@@ -74,10 +72,11 @@ pub(super) fn undo(
     session: &str,
     id: i64,
 ) -> Result<Option<Vec<super::sent::SentRecipient>>, BrowserError> {
-    let owner = crate::browser_auth::authenticate(session)?.ok_or(BrowserError::Unauthorized)?;
     let mut db = database::connect("justobox_runtime", "justobox-browser-undo")?;
     let mut tx = db.transaction()?;
     configure(&mut tx)?;
+    // Take the sender lock before the Undo statement takes its snapshot and deadline timestamp.
+    let owner = browser_sender(&mut tx, session)?;
     scope(&mut tx, owner.tenant, owner.account)?;
     tx.query_one(
         "SELECT set_config('justobox.undo_session',$1,true)",
@@ -87,8 +86,8 @@ pub(super) fn undo(
     if tx
         .query_opt(
             "SELECT id FROM justobox.sent_messages
-         WHERE id=$1 AND created_at>=now()-make_interval(days=>$2)",
-            &[&id, &SENT_RETENTION_DAYS],
+         WHERE id=$1 AND created_at>=now()-make_interval(days=>(SELECT sent_retention_days FROM justobox.outbound_policy))",
+            &[&id],
         )?
         .is_none()
     {
@@ -116,12 +115,13 @@ fn record_undo(
             SELECT i.tenant_id,i.account_id,m.id FROM caller i
             JOIN justobox.sent_messages m USING(tenant_id,account_id)
             JOIN justobox.outbound_queue q ON q.id=m.queue_id
+            CROSS JOIN justobox.outbound_policy p
             WHERE m.id=$2 AND q.completed_at IS NULL
-              AND statement_timestamp()<q.created_at+make_interval(secs=>$5::integer)
+              AND statement_timestamp()<q.created_at+make_interval(secs=>p.undo_seconds)
             ON CONFLICT DO NOTHING
          )
          SELECT EXISTS(SELECT 1 FROM caller)",
-            &[&session, &id, &tenant, &account, &SEND_UNDO_SECONDS],
+            &[&session, &id, &tenant, &account],
         )?
         .get(0);
     if !authorized {

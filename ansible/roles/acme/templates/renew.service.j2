@@ -1,7 +1,7 @@
 [Unit]
 Description=Renew Justobox {{ certificate.name }} certificate
 Wants=network-online.target
-After=network-online.target nginx.service
+After=network-online.target justobox-acme-http.service
 
 [Service]
 Type=oneshot
@@ -13,8 +13,8 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths={{ certificate.state }} /var/www/justobox-acme/{{ certificate.name }} {{ '/var/lib/justobox/tls' if certificate.name == 'mail' else '/var/log/nginx' }}
-CapabilityBoundingSet={{ 'CAP_DAC_OVERRIDE' if certificate.user == 'root' else '' }}
+ReadWritePaths={{ certificate.state }} /var/www/justobox-acme/{{ certificate.name }} {{ '/var/lib/justobox/tls' if certificate.name == 'mail' else '/var/lib/justobox/web-tls' }}
+CapabilityBoundingSet={{ 'CAP_DAC_OVERRIDE CAP_CHOWN CAP_SETUID CAP_SETGID' if certificate.user == 'root' else '' }}
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 MemoryMax=512M
 TasksMax=128

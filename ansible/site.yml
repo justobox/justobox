@@ -8,6 +8,21 @@
       tags: [always]
     - name: Check firewall ownership before changing the server
       ansible.builtin.import_tasks: tasks/firewall_preflight.yml
+
+    - name: Detect the former Justobox-managed proxy
+      ansible.builtin.stat:
+        path: /etc/systemd/system/nginx.service.d/justobox-firewall.conf
+      register: previous_proxy
+
+    - name: Remove the previously managed APT trust before refreshing packages
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/apt/sources.list.d/nginx.sources
+        - /etc/apt/keyrings/nginx.asc
+        - /etc/apt/preferences.d/justobox-nginx
+      when: previous_proxy.stat.exists
   roles:
     - baseline
     - firewall
@@ -15,7 +30,6 @@
     - role: rustfs
       when: justobox_storage_backend == 'rustfs'
     - justobox
-    - nginx
     - acme
   post_tasks:
     - name: Record exact deployment components and retained notices
@@ -31,15 +45,18 @@
 
     - name: Check local HTTP readiness
       ansible.builtin.uri:
-        url: http://127.0.0.1:8080/ready
+        url: https://127.0.0.1/ready
+        validate_certs: false
+        use_proxy: false
       register: readiness
       retries: 10
       delay: 2
       until: readiness.status == 200
 
-    - name: Check the certificate loaded by submission
+    - name: Check the certificates loaded by HTTPS and submission
       become_user: justobox
       ansible.builtin.command: /usr/local/lib/justobox/justobox-server certificate-status
       environment:
-        JUSTOBOX_TLS_GENERATIONS: /var/lib/justobox/tls
+        JUSTOBOX_TLS_GENERATIONS: "{{ item }}"
+      loop: [/var/lib/justobox/web-tls, /var/lib/justobox/tls]
       changed_when: false

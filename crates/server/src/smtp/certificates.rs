@@ -194,13 +194,25 @@ impl Store {
     }
 }
 
-pub(super) enum Source {
+pub struct Source(CertificateSource);
+
+enum CertificateSource {
     Manual(Arc<ServerConfig>),
     Managed(Arc<Mutex<Generation>>),
 }
 
 impl Source {
-    pub(super) fn load() -> Result<Self, Error> {
+    pub fn load() -> Result<Self, Error> {
+        CertificateSource::load().map(Self)
+    }
+
+    pub fn snapshot(&self) -> Option<Arc<ServerConfig>> {
+        self.0.snapshot()
+    }
+}
+
+impl CertificateSource {
+    fn load() -> Result<Self, Error> {
         let Some(root) = CertificateStore::optional_root() else {
             let (cert, key) = inputs()?;
             return Ok(Self::Manual(Generation::load(&cert, &key)?.config));
@@ -234,7 +246,7 @@ impl Source {
         Ok(Self::Managed(current))
     }
 
-    pub(super) fn snapshot(&self) -> Option<Arc<ServerConfig>> {
+    fn snapshot(&self) -> Option<Arc<ServerConfig>> {
         match self {
             Self::Manual(config) => Some(Arc::clone(config)),
             Self::Managed(current) => {

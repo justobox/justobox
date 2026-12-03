@@ -1,6 +1,6 @@
 //! Sent history: durable sender copies and per-recipient outcomes. Retention is
 //! separate from the outbound queue, so these rows survive its terminal cleanup.
-use crate::{configuration::SENT_RETENTION_DAYS, database, mailbox::Error};
+use crate::{database, mailbox::Error};
 use postgres::{Row, Transaction};
 use serde::Serialize;
 
@@ -41,8 +41,8 @@ pub fn read(tenant: i64, account: i64, id: i64) -> Result<Option<SentBody>, Erro
     scope(&mut tx, tenant, account)?;
     let row = tx.query_opt(
         "SELECT raw_message FROM justobox.sent_messages
-         WHERE tenant_id=$1 AND account_id=$2 AND id=$3 AND created_at >= now()-make_interval(days=>$4)",
-        &[&tenant, &account, &id, &SENT_RETENTION_DAYS],
+         WHERE tenant_id=$1 AND account_id=$2 AND id=$3 AND created_at >= now()-make_interval(days=>(SELECT sent_retention_days FROM justobox.outbound_policy))",
+        &[&tenant, &account, &id],
     )?;
     tx.commit()?;
     row.map(|row| {
@@ -68,9 +68,9 @@ pub fn list(tenant: i64, account: i64, before: Option<i64>) -> Result<SentList, 
     scope(&mut tx, tenant, account)?;
     let rows = tx.query(
         "SELECT id, to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), subject \
-         FROM justobox.sent_messages WHERE tenant_id=$1 AND account_id=$2 AND created_at >= now()-make_interval(days=>$4) AND ($3::bigint IS NULL OR id<$3) \
+         FROM justobox.sent_messages WHERE tenant_id=$1 AND account_id=$2 AND created_at >= now()-make_interval(days=>(SELECT sent_retention_days FROM justobox.outbound_policy)) AND ($3::bigint IS NULL OR id<$3) \
          ORDER BY id DESC LIMIT 25",
-        &[&tenant, &account, &before, &SENT_RETENTION_DAYS],
+        &[&tenant, &account, &before],
     )?;
     let ids: Vec<i64> = rows.iter().map(|row| row.get(0)).collect();
     let outcomes = recipient_rows(&mut tx, &ids)?;
@@ -160,9 +160,9 @@ pub(crate) fn sync_cancellation(tx: &mut Transaction<'_>, queue_id: i64) -> Resu
 pub(crate) fn purge_expired(tx: &mut Transaction<'_>) -> Result<(), Error> {
     tx.execute(
         "DELETE FROM justobox.sent_messages WHERE id IN ( \
-         SELECT id FROM justobox.sent_messages WHERE created_at < now()-make_interval(days=>$1) \
+         SELECT id FROM justobox.sent_messages WHERE created_at < now()-make_interval(days=>(SELECT sent_retention_days FROM justobox.outbound_policy)) \
          ORDER BY created_at, id LIMIT 10)",
-        &[&SENT_RETENTION_DAYS],
+        &[],
     )?;
     Ok(())
 }

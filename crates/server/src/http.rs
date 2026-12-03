@@ -1,6 +1,6 @@
+use crate::web_connection::Connection;
 use justobox_server::{auth, mailbox::Error};
 use std::io::{Read, Write};
-use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
 pub(crate) struct Request {
@@ -21,6 +21,8 @@ pub(crate) struct Response {
     attachment: bool,
     cookie: Option<String>,
     application: bool,
+    location: Option<String>,
+    suppress_body: bool,
 }
 
 impl Response {
@@ -35,6 +37,8 @@ impl Response {
             attachment: false,
             cookie: None,
             application: false,
+            location: None,
+            suppress_body: false,
         }
     }
     pub(crate) fn text(status: &'static str, body: &str) -> Self {
@@ -45,6 +49,8 @@ impl Response {
             attachment: false,
             cookie: None,
             application: false,
+            location: None,
+            suppress_body: false,
         }
     }
 
@@ -56,6 +62,8 @@ impl Response {
             attachment: true,
             cookie: None,
             application: false,
+            location: None,
+            suppress_body: false,
         }
     }
 
@@ -67,7 +75,15 @@ impl Response {
             attachment: false,
             cookie: None,
             application: true,
+            location: None,
+            suppress_body: false,
         }
+    }
+
+    pub(crate) fn redirect(location: String) -> Self {
+        let mut response = Self::text("301 Moved Permanently", "");
+        response.location = Some(location);
+        response
     }
 
     pub(crate) fn cookie(mut self, cookie: String) -> Self {
@@ -75,7 +91,8 @@ impl Response {
         self
     }
 
-    pub(crate) fn write(self, stream: &mut TcpStream) {
+    pub(crate) fn write(self, stream: &mut Connection) {
+        stream.set_write_deadline(Instant::now() + Duration::from_secs(2));
         let challenge = if self.status == "401 Unauthorized" {
             "WWW-Authenticate: Bearer\r\n"
         } else {
@@ -95,25 +112,26 @@ impl Response {
             .cookie
             .map(|value| format!("Set-Cookie: {value}\r\n"))
             .unwrap_or_default();
+        let location = self
+            .location
+            .map(|value| format!("Location: {value}\r\n"))
+            .unwrap_or_default();
         let response = format!(
-            "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: {policy}\r\n{challenge}{disposition}{cookie}\r\n",
+            "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: {policy}\r\n{challenge}{disposition}{cookie}{location}\r\n",
             self.status, self.content_type, self.body.len()
         );
-        if stream.write_all(response.as_bytes()).is_ok() {
+        if stream.write_all(response.as_bytes()).is_ok() && !self.suppress_body {
             let _ = stream.write_all(&self.body);
         }
     }
 }
 
-fn read_headers(stream: &mut TcpStream) -> Result<String, Error> {
+pub(crate) fn read_headers(stream: &mut Connection) -> Result<String, Error> {
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut headers = Vec::new();
     let mut first_line_end = None;
     while headers.len() < 8192 {
-        let remaining = deadline
-            .checked_duration_since(Instant::now())
-            .ok_or("request timeout")?;
-        stream.set_read_timeout(Some(remaining))?;
+        stream.set_read_deadline(deadline);
         let mut byte = [0];
         if stream.read(&mut byte)? == 0 {
             return Err("incomplete request".into());
@@ -149,7 +167,7 @@ fn header(line: &str) -> Result<(&str, &str), Error> {
     Ok((name, value.trim_matches([' ', '\t'])))
 }
 
-fn parse(headers: &str) -> Result<Request, Error> {
+pub(crate) fn parse(headers: &str) -> Result<Request, Error> {
     let mut lines = headers.split("\r\n");
     let parts: Vec<_> = lines.next().ok_or("missing request")?.split(' ').collect();
     if parts.len() != 3
@@ -301,12 +319,26 @@ fn sent_message(request: &Request, id: &str) -> Response {
     }
 }
 
+fn asset(request: &Request, assets: &justobox_server::web_assets::Assets) -> Option<Response> {
+    if !matches!(request.method.as_str(), "GET" | "HEAD") {
+        return None;
+    }
+    let path = request
+        .path
+        .split_once('?')
+        .map_or(request.path.as_str(), |(path, _)| path);
+    let asset = assets.find(path)?;
+    let mut response = Response::asset(&asset.body, &asset.content_type);
+    response.suppress_body = request.method == "HEAD";
+    Some(response)
+}
+
 fn route(request: &Request, assets: &justobox_server::web_assets::Assets) -> Response {
+    if let Some(response) = asset(request, assets) {
+        return response;
+    }
     if request.method != "GET" {
         return Response::text("405 Method Not Allowed", "method not allowed\n");
-    }
-    if let Some(asset) = assets.find(&request.path) {
-        return Response::asset(&asset.body, &asset.content_type);
     }
     match request.path.as_str() {
         "/live" => Response::text("200 OK", "alive\n"),
@@ -336,7 +368,7 @@ fn route(request: &Request, assets: &justobox_server::web_assets::Assets) -> Res
     }
 }
 
-fn jmap(stream: &mut TcpStream, request: &Request) -> Response {
+fn jmap(stream: &mut Connection, request: &Request) -> Response {
     let identity = match request.identity() {
         Ok(identity) => identity,
         Err(response) => return response,
@@ -357,19 +389,14 @@ fn jmap(stream: &mut TcpStream, request: &Request) -> Response {
 }
 
 pub(crate) fn read_body(
-    stream: &mut TcpStream,
+    stream: &mut Connection,
     length: usize,
 ) -> Result<Vec<u8>, crate::jmap::Failure> {
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut body = vec![0; length];
     let mut received = 0;
     while received < length {
-        let remaining = deadline
-            .checked_duration_since(Instant::now())
-            .ok_or(crate::jmap::Failure::Invalid)?;
-        stream
-            .set_read_timeout(Some(remaining))
-            .map_err(|_| crate::jmap::Failure::Invalid)?;
+        stream.set_read_deadline(deadline);
         let count = stream
             .read(&mut body[received..])
             .map_err(|_| crate::jmap::Failure::Invalid)?;
@@ -382,11 +409,10 @@ pub(crate) fn read_body(
 }
 
 pub fn handle(
-    mut stream: TcpStream,
+    mut stream: Connection,
     origin: &justobox_server::configuration::Origin,
     assets: &justobox_server::web_assets::Assets,
 ) {
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     let response = match read_headers(&mut stream).and_then(|headers| parse(&headers)) {
         Ok(request) if request.method == "POST" && request.path == "/compose" => {
             crate::compose::send(&mut stream, &request, origin)

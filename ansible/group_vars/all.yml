@@ -8,9 +8,6 @@ justobox_ssh_port: "{{ ansible_port | default(22) }}"
 justobox_admin_networks: ['0.0.0.0/0', '::/0']
 justobox_client_networks: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7']
 justobox_allow_public_access: false
-justobox_nginx_channel: stable
-justobox_nginx_version: ''
-justobox_nginx_key_sha256: ''
 justobox_binary_source: ''
 justobox_binary_sha256: ''
 justobox_binary_review: ''
@@ -38,7 +35,7 @@ justobox_rustfs_access_key: ''
 justobox_rustfs_secret_key: ''
 justobox_certbot_package: certbot
 justobox_listeners:
-  - {name: http, command: '', port: 8080}
+  - {name: http, command: '', port: 443}
   - {name: smtp, command: smtp, port: 25}
   - {name: submission, command: submission, port: 465}
 justobox_certificates:

@@ -5,8 +5,8 @@
 - name: Refuse an active or enabled competing firewall manager
   ansible.builtin.assert:
     that:
-      - ansible_facts.services.get(item, {}).get('state', '') != 'running'
-      - ansible_facts.services.get(item, {}).get('status', '') != 'enabled'
+      - ansible_facts.get('services', {}).get(item, {}).get('state', '') != 'running'
+      - ansible_facts.get('services', {}).get(item, {}).get('status', '') != 'enabled'
     fail_msg: Reconcile and disable competing firewall managers on this dedicated server first.
   loop: [ufw.service, firewalld.service, netfilter-persistent.service]
 

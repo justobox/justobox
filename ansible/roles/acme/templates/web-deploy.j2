@@ -4,5 +4,19 @@ if [[ "${RENEWED_LINEAGE:-}" != /var/lib/justobox-web-acme/config/live/web ]]; t
     echo 'Unexpected web certificate lineage' >&2
     exit 1
 fi
-/usr/sbin/nginx -t
-/usr/bin/systemctl reload nginx
+
+umask 077
+stage="$(mktemp -d /tmp/justobox-web-tls.XXXXXXXX)"
+trap 'rm -rf -- "$stage"' EXIT
+install -m 0400 "$RENEWED_LINEAGE/fullchain.pem" "$stage/cert.pem"
+install -m 0400 "$RENEWED_LINEAGE/privkey.pem" "$stage/key.pem"
+chown justobox:justobox "$stage/cert.pem" "$stage/key.pem"
+chmod 0711 "$stage"
+
+export JUSTOBOX_TLS_GENERATIONS=/var/lib/justobox/web-tls
+export JUSTOBOX_TLS_HOSTNAME={{ justobox_web_hostname }}
+export JUSTOBOX_TLS_TRUST_FILE={{ justobox_tls_trust_file | quote }}
+export JUSTOBOX_TLS_CERT_FILE="$stage/cert.pem"
+export JUSTOBOX_TLS_KEY_FILE="$stage/key.pem"
+/usr/bin/setpriv --reuid=justobox --regid=justobox --clear-groups \
+    /usr/local/lib/justobox/justobox-server certificate-install

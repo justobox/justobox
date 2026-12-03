@@ -1,11 +1,11 @@
 [Unit]
-Description=Check the certificate actually loaded by Justobox submission
-After=justobox-submission.service
+Description=Check the certificate actually loaded by Justobox {{ item.0.listener }}
+After=justobox-{{ item.0.listener }}.service
 
 [Service]
 Type=oneshot
 User=justobox
-Environment=JUSTOBOX_TLS_GENERATIONS=/var/lib/justobox/tls
+Environment=JUSTOBOX_TLS_GENERATIONS={{ item.0.store }}
 ExecStart=/usr/local/lib/justobox/justobox-server certificate-status
 NoNewPrivileges=yes
 ProtectSystem=strict

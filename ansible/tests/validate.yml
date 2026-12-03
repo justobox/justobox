@@ -38,6 +38,9 @@
         that:
           - "'\"policy\": \"drop\"' in firewall.stdout"
           - "'2222' in firewall.stdout"
+          - >-
+            '"right": 25' in firewall.stdout
+          - "'[25, 443, 465]' not in firewall.stdout"
           - "'465' in firewall.stdout"
           - "'443' in firewall.stdout"
           - "'587' not in firewall.stdout"
@@ -69,7 +72,11 @@
     - name: Require private HTTP settings and keep the submission renewal environment readable
       ansible.builtin.assert:
         that:
+          - "'JUSTOBOX_SMTP_BIND=[::]:25' in lookup('file', '/etc/justobox/smtp.env')"
           - listener_environment_files.results[0].stat.mode == '0600'
+          - "'JUSTOBOX_BIND=[::]:443' in lookup('file', '/etc/justobox/http.env')"
+          - "'JUSTOBOX_HTTPS=1' in lookup('file', '/etc/justobox/http.env')"
+          - "'JUSTOBOX_TLS_GENERATIONS=/var/lib/justobox/web-tls' in lookup('file', '/etc/justobox/http.env')"
           - listener_environment_files.results[1].stat.mode == '0644'
           - "'JUSTOBOX_S3_ACCESS_KEY=' ~ justobox_s3_access_key in lookup('file', '/etc/justobox/http.env')"
           - "justobox_rustfs_access_key not in lookup('file', '/etc/justobox/http.env')"
@@ -97,21 +104,6 @@
           - "'--config-dir /var/lib/justobox/acme/config' in renewal_unit"
           - "'--force-renewal' not in renewal_unit"
 
-    - name: Create the official package's service identity in the fixture
-      ansible.builtin.user:
-        name: nginx
-        system: true
-        create_home: false
-
-    - name: Validate initial HTTP challenge routing through NGINX itself
-      ansible.builtin.template:
-        src: ../roles/nginx/templates/nginx.conf.j2
-        dest: /tmp/justobox-nginx.conf
-        mode: '0600'
-        validate: /usr/sbin/nginx -t -c %s
-      vars:
-        nginx_tls: false
-
     - name: Prepare a private TLS fixture directory
       ansible.builtin.file:
         path: /var/lib/justobox-web-acme/config/live/web
@@ -138,15 +130,6 @@
           - -out
           - /var/lib/justobox-web-acme/config/live/web/fullchain.pem
         creates: /var/lib/justobox-web-acme/config/live/web/fullchain.pem
-
-    - name: Validate HTTPS and WebSocket proxy configuration through NGINX itself
-      ansible.builtin.template:
-        src: ../roles/nginx/templates/nginx.conf.j2
-        dest: /tmp/justobox-nginx-tls.conf
-        mode: '0600'
-        validate: /usr/sbin/nginx -t -c %s
-      vars:
-        nginx_tls: true
 
     - name: Accept the certificate for its configured hostname
       ansible.builtin.include_tasks: ../roles/acme/tasks/check_certificate.yml

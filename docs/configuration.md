@@ -9,13 +9,14 @@ The server loads the settings for the command being run. Set environment variabl
 | `JUSTOBOX_DB_HOST` | HTTP, `smtp`, `submission`, `migrate`, `check`, `smtp-check`, `outbound*` | `db` |
 | `JUSTOBOX_DB_PORT` | Same as database host | `5432` |
 | `JUSTOBOX_DB_PASSWORD_FILE` | Same as database host | Required, 1–1024 bytes. Use the migrator password for `migrate` and the runtime password for other commands. |
+| `JUSTOBOX_HTTPS` | HTTP | `0` for plain HTTP, `1` for TLS. With TLS, use an HTTPS browser origin and the certificate settings below. |
 | `JUSTOBOX_BIND` | HTTP (no subcommand) | `0.0.0.0:8080` |
 | `JUSTOBOX_BROWSER_ORIGIN` | HTTP | `http://127.0.0.1:8080`. Set the browser's HTTP(S) origin, including a non-default port when applicable. Loopback origins also accept localhost and loopback IP aliases on the same scheme and port. HTTPS enables Secure cookies. |
 | `JUSTOBOX_SMTP_BIND` | `smtp` | `0.0.0.0:2525`. The Compose `smtp-check` probe checks container loopback on port 2525. |
 | `JUSTOBOX_SUBMISSION_BIND` | `submission` | `127.0.0.1:2465` |
-| `JUSTOBOX_TLS_CERT_FILE`, `JUSTOBOX_TLS_KEY_FILE` | Manual `submission`, `certificate-install` | Both required. PEM certificate chain and unencrypted private key. |
-| `JUSTOBOX_TLS_GENERATIONS` | `submission`, `certificate-install`, `certificate-status` | Optional for `submission` and required for the two operator commands. Setting it selects a private managed certificate directory. |
-| `JUSTOBOX_TLS_HOSTNAME`, `JUSTOBOX_TLS_TRUST_FILE` | Managed `submission`, `certificate-install` | Both required. Expected certificate hostname and PEM trust bundle. |
+| `JUSTOBOX_TLS_CERT_FILE`, `JUSTOBOX_TLS_KEY_FILE` | Manual HTTPS or `submission`, `certificate-install` | Both required. PEM certificate chain and unencrypted private key. |
+| `JUSTOBOX_TLS_GENERATIONS` | HTTPS, `submission`, `certificate-install`, `certificate-status` | Optional for `submission` and required for the two operator commands. Setting it selects a private managed certificate directory. |
+| `JUSTOBOX_TLS_HOSTNAME`, `JUSTOBOX_TLS_TRUST_FILE` | Managed HTTPS or `submission`, `certificate-install` | Both required. Expected certificate hostname and PEM trust bundle. |
 | `JUSTOBOX_OUTBOUND_SENDER` | `outbound`, `outbound-once`, `outbound-cancel`, `dkim-record`, `dkim-check` | Required. Exact authorized sender address. |
 | `JUSTOBOX_OUTBOUND_TOKEN_FILE` | `outbound`, `outbound-once`, `outbound-cancel` | Required. Account token file with 64 ASCII bytes and no trailing newline. Dispatch rereads the file before each attempt. |
 | `JUSTOBOX_RELAY_ADDRESS`, `JUSTOBOX_RELAY_NAME`, `JUSTOBOX_RELAY_CA_FILE` | `outbound`, `outbound-once` | Required. Relay host and implicit TLS port, expected certificate hostname, and PEM trust bundle. |
@@ -24,6 +25,8 @@ The server loads the settings for the command being run. Set environment variabl
 | `JUSTOBOX_DNS_SERVER` | `dkim-check` | Required. Trusted DNS resolver IP and nonzero port. |
 
 `password-hash` reads its input from standard input and needs no environment settings. `outbound-cancel` takes a queue ID as its command argument. See [submission](submission.md), [relay](outbound.md), and [DKIM](dkim.md) for file limits, credential formats, and operator procedures.
+
+The migrator initializes `justobox.outbound_policy` with a 10-second Undo window and 30-day Sent retention. Later migration runs preserve the stored policy. The browser, outbound worker, and database write checks use those same values. Changing a value applies to existing rows based on their creation time.
 
 ## Docker Compose and provisioning
 

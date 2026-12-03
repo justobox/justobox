@@ -128,3 +128,27 @@ fn assert_relay_delivery(browser: &Browser) {
     assert_eq!(parsed.subject(), Some(SUBJECT));
     assert_eq!(parsed.body_text(0).unwrap().trim(), "hello from compose");
 }
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
+fn when_a_large_supported_message_is_sent_through_the_published_port() {
+    let mut browser = Browser::given();
+    browser.accounts.stack.enable_browser();
+    let stack = &browser.accounts.stack;
+    let cookie = browser.cookie("one@example.test");
+    let origin = stack.browser_origin();
+    let body = json!({
+        "tenantId": "1", "accountId": "1",
+        "recipients": ["two@example.test"],
+        "subject": SUBJECT,
+        "message": "a".repeat(32 * 1024),
+    })
+    .to_string();
+    let request = format!(
+        "POST /compose HTTP/1.1\r\nHost: localhost\r\nOrigin: {origin}\r\nCookie: {cookie}\r\nIdempotency-Key: {KEY}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let response = wire(stack, request.as_bytes());
+    assert_eq!(response.status, 200, "{}", response.body);
+    assert_eq!(response.json()["local"], 1);
+}
