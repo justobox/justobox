@@ -13,7 +13,7 @@ mod jmap;
 mod setup;
 mod web_connection;
 
-const SCHEMA_VERSION: i32 = 13;
+const SCHEMA_VERSION: i32 = 14;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -35,6 +35,9 @@ fn migrate() -> Result<(), Error> {
     transaction.batch_execute(include_str!("../../../migrations/011_sent.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/012_login_retries.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/013_browser_undo.sql"))?;
+    transaction.batch_execute(include_str!(
+        "../../../migrations/014_outbound_worker_activity.sql"
+    ))?;
     transaction.execute(
         "INSERT INTO justobox.outbound_policy(undo_seconds,sent_retention_days) VALUES($1,$2)
          ON CONFLICT(singleton) DO NOTHING",

@@ -666,3 +666,42 @@ fn unavailable_relay_preserves_mail_and_schedules_a_durable_retry() {
         "1"
     );
 }
+
+#[test]
+#[ignore = "owns an isolated Compose project"]
+fn compose_readiness_shows_only_the_signed_in_accounts_durable_queue_status() {
+    use crate::fixture::Browser;
+
+    let browser = Browser::given();
+    let stack = &browser.accounts.stack;
+    stack.sql("INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message,created_at)
+        VALUES(1,1,'one@example.test',ARRAY['remote@provider.test'],
+               convert_to(E'From: one@example.test\\r\\n\\r\\nhello\\r\\n','UTF8'),now()-interval '2 minutes')");
+    let path = "/compose/readiness";
+    assert_eq!(browser.request(path, None, None).status, 401);
+    let owner = browser.cookie("one@example.test");
+    let other = browser.cookie("two@example.test");
+    let foreign = browser.cookie("other@example.test");
+    let queue = |cookie: &str| browser.request(path, Some(cookie), None).json()["queue"].clone();
+    assert_eq!(queue(&owner)["workerRecentlyActive"], false);
+    stack.outbound_once(&browser.accounts.token(1, 1), "127.0.0.1:1");
+    stack.replace("app");
+    assert_retrying_queue(&queue(&owner));
+    assert_inactive_queue(&queue(&other), 0);
+    assert_inactive_queue(&queue(&foreign), 0);
+    stack.sql("UPDATE justobox.outbound_worker_activity SET polled_at=now()-interval '3 minutes'");
+    assert_inactive_queue(&queue(&owner), 1);
+}
+
+fn assert_retrying_queue(status: &serde_json::Value) {
+    assert_eq!(status["pendingMessages"], 1);
+    assert!(status["pendingBytes"].as_i64().unwrap() > 0);
+    assert!(status["oldestPendingSeconds"].as_i64().unwrap() >= 120);
+    assert_eq!(status["retryingRecipients"], 1);
+    assert_eq!(status["workerRecentlyActive"], true);
+}
+
+fn assert_inactive_queue(status: &serde_json::Value, messages: i64) {
+    assert_eq!(status["pendingMessages"], messages);
+    assert_eq!(status["workerRecentlyActive"], false);
+}

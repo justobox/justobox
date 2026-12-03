@@ -152,3 +152,30 @@ fn when_a_large_supported_message_is_sent_through_the_published_port() {
     assert_eq!(response.status, 200, "{}", response.body);
     assert_eq!(response.json()["local"], 1);
 }
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
+fn a_full_external_queue_rolls_back_mixed_delivery_and_allows_retry() {
+    let browser = Browser::given();
+    let stack = &browser.accounts.stack;
+    stack.sql("INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message)
+        SELECT 1,1,'one@example.test',ARRAY['remote@provider.test'],'queued' FROM generate_series(1,100)");
+    let cookie = browser.cookie("one@example.test");
+    let submit = || {
+        send(
+            &browser,
+            &cookie,
+            stack.browser_origin(),
+            SUBJECT,
+            "remote@provider.test",
+            "1",
+        )
+    };
+    assert_eq!(submit().status, 429);
+    assert_eq!(stack.sql("SELECT (SELECT count(*) FROM justobox.messages), (SELECT count(*) FROM justobox.sent_messages)").trim(), "0|0");
+    stack.sql("UPDATE justobox.outbound_queue SET completed_at=now() WHERE id=(SELECT min(id) FROM justobox.outbound_queue)");
+    let accepted = submit();
+    assert_eq!(accepted.status, 200, "{}", accepted.body);
+    assert_eq!(accepted.json()["local"], 1);
+    assert_eq!(accepted.json()["queued"], 1);
+}

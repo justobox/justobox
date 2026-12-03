@@ -34,11 +34,8 @@ struct UndoWindow {
 }
 
 pub fn browser_readiness(session: &str) -> Result<Readiness, BrowserError> {
-    let address = repository::session_address(session)?;
-    Ok(readiness(
-        &address,
-        crate::configuration::outbound_sender().ok().as_deref(),
-    ))
+    let outbound_sender = crate::configuration::outbound_sender().ok();
+    repository::session_readiness(session, outbound_sender.as_deref())
 }
 
 pub fn undo(session: &str, id: i64) -> Result<Option<Vec<sent::SentRecipient>>, BrowserError> {
@@ -51,6 +48,7 @@ pub enum BrowserError {
     AccountChanged,
     OutboundDisabled,
     RecipientUnavailable,
+    QueueFull,
     Unavailable,
 }
 
@@ -180,14 +178,61 @@ const MAX_COMPOSE_RECIPIENTS: usize = 40;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Readiness {
+    tenant_id: String,
+    account_id: String,
     pub external_queue_enabled: bool,
     max_recipients: usize,
+    queue: QueueStatus,
 }
 
-fn readiness(address: &str, outbound_sender: Option<&str>) -> Readiness {
+const MAX_PENDING_MESSAGES: i64 = 100;
+const MAX_PENDING_BYTES: i64 = 100 * 1024 * 1024;
+const WORKER_RECENT_SECONDS: i32 = 120;
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QueueUsage {
+    pending_messages: i64,
+    pending_bytes: i64,
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QueueActivity {
+    oldest_pending_seconds: Option<i64>,
+    retrying_recipients: i64,
+    worker_recently_active: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QueueStatus {
+    #[serde(flatten)]
+    usage: QueueUsage,
+    #[serde(flatten)]
+    activity: QueueActivity,
+    max_pending_messages: i64,
+    max_pending_bytes: i64,
+}
+
+fn readiness(
+    tenant: i64,
+    account: i64,
+    address: &str,
+    outbound_sender: Option<&str>,
+    queue: (QueueUsage, QueueActivity),
+) -> Readiness {
     Readiness {
+        tenant_id: tenant.to_string(),
+        account_id: account.to_string(),
         external_queue_enabled: outbound_sender == Some(address),
         max_recipients: MAX_COMPOSE_RECIPIENTS,
+        queue: QueueStatus {
+            usage: queue.0,
+            activity: queue.1,
+            max_pending_messages: MAX_PENDING_MESSAGES,
+            max_pending_bytes: MAX_PENDING_BYTES,
+        },
     }
 }
 
@@ -197,12 +242,36 @@ mod tests {
 
     #[test]
     fn only_the_configured_account_can_queue_external_mail() {
-        let enabled = readiness("sender@example.test", Some("sender@example.test"));
-        let other = readiness("other@example.test", Some("sender@example.test"));
-        let unconfigured = readiness("sender@example.test", None);
+        let enabled = readiness(
+            1,
+            1,
+            "sender@example.test",
+            Some("sender@example.test"),
+            Default::default(),
+        );
+        let other = readiness(
+            1,
+            1,
+            "other@example.test",
+            Some("sender@example.test"),
+            Default::default(),
+        );
+        let unconfigured = readiness(1, 1, "sender@example.test", None, Default::default());
         assert!(enabled.external_queue_enabled);
         assert!(!other.external_queue_enabled);
         assert!(!unconfigured.external_queue_enabled);
         assert_eq!(enabled.max_recipients, 40);
+    }
+}
+
+#[cfg(test)]
+mod readiness_contract {
+    #[test]
+    fn readiness_reports_queue_capacity_even_when_external_sending_is_disabled() {
+        let status = super::readiness(1, 1, "sender@example.test", None, Default::default());
+        let value = serde_json::to_value(status).unwrap();
+        assert_eq!(value["queue"]["pendingMessages"], 0);
+        assert_eq!(value["queue"]["maxPendingMessages"], 100);
+        assert_eq!(value["queue"]["workerRecentlyActive"], false);
     }
 }
