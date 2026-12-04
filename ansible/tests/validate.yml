@@ -160,3 +160,73 @@
     - name: Require a hostname mismatch to stop deployment
       ansible.builtin.assert:
         that: hostname_change_rejected
+
+    - name: Create the disposable RustFS installation directory
+      ansible.builtin.file:
+        path: /usr/local/lib/justobox
+        state: directory
+        mode: '0755'
+
+    - name: Install only the approved controller artifact
+      vars:
+        justobox_rustfs_source: /tmp/reviewed-rustfs
+        justobox_rustfs_url: ''
+        justobox_rustfs_sha256: "{{ 'approved' | hash('sha256') }}"
+        installed_rustfs: /usr/local/lib/justobox/rustfs
+      block:
+        - name: Supply approved artifact bytes
+          ansible.builtin.copy:
+            content: approved
+            dest: "{{ justobox_rustfs_source }}"
+            mode: '0600'
+
+        - name: Install the approved bytes
+          ansible.builtin.include_tasks: ../roles/rustfs/tasks/install.yml
+
+        - name: Replace the source with unapproved bytes
+          ansible.builtin.copy:
+            content: unapproved
+            dest: "{{ justobox_rustfs_source }}"
+            mode: '0600'
+
+        - name: Require the installer to reject the unapproved replacement
+          block:
+            - ansible.builtin.include_tasks: ../roles/rustfs/tasks/install.yml
+            - ansible.builtin.set_fact:
+                artifact_rejected: false
+          rescue:
+            - ansible.builtin.set_fact:
+                artifact_rejected: true
+
+        - name: Read the installed RustFS checksum
+          ansible.builtin.stat:
+            path: "{{ installed_rustfs }}"
+            checksum_algorithm: sha256
+          register: installed_rustfs_artifact
+
+        - name: Keep the approved binary after a checksum failure
+          ansible.builtin.assert:
+            that:
+              - artifact_rejected
+              - installed_rustfs_artifact.stat.checksum == justobox_rustfs_sha256
+
+        - name: Restore the approved source bytes
+          ansible.builtin.copy:
+            content: approved
+            dest: "{{ justobox_rustfs_source }}"
+            mode: '0600'
+
+        - name: Require a new checksum pin to reach an unchanged installation
+          block:
+            - ansible.builtin.include_tasks: ../roles/rustfs/tasks/install.yml
+              vars:
+                justobox_rustfs_sha256: "{{ 'wrong pin' | hash('sha256') }}"
+            - ansible.builtin.set_fact:
+                wrong_pin_rejected: false
+          rescue:
+            - ansible.builtin.set_fact:
+                wrong_pin_rejected: true
+
+        - name: Reject the unchanged binary under a mismatched pin
+          ansible.builtin.assert:
+            that: wrong_pin_rejected

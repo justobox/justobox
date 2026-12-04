@@ -1,0 +1,33 @@
+---
+- name: Copy the reviewed RustFS binary
+  ansible.builtin.copy:
+    src: "{{ justobox_rustfs_source }}"
+    dest: /usr/local/lib/justobox/rustfs
+    owner: root
+    group: root
+    mode: '0755'
+    validate: >-
+      /usr/bin/python3 -c
+      'import hashlib, sys; sys.exit(hashlib.file_digest(open(sys.argv[1], "rb"), "sha256").hexdigest() != sys.argv[2])'
+      %s {{ justobox_rustfs_sha256 }}
+  when: justobox_rustfs_source | length > 0
+
+- name: Download the reviewed standalone RustFS binary
+  ansible.builtin.get_url:
+    url: "{{ justobox_rustfs_url }}"
+    dest: /usr/local/lib/justobox/rustfs
+    checksum: "sha256:{{ justobox_rustfs_sha256 }}"
+    owner: root
+    group: root
+    mode: '0755'
+  when: justobox_rustfs_url | length > 0
+
+- name: Read the installed RustFS SHA-256
+  ansible.builtin.stat:
+    path: /usr/local/lib/justobox/rustfs
+    checksum_algorithm: sha256
+  register: installed_rustfs_sha256
+
+- name: Require the installed RustFS artifact to match the approved checksum
+  ansible.builtin.assert:
+    that: installed_rustfs_sha256.stat.checksum | default('') == justobox_rustfs_sha256

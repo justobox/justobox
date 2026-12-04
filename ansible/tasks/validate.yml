@@ -3,10 +3,9 @@
   ansible.builtin.assert:
     that:
       - ansible_service_mgr == 'systemd'
-      - "(ansible_distribution == 'Debian' and ansible_distribution_major_version in ['12', '13']) or (ansible_distribution == 'Ubuntu' and ansible_distribution_version == '24.04')"
+      - "(ansible_distribution == 'Debian' and ansible_distribution_major_version in ['12', '13']) or (ansible_distribution == 'Ubuntu' and ansible_distribution_version in ['24.04', '26.04'])"
       - justobox_web_hostname is match('^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$')
       - justobox_mail_hostname is match('^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$')
-      - justobox_web_hostname != justobox_mail_hostname
       - justobox_acme_email is match('^[a-zA-Z0-9_.+%-]+@[a-zA-Z0-9.-]+$')
       - justobox_acme_directory is match('^https://[a-zA-Z0-9./_-]+$')
       - justobox_tls_trust_file is match('^/[a-zA-Z0-9/_.-]+$')
@@ -39,7 +38,8 @@
 - name: Require a reviewed managed RustFS artifact
   ansible.builtin.assert:
     that:
-      - justobox_rustfs_url is match('^https://[^\s]+$')
+      - (justobox_rustfs_source | length > 0) != (justobox_rustfs_url | length > 0)
+      - not justobox_rustfs_url or justobox_rustfs_url is match('^https://[^\s]+$')
       - "'/latest/' not in justobox_rustfs_url"
       - justobox_rustfs_sha256 is match('^[a-f0-9]{64}$')
       - justobox_rustfs_review | length > 0

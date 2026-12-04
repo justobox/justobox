@@ -16,14 +16,8 @@
     mode: '0700'
   loop: [/var/lib/rustfs, "{{ justobox_rustfs_data }}"]
 
-- name: Install the reviewed standalone RustFS binary
-  ansible.builtin.get_url:
-    url: "{{ justobox_rustfs_url }}"
-    dest: /usr/local/lib/justobox/rustfs
-    checksum: "sha256:{{ justobox_rustfs_sha256 }}"
-    owner: root
-    group: root
-    mode: '0755'
+- name: Install the approved RustFS artifact
+  ansible.builtin.import_tasks: install.yml
 
 - name: Configure private RustFS API and console
   ansible.builtin.template:

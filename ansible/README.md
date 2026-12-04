@@ -1,6 +1,6 @@
 # Debian and Ubuntu provisioning
 
-This provisions a **dedicated** Debian 12/13 or Ubuntu 24.04 VM with systemd, Python 3, SSH and sudo already available. It prepares the current development server; it does not establish production readiness. Application clients default to private networks until Internet deployment acceptance is complete.
+This provisions a **dedicated** Debian 12/13 or Ubuntu 24.04/26.04 VM with systemd, Python 3, SSH and sudo already available. It prepares the current development server; it does not establish production readiness. Application clients default to private networks until Internet deployment acceptance is complete.
 
 ## Inputs and first run
 
@@ -15,7 +15,7 @@ cp ansible/inventory.example.yml /private/path/inventory.yml
 
 Fill in the example inventory. Put the database and object storage credentials for your selected mode in the Vault file. Passwords use independent 32â€“128 character alphanumeric, underscore or hyphen values. The RustFS access key uses 20â€“64 uppercase letters and digits. Retain backups and never check secrets into Git. Do not enable Ansible debug logging.
 
-Supply a reviewed **raw Linux executable** for Justobox. With managed RustFS, supply its reviewed executable through an immutable HTTPS artifact URL. Extract upstream archives into your artifact store first. Neither role runs a remote installer or builds on the server. Match CPU architecture and libc to the VM. Supply SHA-256 values and exact-release license/build review references; there is no unaudited default RustFS release. Preserve artifact notices when distributing.
+Supply a reviewed **raw Linux executable** for Justobox. With managed RustFS, supply its reviewed executable through an immutable HTTPS artifact URL (`justobox_rustfs_url`) or a controller-side file (`justobox_rustfs_source`). Extract upstream archives before supplying either source. Neither role runs a remote installer or builds on the server. Match CPU architecture and libc to the VM. Supply SHA-256 values and exact-release license/build review references; there is no unaudited default RustFS release. Preserve artifact notices when distributing.
 
 ### Object storage
 
@@ -30,7 +30,7 @@ sudo systemd-run --wait --pipe --collect --uid=justobox \
   /usr/local/lib/justobox/justobox-server storage-check
 ```
 
-PostgreSQL, Certbot and utilities follow distribution package policies. `justobox_certbot_package` may specify an exact APT version. PostgreSQL must be 15+ on port 5432 and listen only on loopback; its OS-managed policy is not rewritten. Both distinct web and mail hostnames must resolve to this VM. Every published address must reach the Justobox challenge listener on port 80 for HTTP-01. Configure cloud firewalls separately. The Rust web listeners support IPv4 and IPv6 under the Linux default `net.ipv6.bindv6only=0`. The port-25 receiver also supports both families under that setting. Authenticated submission on port 465 binds IPv4. Publish a mail AAAA record only when the VM accepts IPv6 SMTP connections.
+PostgreSQL, Certbot and utilities follow distribution package policies. `justobox_certbot_package` may specify an exact APT version. PostgreSQL must be 15+ on port 5432 and listen only on loopback; its OS-managed policy is not rewritten. The web and mail hostnames must resolve to this VM and may use the same DNS name. On a shared hostname the ACME HTTP listener serves challenges from both service webroots, and each service retains its own certificate and renewal state. On a shared hostname either challenge writer can prove control of that DNS name to the certificate authority. Every published address must reach the Justobox challenge listener on port 80 for HTTP-01. Configure cloud firewalls separately. The Rust web listeners support IPv4 and IPv6 under the Linux default `net.ipv6.bindv6only=0`. The port-25 receiver also supports both families under that setting. Authenticated submission on port 465 binds IPv4. Publish a mail AAAA record only when the VM accepts IPv6 SMTP connections.
 
 ```sh
 .venv-ansible/bin/ansible-playbook -i /private/path/inventory.yml ansible/site.yml \

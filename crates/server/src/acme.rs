@@ -49,24 +49,22 @@ pub(crate) fn run() -> Result<(), Error> {
 
 impl Config {
     fn respond(&self, request: &Request) -> Response {
-        let name = request.fields.get("host").and_then(|host| {
-            let (host, port) = host.split_once(':').unwrap_or((host, "80"));
-            if port != "80" {
-                None
-            } else if host.eq_ignore_ascii_case(&self.web_host) {
-                Some("web")
-            } else if host.eq_ignore_ascii_case(&self.mail_host) {
-                Some("mail")
-            } else {
-                None
-            }
-        });
         let missing = || Response::text("404 Not Found", "not found\n");
-        let Some(name) = name.filter(|_| request.method == "GET") else {
+        let Some(host) = request.fields.get("host") else {
             return missing();
         };
+        let (host, port) = host.split_once(':').unwrap_or((host, "80"));
+        let web = host.eq_ignore_ascii_case(&self.web_host);
+        let mail = host.eq_ignore_ascii_case(&self.mail_host);
+        if request.method != "GET" || port != "80" || !(web || mail) {
+            return missing();
+        }
         if let Some(token) = request.path.strip_prefix(CHALLENGE) {
-            return self.challenge(name, token).unwrap_or_else(missing);
+            return [(web, "web"), (mail, "mail")]
+                .into_iter()
+                .filter(|(matches, _)| *matches)
+                .find_map(|(_, name)| self.challenge(name, token))
+                .unwrap_or_else(missing);
         }
         if request.path.bytes().all(|byte| (33..=126).contains(&byte)) {
             Response::redirect(format!("{}{}", self.origin.as_str(), request.path))

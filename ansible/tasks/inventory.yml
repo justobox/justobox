@@ -43,6 +43,6 @@
       justobox: {sha256: "{{ justobox_binary_sha256 }}", review: "{{ justobox_binary_review }}"}
     managed_artifacts:
       rustfs:
-        url: "{{ justobox_rustfs_url }}"
+        source: "{{ justobox_rustfs_url or justobox_rustfs_source }}"
         sha256: "{{ justobox_rustfs_sha256 }}"
         review: "{{ justobox_rustfs_review }}"
