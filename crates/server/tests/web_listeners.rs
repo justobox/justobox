@@ -148,11 +148,10 @@ fn rust_https_serves_web_assets_with_the_browser_security_headers() {
 #[test]
 fn acme_serves_only_the_requested_hosts_challenge_and_redirects_web_requests() {
     let files = Files::new();
-    let path = "/.well-known/acme-challenge/token";
     for (name, content) in [("web", "web-proof"), ("mail", "mail-proof")] {
         let directory = files.0.join(name).join(".well-known/acme-challenge");
         fs::create_dir_all(&directory).unwrap();
-        fs::write(directory.join("token"), content).unwrap();
+        fs::write(directory.join(name), content).unwrap();
     }
     let mut cmd = command();
     cmd.arg("acme-http")
@@ -161,13 +160,41 @@ fn acme_serves_only_the_requested_hosts_challenge_and_redirects_web_requests() {
         .env("JUSTOBOX_ACME_WEBROOT", &files.0);
     let listener = Listener::start(cmd, "JUSTOBOX_ACME_BIND");
     let request = |host, path| request(listener.connect(), "GET", host, path);
-    assert!(request("web.example.test", path).ends_with("web-proof"));
-    assert!(request("mail.example.test", path).ends_with("mail-proof"));
-    assert!(request("foreign.example.test", path).starts_with("HTTP/1.1 404"));
+    let web = "/.well-known/acme-challenge/web";
+    let mail = "/.well-known/acme-challenge/mail";
+    assert!(request("web.example.test", web).ends_with("web-proof"));
+    assert!(request("mail.example.test", mail).ends_with("mail-proof"));
+    assert!(request("web.example.test", mail).starts_with("HTTP/1.1 404"));
+    assert!(request("mail.example.test", web).starts_with("HTTP/1.1 404"));
+    assert!(request("foreign.example.test", web).starts_with("HTTP/1.1 404"));
     assert!(
         request("web.example.test", "/.well-known/acme-challenge/../token")
             .starts_with("HTTP/1.1 404")
     );
     assert!(request("web.example.test", "/setup")
         .contains("Location: https://web.example.test/setup\r\n"));
+}
+
+#[test]
+fn shared_acme_hostname_serves_web_and_mail_challenges() {
+    let files = Files::new();
+    let host = "dev.example.test";
+    for (name, token) in [("web", "web-proof"), ("mail", "mail-proof")] {
+        let directory = files.0.join(name).join(".well-known/acme-challenge");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join(token), token).unwrap();
+    }
+    let mut cmd = command();
+    cmd.arg("acme-http")
+        .env("JUSTOBOX_BROWSER_ORIGIN", format!("https://{host}"))
+        .env("JUSTOBOX_ACME_MAIL_HOST", host)
+        .env("JUSTOBOX_ACME_WEBROOT", &files.0);
+    let listener = Listener::start(cmd, "JUSTOBOX_ACME_BIND");
+
+    for token in ["web-proof", "mail-proof"] {
+        let path = format!("/.well-known/acme-challenge/{token}");
+        let response = request(listener.connect(), "GET", host, &path);
+        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+        assert!(response.ends_with(token));
+    }
 }

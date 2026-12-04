@@ -17,7 +17,8 @@ justobox:
       justobox_binary_source: /srv/artifacts/justobox-server
       justobox_binary_sha256: REPLACE_WITH_ARTIFACT_SHA256
       justobox_binary_review: REPLACE_WITH_LICENSE_AND_BUILD_REVIEW_REFERENCE
-      # Supply an extracted raw ELF binary at an immutable HTTPS artifact URL.
+      # Supply an extracted raw ELF binary from an immutable HTTPS URL or a controller path.
+      # Set only one of justobox_rustfs_url and justobox_rustfs_source.
       justobox_storage_backend: rustfs
       justobox_s3_bucket: justobox
       justobox_s3_region: us-east-1

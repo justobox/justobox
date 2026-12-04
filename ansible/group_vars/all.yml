@@ -24,6 +24,7 @@ justobox_s3_region: us-east-1
 justobox_s3_endpoint: ''
 justobox_s3_access_key: ''
 justobox_s3_secret_key: ''
+justobox_rustfs_source: ''
 justobox_rustfs_url: ''
 justobox_rustfs_sha256: ''
 justobox_rustfs_review: ''
