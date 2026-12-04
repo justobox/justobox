@@ -15,6 +15,7 @@ fn send(
     let body = json!({
         "tenantId": tenant, "accountId": "1",
         "recipients": ["two@example.test"],
+        "cc": ["one@example.test", "two@example.test"],
         "bcc": [recipient, "two@example.test"],
         "subject": subject,
         "message": "hello from compose"
@@ -54,8 +55,10 @@ fn when_browser_send_is_retried_only_one_copy_reaches_each_route() {
     assert_eq!(rejected(&other, origin, "hello", REMOTE, "1"), 409);
     assert_eq!(rejected(&other, origin, "hello", REMOTE, "2"), 422);
     assert_eq!(
-        stack.sql("SELECT count(*) FROM justobox.messages").trim(),
-        "1"
+        stack
+            .sql("SELECT account_id,count(*) FROM justobox.messages GROUP BY account_id ORDER BY account_id")
+            .trim(),
+        "1|1\n2|1"
     );
     assert_eq!(
         stack
@@ -64,6 +67,7 @@ fn when_browser_send_is_retried_only_one_copy_reaches_each_route() {
         "1"
     );
     assert_blind_recipient_history(&browser);
+    assert_visible_recipient_cannot_read_blind_addresses(&browser);
     assert_relay_delivery(&browser);
 }
 
@@ -73,12 +77,31 @@ fn assert_blind_recipient_history(browser: &Browser) {
         stack
             .sql("SELECT recipient,role FROM justobox.sent_recipients ORDER BY recipient")
             .trim(),
-        "remote@provider.test|bcc\ntwo@example.test|to"
+        "one@example.test|cc\nremote@provider.test|bcc\ntwo@example.test|to"
     );
     assert_eq!(
         stack.sql("SELECT position('remote@provider.test' in convert_from(raw_message,'UTF8')) FROM justobox.outbound_queue").trim(),
         "0"
     );
+}
+
+fn assert_visible_recipient_cannot_read_blind_addresses(browser: &Browser) {
+    let stack = &browser.accounts.stack;
+    let id = stack.sql("SELECT id FROM justobox.messages WHERE tenant_id=1 AND account_id=2");
+    let cookie = browser.cookie("two@example.test");
+    let message = browser.request(
+        &format!("/messages/{}/body", id.trim()),
+        Some(&cookie),
+        None,
+    );
+
+    assert_eq!(message.status, 200, "{}", message.body);
+    assert_eq!(message.json()["text"], "hello from compose");
+    assert!(!message.body.contains("remote@provider.test"));
+    let raw = stack.sql("SELECT convert_from(raw_message,'UTF8') FROM justobox.messages WHERE tenant_id=1 AND account_id=2");
+    assert!(raw.contains("To: two@example.test"));
+    assert!(raw.contains("Cc: one@example.test"));
+    assert!(!raw.contains("remote@provider.test"));
 }
 
 fn assert_concurrent_replay(browser: &Browser, cookie: &str) {
@@ -102,12 +125,12 @@ fn assert_concurrent_replay(browser: &Browser, cookie: &str) {
             "remote@provider.test",
             "1",
         );
-        let first = first.join().unwrap();
-        assert_eq!(first.json(), second.json());
-        for response in [first, second] {
+        let responses = [first.join().unwrap(), second];
+        let [first, second] = responses.each_ref().map(HttpResponse::json);
+        assert_eq!(first["sendId"], second["sendId"]);
+        for (response, body) in responses.into_iter().zip([first, second]) {
             assert_eq!(response.status, 200, "{}", response.body);
-            let body = response.json();
-            assert_eq!(body["local"], 1);
+            assert_eq!(body["local"], 2);
             assert_eq!(body["queued"], 1);
             assert!(body["sendId"].is_string());
         }
@@ -130,9 +153,9 @@ fn assert_relay_delivery(browser: &Browser) {
     stack.outbound_once(&token, &relay.address);
     assert_eq!(
         stack
-            .sql("SELECT status FROM justobox.outbound_deliveries")
+            .sql("SELECT recipient,status FROM justobox.outbound_deliveries")
             .trim(),
-        "delivered"
+        "remote@provider.test|delivered"
     );
     let delivered = relay.delivered.lock().unwrap();
     let [message] = delivered.as_slice() else {
@@ -142,6 +165,9 @@ fn assert_relay_delivery(browser: &Browser) {
         .parse(message)
         .unwrap();
     assert_eq!(parsed.subject(), Some(SUBJECT));
+    let raw = std::str::from_utf8(message).unwrap();
+    assert!(raw.contains("Cc: one@example.test\r\n"));
+    assert!(!raw.contains("remote@provider.test"));
     assert_eq!(parsed.body_text(0).unwrap().trim(), "hello from compose");
 }
 
@@ -192,6 +218,6 @@ fn a_full_external_queue_rolls_back_mixed_delivery_and_allows_retry() {
     stack.sql("UPDATE justobox.outbound_queue SET completed_at=now() WHERE id=(SELECT min(id) FROM justobox.outbound_queue)");
     let accepted = submit();
     assert_eq!(accepted.status, 200, "{}", accepted.body);
-    assert_eq!(accepted.json()["local"], 1);
+    assert_eq!(accepted.json()["local"], 2);
     assert_eq!(accepted.json()["queued"], 1);
 }
