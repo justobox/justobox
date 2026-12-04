@@ -11,6 +11,10 @@ pub struct Composition {
     tenant_id: String,
     account_id: String,
     recipients: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    cc: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    bcc: Vec<String>,
     subject: String,
     message: String,
 }
@@ -74,6 +78,8 @@ impl Composition {
             tenant_id: String::new(),
             account_id: String::new(),
             recipients: vec![recipient],
+            cc: Vec::new(),
+            bcc: Vec::new(),
             subject,
             message,
         }
@@ -85,8 +91,9 @@ impl Composition {
     }
 
     fn validated(mut self) -> Option<Self> {
-        if self.recipients.is_empty()
-            || self.recipients.len() > MAX_COMPOSE_RECIPIENTS
+        let count = self.envelope().count();
+        if count == 0
+            || count > MAX_COMPOSE_RECIPIENTS
             || self.subject.len() > 256
             || self.subject.chars().any(char::is_control)
             || self.message.len() > 65_536
@@ -94,23 +101,24 @@ impl Composition {
         {
             return None;
         }
-        self.recipients = self
-            .recipients
-            .iter()
-            .map(|address| crate::smtp::normalize_address(address.trim()))
-            .collect::<Option<BTreeSet<_>>>()?
-            .into_iter()
-            .collect();
-        if self
-            .recipients
-            .iter()
-            .map(|address| address.len() + 2)
-            .sum::<usize>()
-            > 994
-        {
-            return None;
+        let mut seen = BTreeSet::new();
+        for group in [&mut self.recipients, &mut self.cc, &mut self.bcc] {
+            *group = group
+                .iter()
+                .map(|address| crate::smtp::normalize_address(address.trim()))
+                .collect::<Option<BTreeSet<_>>>()?
+                .into_iter()
+                .filter(|address| seen.insert(address.clone()))
+                .collect();
         }
-        Some(self)
+        let visible_headers_fit = [&self.recipients, &self.cc]
+            .into_iter()
+            .all(|group| group.iter().map(|address| address.len() + 2).sum::<usize>() <= 994);
+        visible_headers_fit.then_some(self)
+    }
+
+    fn envelope(&self) -> impl Iterator<Item = &String> {
+        self.recipients.iter().chain(&self.cc).chain(&self.bcc)
     }
 
     fn matches_account(&self, tenant: i64, account: i64) -> bool {
@@ -145,10 +153,17 @@ impl Composition {
 
     pub(crate) fn mime(&self, sender: &str, date: &str, message_id: &str) -> String {
         let domain = sender.split_once('@').expect("validated sender").1;
-        let mut message = format!(
-            "From: {sender}\r\nDate: {date}\r\nMessage-ID: <{message_id}@{domain}>\r\nTo: {}\r\nSubject:",
-            self.recipients.join(", ")
-        );
+        let mut message =
+            format!("From: {sender}\r\nDate: {date}\r\nMessage-ID: <{message_id}@{domain}>\r\n");
+        for (header, addresses) in [("To", &self.recipients), ("Cc", &self.cc)] {
+            if !addresses.is_empty() {
+                let _ = write!(message, "{header}: {}\r\n", addresses.join(", "));
+            }
+        }
+        if self.recipients.is_empty() && self.cc.is_empty() {
+            message.push_str("To: undisclosed-recipients:;\r\n");
+        }
+        message.push_str("Subject:");
         for (index, word) in encoded_subject(&self.subject).enumerate() {
             if index > 0 {
                 message.push_str("\r\n");
@@ -254,6 +269,44 @@ mod tests {
     use super::*;
 
     const SENDER: &str = "sender@example.test";
+
+    #[test]
+    fn mixed_recipient_roles_keep_blind_addresses_out_of_mime() {
+        let request = br#"{"tenantId":"1","accountId":"2","recipients":["to@example.test"],"cc":["cc@example.test","to@example.test"],"bcc":["blind@example.test"],"subject":"Hello","message":"Hello"}"#;
+
+        let composition = Composition::parse(request).unwrap();
+        let mime = composition.mime(SENDER, "date", "id");
+
+        assert!(mime.contains("\r\nTo: to@example.test\r\nCc: cc@example.test\r\n"));
+        assert!(!mime.contains("blind@example.test"));
+    }
+
+    #[test]
+    fn blind_only_send_routes_without_a_visible_address() {
+        let request = br#"{"tenantId":"1","accountId":"2","recipients":[],"bcc":["blind@example.test"],"subject":"Hello","message":"Hello"}"#;
+
+        let composition = Composition::parse(request).unwrap();
+        let mime = composition.mime(SENDER, "date", "id");
+
+        assert_eq!(
+            composition.envelope().collect::<Vec<_>>(),
+            ["blind@example.test"]
+        );
+        assert!(mime.contains("\r\nTo: undisclosed-recipients:;\r\n"));
+        assert!(!mime.contains("blind@example.test"));
+    }
+
+    #[test]
+    fn changing_a_recipient_role_changes_the_canonical_send_intent() {
+        let visible = br#"{"tenantId":"1","accountId":"2","recipients":["recipient@example.test"],"subject":"Hello","message":"Hello"}"#;
+        let blind = br#"{"tenantId":"1","accountId":"2","recipients":[],"bcc":["recipient@example.test"],"subject":"Hello","message":"Hello"}"#;
+
+        let canonical =
+            |request: &[u8]| serde_json::to_vec(&Composition::parse(request).unwrap()).unwrap();
+
+        assert_eq!(canonical(visible), visible);
+        assert_ne!(canonical(visible), canonical(blind));
+    }
 
     #[test]
     fn configured_sender_can_queue_external_mail() {

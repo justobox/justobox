@@ -34,7 +34,9 @@
           <h2 id="compose-title">Compose</h2>
           <p x-show="composeReadiness" role="status" x-text="composeReadiness"></p>
           <form x-on:submit.prevent="sendMail">
-            <label>To <input x-model="to" x-bind:readonly="sendKey !== null" required maxlength="10240" placeholder="Separate addresses with commas"></label>
+            <label>To <input x-model="to" x-bind:readonly="sendKey !== null" maxlength="10240" placeholder="Separate addresses with commas"></label>
+            <label>Cc <input x-model="cc" x-bind:readonly="sendKey !== null" maxlength="10240"></label>
+            <label>Bcc <input x-model="bcc" x-bind:readonly="sendKey !== null" maxlength="10240"></label>
             <label>Subject <input x-model="subject" x-bind:readonly="sendKey !== null" maxlength="256"></label>
             <label>Message <textarea x-model="message" x-bind:readonly="sendKey !== null" rows="8" maxlength="65536"></textarea></label>
             <button type="submit" x-bind:disabled="sending || undoBusy" x-text="sendKey && !sending ? 'Retry send' : 'Send'"></button>
@@ -62,6 +64,7 @@
                       <label><input type="checkbox" name="recipient" x-bind:value="recipient.address"> <span x-text="recipient.address"></span></label>
                     </template>
                     <template x-if="!isFailedRecipient(recipient)"><span x-text="recipient.address"></span></template>
+                    <span x-text="recipient.role.toUpperCase()"></span>
                     <span x-text="deliveryLabel(recipient)"></span>
                   </li>
                 </template></ul>

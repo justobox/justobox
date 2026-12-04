@@ -28,9 +28,18 @@ pub struct SentItem {
 pub struct SentRecipient {
     pub address: String,
     pub kind: String,
+    pub role: RecipientRole,
     pub status: String,
     pub last_code: Option<i32>,
     pub attempts: i32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RecipientRole {
+    To,
+    Cc,
+    Bcc,
 }
 
 #[derive(Serialize)]
@@ -107,7 +116,7 @@ pub(super) fn recipients(
 
 fn recipient_rows(tx: &mut Transaction<'_>, send_ids: &[i64]) -> Result<Vec<Row>, postgres::Error> {
     tx.query(
-        "SELECT r.send_id, recipient, kind, status, last_code, attempts, u.send_id IS NOT NULL
+        "SELECT r.send_id, recipient, kind, status, last_code, attempts, u.send_id IS NOT NULL, r.role
          FROM justobox.sent_recipients r LEFT JOIN justobox.browser_undo_requests u USING(send_id)
          WHERE r.send_id=ANY($1) ORDER BY recipient",
         &[&send_ids],
@@ -126,6 +135,11 @@ fn recipient(row: &Row) -> SentRecipient {
     SentRecipient {
         address: row.get(1),
         kind,
+        role: match row.get::<_, &str>(7) {
+            "bcc" => RecipientRole::Bcc,
+            "cc" => RecipientRole::Cc,
+            _ => RecipientRole::To,
+        },
         status,
         last_code: row.get(4),
         attempts: row.get(5),
