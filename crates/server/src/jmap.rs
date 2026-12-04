@@ -11,6 +11,7 @@ use justobox_server::{
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
+const MAX_METHOD_CALLS: usize = 16;
 const CORE: &str = "urn:ietf:params:jmap:core";
 const MAIL: &str = "urn:ietf:params:jmap:mail";
 
@@ -61,7 +62,7 @@ fn calls(body: &[u8]) -> Result<Vec<Call<'_>>, Failure> {
             .using
             .iter()
             .any(|capability| capability != CORE && capability != MAIL)
-        || request.method_calls.len() > 16
+        || request.method_calls.len() > MAX_METHOD_CALLS
         || request.method_calls.iter().any(|call| {
             serde_json::from_str::<Object<serde::de::IgnoredAny>>(call.1.get()).is_err()
         })

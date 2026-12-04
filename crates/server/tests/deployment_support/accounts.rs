@@ -11,14 +11,14 @@ impl Accounts {
     }
 
     pub fn provision(stack: Stack) -> Self {
-        stack.sql("INSERT INTO justobox.accounts VALUES (1,1,'one@example.test',true),(1,2,'two@example.test',true),(2,1,'other@example.test',true)");
+        stack.sql("INSERT INTO justobox.accounts (tenant_id, account_id, address, active) VALUES (1,1,'one@example.test',true),(1,2,'two@example.test',true),(2,1,'other@example.test',true)");
         Self { stack }
     }
 
     pub fn token(&self, tenant: i64, account: i64) -> String {
         // Randomness comes from PostgreSQL. Only the hash is persisted; SQL travels via stdin.
         let token = self.stack.sql("SELECT replace(gen_random_uuid()::text,'-','') || replace(gen_random_uuid()::text,'-','')").trim().to_string();
-        self.stack.sql(&format!("INSERT INTO justobox.access_tokens VALUES (sha256(convert_to('{token}','UTF8')),{tenant},{account},now()+interval '1 hour',false)"));
+        self.stack.sql(&format!("INSERT INTO justobox.access_tokens (token_hash, tenant_id, account_id, expires_at, revoked) VALUES (sha256(convert_to('{token}','UTF8')),{tenant},{account},now()+interval '1 hour',false)"));
         token
     }
 

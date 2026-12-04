@@ -62,7 +62,7 @@ fn load(
     identity: &auth::Identity,
     id: i64,
 ) -> Result<Option<Vec<u8>>, justobox_server::mailbox::Error> {
-    let client = database::connect("justobox_runtime", "justobox-content")?;
+    let client = database::connect(database::Role::Runtime, database::Application::Content)?;
     Store::new(client).read_bounded(
         Mailbox::new(identity.tenant, identity.account),
         id,

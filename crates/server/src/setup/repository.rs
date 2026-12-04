@@ -1,8 +1,10 @@
 use justobox_server::database;
 use postgres::{Client, GenericClient, Transaction};
 
+const SETUP_LINK_EXPIRY_MINUTES: i32 = 30;
+
 pub(super) fn connect() -> Result<Client, crate::Error> {
-    database::connect("justobox_runtime", "justobox-setup")
+    database::connect(database::Role::Runtime, database::Application::Setup)
 }
 
 pub(super) fn issue_link(db: &mut Client, token: &str) -> Result<bool, crate::Error> {
@@ -10,13 +12,13 @@ pub(super) fn issue_link(db: &mut Client, token: &str) -> Result<bool, crate::Er
     lock_setup(&mut transaction)?;
     let changed = transaction.execute(
         "INSERT INTO justobox.first_run_setup AS setup (singleton, expires_at, token_hash, reset)
-         SELECT true, statement_timestamp() + interval '30 minutes', sha256(convert_to($1, 'UTF8')), false
+         SELECT true, statement_timestamp() + make_interval(mins => $2), sha256(convert_to($1, 'UTF8')), false
          WHERE NOT EXISTS (SELECT 1 FROM justobox.accounts)
            AND NOT EXISTS (SELECT 1 FROM justobox.first_run_claim)
          ON CONFLICT (singleton) DO UPDATE
              SET expires_at = excluded.expires_at, token_hash = excluded.token_hash, reset = false
              WHERE setup.token_hash IS NOT NULL",
-        &[&token],
+        &[&token, &SETUP_LINK_EXPIRY_MINUTES],
     )?;
     transaction.commit()?;
     Ok(changed != 0)
@@ -29,12 +31,12 @@ pub(super) fn issue_reset_link(db: &mut Client, token: &str) -> Result<(), crate
     // whose first-run row was closed with a NULL token.
     transaction.execute(
         "INSERT INTO justobox.first_run_setup AS setup (singleton, expires_at, token_hash, reset)
-         SELECT true, statement_timestamp() + interval '30 minutes', sha256(convert_to($1, 'UTF8')), true
+         SELECT true, statement_timestamp() + make_interval(mins => $2), sha256(convert_to($1, 'UTF8')), true
          ON CONFLICT (singleton) DO UPDATE
              SET expires_at = excluded.expires_at,
                  token_hash = excluded.token_hash,
                  reset = excluded.reset",
-        &[&token],
+        &[&token, &SETUP_LINK_EXPIRY_MINUTES],
     )?;
     transaction.commit()?;
     Ok(())

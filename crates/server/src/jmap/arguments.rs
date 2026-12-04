@@ -1,6 +1,11 @@
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::value::RawValue;
 
+const MAX_QUERY_POSITION: i64 = 10_000;
+const MAX_QUERY_RESULTS: i64 = 100;
+const MAX_LIST_ITEMS: usize = 100;
+const MAX_LIST_ITEM_BYTES: usize = 255;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {
@@ -46,7 +51,9 @@ pub struct Query {
 
 impl Query {
     pub fn validate(self) -> Result<Self, &'static str> {
-        if !(0..=10_000).contains(&self.position) || !(0..=100).contains(&self.limit) {
+        if !(0..=MAX_QUERY_POSITION).contains(&self.position)
+            || !(0..=MAX_QUERY_RESULTS).contains(&self.limit)
+        {
             return Err("invalidArguments");
         }
         Ok(self)
@@ -54,7 +61,7 @@ impl Query {
 }
 
 fn default_limit() -> i64 {
-    100
+    MAX_QUERY_RESULTS
 }
 
 pub fn parse<T: DeserializeOwned>(raw: &RawValue) -> Result<T, &'static str> {
@@ -63,14 +70,14 @@ pub fn parse<T: DeserializeOwned>(raw: &RawValue) -> Result<T, &'static str> {
 
 fn strings(raw: &RawValue) -> Result<Vec<String>, &'static str> {
     let values: Vec<&RawValue> = serde_json::from_str(raw.get()).map_err(|_| "invalidArguments")?;
-    if values.len() > 100 {
+    if values.len() > MAX_LIST_ITEMS {
         return Err("requestTooLarge");
     }
     values
         .iter()
         .map(|value| {
             let id: String = parse(value)?;
-            if id.len() > 255 {
+            if id.len() > MAX_LIST_ITEM_BYTES {
                 return Err("invalidArguments");
             }
             Ok(id)

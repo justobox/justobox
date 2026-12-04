@@ -49,12 +49,14 @@ CREATE TABLE IF NOT EXISTS justobox.login_budget (
 );
 INSERT INTO justobox.login_budget DEFAULT VALUES ON CONFLICT DO NOTHING;
 
+-- Direct credential updates must invalidate sessions in the same transaction.
 CREATE OR REPLACE FUNCTION justobox.invalidate_password_sessions()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $fn$
 BEGIN
     UPDATE justobox.auth_identities SET version = version + 1 WHERE id = NEW.identity_id;
     RETURN NEW;
 END $fn$;
+-- Account suspension/reactivation invalidates sessions even for direct SQL updates.
 CREATE OR REPLACE FUNCTION justobox.invalidate_account_sessions()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $fn$
 BEGIN
@@ -64,6 +66,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END $fn$;
+-- Bind sessions to the identity generation even for direct SQL identity changes.
 CREATE OR REPLACE FUNCTION justobox.invalidate_identity_sessions()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog AS $fn$
 BEGIN
@@ -83,6 +86,8 @@ DROP TRIGGER IF EXISTS account_session_invalidation ON justobox.accounts;
 CREATE TRIGGER account_session_invalidation AFTER UPDATE ON justobox.accounts
     FOR EACH ROW EXECUTE FUNCTION justobox.invalidate_account_sessions();
 
+-- Charge the protected attempt budget before revealing the eligible password
+-- verifier. Direct table reads would let the runtime bypass that budget.
 CREATE OR REPLACE FUNCTION justobox.login_lookup(username text)
 RETURNS TABLE (allowed boolean, identity_id bigint, identity_version bigint, password_hash text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
@@ -103,6 +108,8 @@ BEGIN
     ON i.subject=username AND i.method='password' AND i.enabled AND a.active;
 END $fn$;
 
+-- Save scoped history and enforce its storage ceiling without granting direct
+-- writes or deletes on private event history to the runtime.
 CREATE OR REPLACE FUNCTION justobox.record_auth_event(who bigint, kind text, agent text, address text)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
 BEGIN
@@ -114,6 +121,8 @@ BEGIN
         OR id <= (SELECT max(id)-10000 FROM justobox.auth_events);
 END $fn$;
 
+-- Preserve the protected identity lock, verification and session cap used by
+-- the later replacement in migration 012.
 CREATE OR REPLACE FUNCTION justobox.issue_session(who bigint, generation bigint, expected_hash text, token text, agent text, address text)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
 DECLARE owner justobox.auth_identities;
@@ -132,6 +141,8 @@ BEGIN
     RETURN true;
 END $fn$;
 
+-- Validate and touch the presented session under a row lock without giving
+-- the runtime direct reads of session hashes or arbitrary last-seen writes.
 CREATE OR REPLACE FUNCTION justobox.session_identity(token text)
 RETURNS TABLE (tenant_id bigint, account_id bigint, session_id bigint, identity_id bigint)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
@@ -151,29 +162,8 @@ BEGIN
     RETURN QUERY SELECT owner.tenant_id,owner.account_id,session.id,owner.id;
 END $fn$;
 
-CREATE OR REPLACE FUNCTION justobox.list_sessions(token text)
-RETURNS json LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
-    SELECT json_build_object('sessions',coalesce(json_agg(row_to_json(item)), '[]'::json))
-    FROM (SELECT s.id::text, s.id=caller.session_id AS current, i.method,
-        s.browser, host(s.ip) AS ip, s.created_at AS "createdAt", s.last_seen AS "lastSeen", s.expires_at AS "expiresAt"
-        FROM justobox.session_identity(token) caller JOIN justobox.auth_identities i
-            ON i.tenant_id=caller.tenant_id AND i.account_id=caller.account_id
-        JOIN justobox.browser_sessions s ON s.identity_id=i.id
-        WHERE i.enabled AND s.identity_version=i.version AND NOT s.revoked
-            AND s.expires_at>statement_timestamp() AND s.last_seen>statement_timestamp()-interval '30 days'
-        ORDER BY s.id DESC LIMIT 100) item
-$fn$;
-
-CREATE OR REPLACE FUNCTION justobox.list_auth_events(token text)
-RETURNS json LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
-    SELECT json_build_object('events',coalesce(json_agg(row_to_json(item)), '[]'::json))
-    FROM (SELECT e.event,e.occurred_at AS "occurredAt",e.browser,host(e.ip) AS ip,e.method
-        FROM justobox.session_identity(token) caller JOIN justobox.auth_events e
-            ON e.tenant_id=caller.tenant_id AND e.account_id=caller.account_id
-        WHERE e.occurred_at>statement_timestamp()-interval '90 days'
-        ORDER BY e.id DESC LIMIT 50) item
-$fn$;
-
+-- Bind the revocation and its audit event to the verified account without
+-- allowing the runtime to update arbitrary session rows.
 CREATE OR REPLACE FUNCTION justobox.revoke_session(token text, target bigint, kind text, agent text, address text)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
 DECLARE caller record; victim justobox.browser_sessions;
@@ -191,8 +181,8 @@ END $fn$;
 REVOKE ALL ON FUNCTION justobox.invalidate_password_sessions(),justobox.invalidate_account_sessions(),justobox.invalidate_identity_sessions(),
     justobox.login_lookup(text),justobox.record_auth_event(bigint,text,text,text),
     justobox.issue_session(bigint,bigint,text,text,text,text),justobox.session_identity(text),
-    justobox.list_sessions(text),justobox.list_auth_events(text),justobox.revoke_session(text,bigint,text,text,text) FROM PUBLIC;
+    justobox.revoke_session(text,bigint,text,text,text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION justobox.login_lookup(text),justobox.record_auth_event(bigint,text,text,text),
     justobox.issue_session(bigint,bigint,text,text,text,text),justobox.session_identity(text),
-    justobox.list_sessions(text),justobox.list_auth_events(text),justobox.revoke_session(text,bigint,text,text,text) TO justobox_runtime;
+    justobox.revoke_session(text,bigint,text,text,text) TO justobox_runtime;
 INSERT INTO justobox.schema_version (version) VALUES (4) ON CONFLICT DO NOTHING;

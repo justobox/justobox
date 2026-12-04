@@ -1,16 +1,19 @@
 CREATE TABLE IF NOT EXISTS justobox.accounts (
     tenant_id bigint NOT NULL CHECK (tenant_id > 0),
     account_id bigint NOT NULL CHECK (account_id > 0),
-    address text NOT NULL UNIQUE CHECK (octet_length(address) BETWEEN 3 AND 254),
     active boolean NOT NULL DEFAULT true,
+    is_instance_admin boolean NOT NULL DEFAULT false,
+    address text NOT NULL UNIQUE,
     PRIMARY KEY (tenant_id, account_id)
 );
 CREATE TABLE IF NOT EXISTS justobox.messages (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     tenant_id bigint NOT NULL,
     account_id bigint NOT NULL,
-    raw_message bytea NOT NULL CHECK (octet_length(raw_message) BETWEEN 1 AND 10485760),
     received_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- The runtime has INSERT access. Bound stored payloads even when a write
+    -- arrives through SQL without passing through the Rust SMTP size limit.
+    raw_message bytea NOT NULL CHECK (octet_length(raw_message) BETWEEN 1 AND 10485760),
     FOREIGN KEY (tenant_id, account_id) REFERENCES justobox.accounts (tenant_id, account_id)
 );
 CREATE INDEX IF NOT EXISTS messages_mailbox ON justobox.messages (tenant_id, account_id, id DESC);

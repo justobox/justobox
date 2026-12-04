@@ -7,6 +7,7 @@ pub type Error = Box<dyn std::error::Error + Send + Sync>;
 pub const MAX_MESSAGE_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_RECIPIENTS: usize = 100;
 pub const MAX_DELIVERY_BYTES: usize = 20 * 1024 * 1024;
+pub(crate) const MAX_MAILBOX_ADDRESS_BYTES: usize = 254;
 
 #[derive(Clone, Copy)]
 pub struct Mailbox {
@@ -64,7 +65,10 @@ fn validate<'a>(recipients: &'a [String], bytes: &[u8]) -> Result<Vec<&'a String
     if bytes.len() * unique.len() > MAX_DELIVERY_BYTES {
         return Err("delivery too large".into());
     }
-    if unique.iter().any(|address| address.len() > 254) {
+    if unique
+        .iter()
+        .any(|address| address.len() > MAX_MAILBOX_ADDRESS_BYTES)
+    {
         return Err("recipient too long".into());
     }
     Ok(unique)

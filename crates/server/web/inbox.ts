@@ -1,5 +1,12 @@
 /* Mail content is always bound with x-text, never parsed as application markup. */
 
+const INBOX_PAGE_SIZE = 25;
+const MAX_INBOX_POSITION = 10_000;
+const SENT_PAGE_SIZE = 25;
+const INITIAL_RETRY_DELAY_MS = 1_000;
+const MAX_RETRY_DELAY_MS = 30_000;
+const RETRY_JITTER_MS = 500;
+
 interface Account {
   tenantId: string;
   accountId: string;
@@ -294,13 +301,13 @@ function inboxState(): InboxState & ThisType<InboxState> {
     to: "", subject: "", message: "",
     messages: [], text: '', attachments: [], selected: null, position: 0,
     devices: [], events: [], showSecurity: false, epoch: 0, selection: 0,
-    socket: null, retry: null, retryDelay: 1000, refreshing: false, refreshAgain: false,
+    socket: null, retry: null, retryDelay: INITIAL_RETRY_DELAY_MS, refreshing: false, refreshAgain: false,
     requests: new AbortController(),
     get accountLabel() { return this.account ? `Account ${this.account.accountId}` : ''; },
     get messageTitle() { return this.selected ? `Message ${this.selected}` : 'Select a message'; },
     get empty() { return this.messages.length === 0; },
     get canPrevious() { return this.position > 0; },
-    get canNext() { return this.messages.length === 25 && this.position < 10000; },
+    get canNext() { return this.messages.length === INBOX_PAGE_SIZE && this.position < MAX_INBOX_POSITION; },
     async init() {
       const epoch = this.epoch;
       try {
@@ -354,7 +361,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
           throw new Error('Invalid Sent response');
         }
         this.sentItems = page.sends;
-        this.sentNext = page.sends.length === 25 ? page.sends.at(-1)?.id ?? null : null;
+        this.sentNext = page.sends.length === SENT_PAGE_SIZE ? page.sends.at(-1)?.id ?? null : null;
         this.sentStatus = page.sends.length ? '' : 'No sent messages on this page.';
       } catch {
         if (epoch === this.epoch) this.sentStatus = 'Unable to load Sent. Please retry.';
@@ -581,7 +588,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
       if (this.refreshing) { this.refreshAgain = true; return; }
       this.refreshing = true; const epoch = this.epoch, position = this.position;
       try {
-        const args = { accountId: this.account.accountId, position: this.position, limit: 25 };
+        const args = { accountId: this.account.accountId, position: this.position, limit: INBOX_PAGE_SIZE };
         const reply = await this.api('/jmap', { using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'], methodCalls: [['Email/query', args, 'inbox']] }, epoch);
         if (epoch !== this.epoch || position !== this.position) return;
         const ids = parseInboxQuery(reply);
@@ -595,8 +602,8 @@ function inboxState(): InboxState & ThisType<InboxState> {
         }
       }
     },
-    previous() { if (this.canPrevious) { this.position -= 25; this.refresh(); } },
-    next() { if (this.canNext) { this.position += 25; this.refresh(); } },
+    previous() { if (this.canPrevious) { this.position -= INBOX_PAGE_SIZE; this.refresh(); } },
+    next() { if (this.canNext) { this.position += INBOX_PAGE_SIZE; this.refresh(); } },
     async open(id) {
       const epoch = this.epoch, selection = ++this.selection;
       this.selected = id; this.text = ''; this.attachments = []; this.status = 'Loading message…';
@@ -630,8 +637,8 @@ function inboxState(): InboxState & ThisType<InboxState> {
       } catch (error) { if (epoch === this.epoch) this.status = failureMessage(error); }
     },
     retryLater(epoch, action) {
-      this.retry = setTimeout(() => { if (epoch === this.epoch) action(); }, this.retryDelay + Math.random() * 500);
-      this.retryDelay = Math.min(30000, this.retryDelay * 2);
+      this.retry = setTimeout(() => { if (epoch === this.epoch) action(); }, this.retryDelay + Math.random() * RETRY_JITTER_MS);
+      this.retryDelay = Math.min(MAX_RETRY_DELAY_MS, this.retryDelay * 2);
     },
     async reconcileConnection(epoch) {
       try {
@@ -658,7 +665,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
       const epoch = this.epoch;
       const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/events`);
       this.socket = socket;
-      socket.onopen = () => { if (epoch === this.epoch) { this.connection = 'Live updates connected'; this.retryDelay = 1000; this.refresh(); } };
+      socket.onopen = () => { if (epoch === this.epoch) { this.connection = 'Live updates connected'; this.retryDelay = INITIAL_RETRY_DELAY_MS; this.refresh(); } };
       socket.onmessage = (event: MessageEvent) => {
         const notice: unknown = event.data;
         if (epoch === this.epoch && notice === 'resync') this.refresh();

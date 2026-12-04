@@ -97,7 +97,13 @@ For each implementation increment, follow the repository's [$challenge-tdd-revie
 
   Package the tested self-host deployment and operate the same release for invited tenants. Add tenant provisioning, audit events, sender suspension, backup drills, and migration recovery.
 
+  Replace [the singleton first-run setup table](../migrations/008_first_run_setup.sql) with tenant-scoped invitations. Bootstrap the root tenant's system administrator with a single-use invite link, then let authorized administrators invite people to their own tenants by email or by sharing a link or code. Bind each invite to its intended tenant and role, and track pending, accepted, expired, and revoked states. Resend a pending or expired invitation with a fresh credential and expiry, invalidate the previous credential, and retain issuance and acceptance history. Preserve the one-time bootstrap guarantee for existing deployments and keep administrator account recovery separate from invitation acceptance.
+
   **Complete when:** Restore one tenant without disturbing another, contain a compromised sender, and recover from a failed upgrade with accepted mail intact. Set recovery targets and measure them before public signup.
+
+## Release migration squash
+
+- [ ] **Squash the migrations and rewrite all PostgreSQL queries for the release.** Review every query in the application and migrations against the consolidated schema. Keep input-format rules such as the exact browser idempotency key syntax in Rust. Keep database constraints for storage bounds, tenant-scoped uniqueness, and referential integrity. Declare foreign keys inline on new tables. For a populated table that needs a new foreign key, use `ADD CONSTRAINT … NOT VALID` and validate it in a separate transaction. Preserve already-valid constraints on replay, including [the browser-send-to-Sent foreign key](../migrations/011_sent.sql). **Complete when:** Fresh installs and upgrades from supported databases pass, repeated migration runs preserve data and constraints without rescanning tables for unchanged foreign keys, and application queries preserve tenant isolation and existing behavior.
 
 ## Browser composition and outbound delivery
 
@@ -240,7 +246,11 @@ If blobs move outside PostgreSQL, the backup needs a manifest of exactly the imm
 
 ### Deletion and permanent erasure
 
+Plan GDPR compliance for data minimization, storage limitation, and the right to erasure under [GDPR Articles 5 and 17](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng). Provide a way to submit and verify a request, determine its tenant and data scope, track progress, and communicate the outcome. Where an applicable exception requires retaining data, document the reason, restrict access, and set a review or expiry date.
+
 Distinguish moving to trash, logical deletion, and permanent purge. A committed delete event and current-state tombstone immediately block ordinary reads. A purge removes content and derivatives once no permitted live reference remains; it records completion only after those removals succeed. Cleanup must be resumable after crashes. Historical events must not provide an alternate content-read path.
+
+Record whether deletion was triggered by retention expiry, an erasure request, or a user action. Keep a restricted, time-limited audit record with the scope, triggering policy or authorized action, timestamps, outcome, and any outstanding cleanup. Record tombstoning and completed purge separately. Omit deleted content and unnecessary personal data from these records. During the release migration squash, review account-level cascades starting with [outbound worker activity](../migrations/014_outbound_worker_activity.sql), and move their cleanup into the explicit purge where required for auditability.
 
 Append-only history and unlimited exact replay conflict with permanent erasure. Keep minimal deletion records, allow controlled removal of sensitive historical payloads, and define a retention/checkpoint boundary. After purge, replay may reconstruct that an object was deleted, but cannot reconstruct its erased bytes. Even opaque identifiers can remain sensitive and require a retention policy.
 

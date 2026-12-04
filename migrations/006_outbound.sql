@@ -7,11 +7,11 @@ CREATE TABLE IF NOT EXISTS justobox.outbound_deliveries (
     queue_id bigint NOT NULL REFERENCES justobox.outbound_queue(id) ON DELETE CASCADE,
     tenant_id bigint NOT NULL,
     account_id bigint NOT NULL,
+    next_attempt_at timestamptz NOT NULL DEFAULT now(),
+    attempts integer NOT NULL DEFAULT 0 CHECK(attempts BETWEEN 0 AND 32),
+    last_code integer CHECK(last_code BETWEEN 200 AND 599),
     recipient text NOT NULL,
     status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','delivered','failed','cancelled')),
-    attempts integer NOT NULL DEFAULT 0 CHECK(attempts BETWEEN 0 AND 32),
-    next_attempt_at timestamptz NOT NULL DEFAULT now(),
-    last_code integer CHECK(last_code BETWEEN 200 AND 599),
     PRIMARY KEY(queue_id,recipient)
 );
 ALTER TABLE justobox.outbound_deliveries ENABLE ROW LEVEL SECURITY;

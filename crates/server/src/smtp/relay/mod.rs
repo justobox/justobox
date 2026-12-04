@@ -13,11 +13,17 @@ use std::time::Duration;
 
 const MAX_AGE_SECONDS: f64 = 48.0 * 60.0 * 60.0;
 const MAX_ATTEMPTS: i32 = 32;
+const INITIAL_RETRY_SECONDS: u64 = 60;
+const MAX_RETRY_SECONDS: u64 = 21_600;
+const MAX_RETRY_EXPONENT: i32 = 9;
 
 pub fn cancel(id: i64) -> Result<(), Error> {
     let sender = configuration::outbound_sender()?;
     let token = config::secret(&configuration::outbound_token_file()?, 64)?;
-    let mut db = database::connect("justobox_runtime", "justobox-outbound-cancel")?;
+    let mut db = database::connect(
+        database::Role::Runtime,
+        database::Application::OutboundCancel,
+    )?;
     let mut tx = db.transaction()?;
     queue::authorize(&mut tx, &token, &sender)?;
     queue::cancel(&mut tx, &sender, id)?;
@@ -58,7 +64,7 @@ fn dispatch(config: &Config) -> Result<bool, Error> {
         Route::Direct(_) => None,
     };
     let token = config::secret(&config.token_file, 64)?;
-    let mut db = database::connect("justobox_runtime", "justobox-outbound")?;
+    let mut db = database::connect(database::Role::Runtime, database::Application::Outbound)?;
     let mut tx = db.transaction()?;
     tx.batch_execute("SET LOCAL synchronous_commit=on; SET LOCAL transaction_timeout='45s'; SET LOCAL idle_in_transaction_session_timeout='40s'")?;
     queue::authorize(&mut tx, &token, &config.sender)?;
@@ -120,7 +126,10 @@ fn signed<'a>(
 }
 
 fn retry_after(attempts: i32) -> Duration {
-    Duration::from_secs((60 * (1_u64 << attempts.min(9))).min(21600))
+    Duration::from_secs(
+        (INITIAL_RETRY_SECONDS * (1_u64 << attempts.min(MAX_RETRY_EXPONENT)))
+            .min(MAX_RETRY_SECONDS),
+    )
 }
 
 fn retry_status(status: &str, attempts: i32, age: f64) -> &str {

@@ -18,7 +18,7 @@ python3 scripts/start.py
 
 This generates three independent deployment credentials in `.secrets/`, builds and tests the Rust service in Docker, initializes PostgreSQL, runs migrations, and waits for the application to become healthy. Existing credentials are reused. On Windows, invoke the available Python executable if it is named differently. No local Rust installation or Python packages are required to start the stack.
 
-Readiness is at <http://127.0.0.1:8080/ready>; it returns `schema_version=14` with HTTP 200 after reading PostgreSQL as `justobox_runtime`, or HTTP 503 on failure. `/live` reports process liveness independently of PostgreSQL. Both are small operational endpoints, bound to host loopback.
+Readiness is at <http://127.0.0.1:8080/ready>; it returns `schema_version=16` with HTTP 200 after reading PostgreSQL as `justobox_runtime`, or HTTP 503 on failure. `/live` reports process liveness independently of PostgreSQL. Both are small operational endpoints, bound to host loopback.
 
 `GET /account` verifies an operator-issued bearer credential and returns its tenant and account identity. See [authentication](docs/authentication.md) to provision, use, expire, and revoke credentials. `POST /jmap` lists the authenticated Inbox, queries message IDs, and reads message metadata. See the [supported subset](docs/jmap.md) for request examples and limits; general JMAP client compatibility remains work. Authenticated message bodies and attachment downloads use the separate local [content endpoints](docs/mime.md), with conservative HTML handling and parsing limits.
 

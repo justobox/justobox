@@ -7,6 +7,8 @@ use argon2::{
 };
 use std::sync::OnceLock;
 
+mod repository;
+
 pub enum LoginFailure {
     Invalid,
     Throttled,
@@ -62,7 +64,7 @@ fn check_password(
     agent: &str,
     ip: &str,
 ) -> Result<VerifiedLogin, LoginFailure> {
-    let mut db = database::connect("justobox_runtime", "justobox-login")
+    let mut db = database::connect(database::Role::Runtime, database::Application::Login)
         .map_err(|_| LoginFailure::Unavailable)?;
     let row = db
         .query_one("SELECT * FROM justobox.login_lookup($1)", &[&username])
@@ -104,7 +106,7 @@ fn issue_session(
     ip: &str,
 ) -> Result<String, LoginFailure> {
     let token = random_token().map_err(|_| LoginFailure::Unavailable)?;
-    let mut db = database::connect("justobox_runtime", "justobox-session")
+    let mut db = database::connect(database::Role::Runtime, database::Application::Session)
         .map_err(|_| LoginFailure::Unavailable)?;
     let row = db
         .query_one(
@@ -143,7 +145,7 @@ pub fn login(
 }
 
 pub fn authenticate(token: &str) -> Result<Option<Identity>, Error> {
-    let mut db = database::connect("justobox_runtime", "justobox-browser-auth")?;
+    let mut db = database::connect(database::Role::Runtime, database::Application::BrowserAuth)?;
     Ok(db
         .query_opt(
             "SELECT tenant_id,account_id FROM justobox.session_identity($1)",
@@ -186,14 +188,15 @@ pub struct AuthEvent {
 }
 
 pub fn security_state(token: &str, events: bool) -> Result<SecurityState, Error> {
-    let mut db = database::connect("justobox_runtime", "justobox-devices")?;
-    let query = if events {
-        "SELECT justobox.list_auth_events($1)::text"
+    if events {
+        Ok(SecurityState::Events {
+            events: repository::auth_events(token)?,
+        })
     } else {
-        "SELECT justobox.list_sessions($1)::text"
-    };
-    let body: String = db.query_one(query, &[&token])?.get(0);
-    Ok(serde_json::from_str(&body)?)
+        Ok(SecurityState::Sessions {
+            sessions: repository::device_sessions(token)?,
+        })
+    }
 }
 
 pub fn revoke(
@@ -204,7 +207,10 @@ pub fn revoke(
     ip: &str,
 ) -> Result<bool, Error> {
     let kind = if logout { "logout" } else { "session_revoked" };
-    let mut db = database::connect("justobox_runtime", "justobox-revoke-session")?;
+    let mut db = database::connect(
+        database::Role::Runtime,
+        database::Application::RevokeSession,
+    )?;
     Ok(db
         .query_one(
             "SELECT justobox.revoke_session($1,$2,$3,$4,$5)",

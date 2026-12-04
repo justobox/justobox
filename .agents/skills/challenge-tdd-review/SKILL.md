@@ -18,12 +18,14 @@ Setup worktree as `worktree-<root_folder_name>-YYYY-MM-DD-<feature>/`.
 
 ## Implement with TDD
 
-- Start every new feature in a dedicated Git worktree and feature branch before editing. Inspect existing worktrees and choose the correct base; preserve unrelated work. Keep implementation, tests, reviews, and the final diff in that worktree. Do not commit or merge without the applicable authorization.
+- Start every new feature in a dedicated Git worktree and feature branch before editing. Inspect existing worktrees and choose the correct base; preserve unrelated work. Keep implementation, tests, reviews, and the final diff in that worktree.
 - Keep application behavior and acceptance tests, protocol clients, domain fixtures, and database fixtures in the implementation language (Rust for Justobox). Keep Python tests for Python automation. A deployment script may start tools, but must not become a parallel application test framework. Preserve coverage when migrating existing tests.
 
 - Identify a minimal set of acceptance cases covering the changed behavior and material gaps, including relevant errors and boundary conditions. Follow existing public interfaces and test conventions.
 - For each behavior, write the smallest failing test at the relevant public boundary. Run it before implementation and record the command and expected behavioral failure. A broken test harness or missing dependency is not the required red result; repair the harness or report the verification blocker honestly.
 - Implement enough to pass, rerun the affected tests, then simplify while green. Name tests by the user-visible condition and expected result; keep transport, setup, and cleanup in reusable fixtures. Do not add assertions that merely duplicate implementation details.
+- Format test bodies in Arrange, Act, Assert (AAA) order. Put a blank line between phases and omit comments that label the phases.
+- Prefer a `deleted_at` tombstone for user-visible records with a deletion lifecycle. Make dependent cleanup explicit in the Rust purge workflow so retention expiry, erasure requests, and user actions can be audited. Use `ON DELETE CASCADE` only for dependent data with no independent lifecycle when the purge workflow can account for its removal. Document the reason beside each exception.
 - Follow repository complexity, lint, licensing, and isolation requirements. Use isolated Compose projects and disposable volumes when applicable; do not test against live user data. Run the required affected checks, including all-target Clippy with warnings denied for Rust when the repository requires it, and configured complexity checks for Python automation and tests.
 - After each passing round, apply available security and simplicity review skills. If unavailable, record that and review directly: trust boundaries, authorization and tenant isolation, secrets, resource limits, failure recovery, unnecessary abstractions, duplicated state, and removable services. This self-review supplements the independent review below and does not start additional agents.
 
@@ -47,9 +49,10 @@ Require findings with severity, exact location, concrete failure or attack scena
 - For a behavioral defect, first reproduce it with a failing regression test when applicable, then fix it and rerun affected checks. Use scenario/content validation for instruction-only corrections.
 - After fixes, send the updated snapshot, related changes, verification evidence, and finding dispositions back to the same reviewer agent. It owns every review iteration and checks fixes plus their effects on code, security, and simplicity. Do not spawn a new agent for re-review. If environment rules prevent reuse, report the review blocker instead of creating more agents.
 - Stop iterating when the final changes have no unresolved actionable findings and applicable checks pass. If a genuine blocker, unavailable capability, or unresolved user decision prevents that, report the outstanding work and do not label the task complete. Do not expand scope or retry indefinitely to manufacture a green result.
-- Before finishing, confirm the original acceptance conditions, required verification, the single reviewer's code and security review of the final snapshot, and disposition of all findings against the final changes. Report the result, test evidence, review outcome, and material limitations concisely. Do not publish, deploy, merge, or send external messages unless the task authorizes those actions.
+- Before opening or updating the pull request, confirm the original acceptance conditions, required local verification, the single reviewer's code and security review of the final snapshot, and disposition of all findings against the final changes.
 
-## Present the final diff and confirm the commit
+## Open the pull request and verify CI
 
-- After verification and reviews pass, show the final diff for this task, including new files would receive the commit. Keep unrelated working-tree changes out of the proposed commit. Push the changes to the choosen branch and open Github pull request with merge to main, show the published PR link.
-- Watch for Github repository build checks on this branch. If there are build/test issues, please investigate and push fixes. If everything went well, please show published PR link again and ask user to review. Watch for contributor comments, work on them, and repeat the flow until it approved to merge. Then it's done.
+- Once local verification and review pass, commit only the task's changes to its branch without pausing for diff approval. Push the branch and open a GitHub pull request against the intended base. Reuse an existing pull request for the branch.
+- Monitor the build and required CI checks for the latest pull request commit. Investigate failures, verify and review fixes, push them, and check the new commit. If checks cannot run or their results are unavailable, report the blocker and the pull request link.
+- Once the build and required checks pass, share the pull request link and summarize the verification and review results. Merge only with explicit authorization.
