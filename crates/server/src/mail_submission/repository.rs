@@ -225,11 +225,7 @@ fn submit_composition(
     let message = composition
         .render_message(&sender.address)
         .map_err(|_| BrowserError::Unavailable)?;
-    let (local, remote) = deliver_local(
-        tx,
-        composition.recipients.iter().collect(),
-        message.as_bytes(),
-    )?;
+    let (local, remote) = deliver_local(tx, composition.envelope().collect(), message.as_bytes())?;
     scope(tx, sender.tenant, sender.account)?;
     let queue_id = queue_browser_send(tx, sender, &remote, message.as_bytes(), outbound_sender)?;
     let send_id = save_sent(
@@ -299,16 +295,19 @@ fn save_sent(
         )?
         .get::<_, i64>(0);
     tx.execute(
-        "INSERT INTO justobox.sent_recipients (send_id, tenant_id, account_id, recipient, kind, status)
+        "INSERT INTO justobox.sent_recipients (send_id, tenant_id, account_id, recipient, kind, status, role)
          SELECT $1, $2, $3, address, CASE WHEN address = ANY($4) THEN 'remote' ELSE 'local' END,
-         CASE WHEN address = ANY($4) THEN 'pending' ELSE 'delivered' END
+         CASE WHEN address = ANY($4) THEN 'pending' ELSE 'delivered' END,
+         CASE WHEN address = ANY($6) THEN 'bcc' WHEN address = ANY($7) THEN 'cc' ELSE 'to' END
          FROM unnest($5::text[]) AS r(address)",
         &[
             &id,
             &sender.tenant,
             &sender.account,
             &remote,
-            &composition.recipients,
+            &composition.envelope().collect::<Vec<_>>(),
+            &composition.bcc,
+            &composition.cc,
         ],
     )?;
     Ok(id)

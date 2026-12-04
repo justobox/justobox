@@ -14,7 +14,8 @@ fn send(
 ) -> HttpResponse {
     let body = json!({
         "tenantId": tenant, "accountId": "1",
-        "recipients": ["two@example.test", recipient],
+        "recipients": ["two@example.test"],
+        "bcc": [recipient, "two@example.test"],
         "subject": subject,
         "message": "hello from compose"
     })
@@ -62,7 +63,22 @@ fn when_browser_send_is_retried_only_one_copy_reaches_each_route() {
             .trim(),
         "1"
     );
+    assert_blind_recipient_history(&browser);
     assert_relay_delivery(&browser);
+}
+
+fn assert_blind_recipient_history(browser: &Browser) {
+    let stack = &browser.accounts.stack;
+    assert_eq!(
+        stack
+            .sql("SELECT recipient,role FROM justobox.sent_recipients ORDER BY recipient")
+            .trim(),
+        "remote@provider.test|bcc\ntwo@example.test|to"
+    );
+    assert_eq!(
+        stack.sql("SELECT position('remote@provider.test' in convert_from(raw_message,'UTF8')) FROM justobox.outbound_queue").trim(),
+        "0"
+    );
 }
 
 fn assert_concurrent_replay(browser: &Browser, cookie: &str) {

@@ -7,7 +7,8 @@ fn send(browser: &Browser, cookie: &str, key: &str) -> HttpResponse {
     let origin = browser.accounts.stack.browser_origin();
     let body = json!({
         "tenantId": "1", "accountId": "1",
-        "recipients": ["two@example.test", "remote@provider.test"],
+        "recipients": ["two@example.test"],
+        "bcc": ["remote@provider.test"],
         "subject": "sent subject",
         "message": "sent body"
     })
@@ -75,6 +76,7 @@ fn assert_initial_outcomes(browser: &Browser, cookie: &str, send_id: &str) {
         .find(|r| r["address"].as_str() == Some("remote@provider.test"))
         .expect("remote recipient present");
     assert_eq!(remote["kind"].as_str(), Some("remote"));
+    assert_eq!(remote["role"].as_str(), Some("bcc"));
     assert_eq!(remote["status"].as_str(), Some("pending"));
 }
 

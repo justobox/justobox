@@ -166,7 +166,14 @@ function parseSendOutcome(value: unknown): SendOutcome | null {
     ? { local, queued, undo } : null;
 }
 
+type RecipientRole = 'to' | 'cc' | 'bcc';
+
+function recipientAddresses(field: string): string[] {
+  return field.trim() ? field.split(',').map(address => address.trim()) : [];
+}
+
 interface SentRecipient {
+  role: RecipientRole;
   address: string;
   kind: string;
   status: string;
@@ -195,6 +202,7 @@ interface SentItem {
 
 function isSentRecipient(value: unknown): value is SentRecipient {
   return isObject(value) && typeof value.address === 'string'
+    && (value.role === 'to' || value.role === 'cc' || value.role === 'bcc')
     && typeof value.kind === 'string' && typeof value.status === 'string'
     && typeof value.attempts === 'number';
 }
@@ -240,6 +248,8 @@ interface InboxState {
   undoTimer: number | null;
   sendPayload: string | null;
   to: string;
+  cc: string;
+  bcc: string;
   subject: string;
   message: string;
   messages: string[];
@@ -298,7 +308,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
     account: null, status: '', connection: '', busy: false, pendingLogout: false, signingOut: false,
     undoId: null, undoBusy: false, undoTimer: null,
     composeReadiness: '', readinessRequest: null, composing: false, sending: false, loginKey: null, sendKey: null, sendStatus: "", sendPayload: null,
-    to: "", subject: "", message: "",
+    to: "", cc: "", bcc: "", subject: "", message: "",
     messages: [], text: '', attachments: [], selected: null, position: 0,
     devices: [], events: [], showSecurity: false, epoch: 0, selection: 0,
     socket: null, retry: null, retryDelay: INITIAL_RETRY_DELAY_MS, refreshing: false, refreshAgain: false,
@@ -428,7 +438,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
       this.readinessRequest = null;
       this.composeReadiness = '';
       this.composing = false; this.sending = false; this.sendKey = null; this.sendPayload = null;
-      this.sendStatus = ''; this.to = ''; this.subject = ''; this.message = '';
+      this.sendStatus = ''; this.to = ''; this.cc = ''; this.bcc = ''; this.subject = ''; this.message = '';
     },
     offerUndo(undo) {
       if (this.undoTimer !== null) window.clearTimeout(this.undoTimer);
@@ -470,8 +480,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
       if (this.composing || this.sending || !(event.target instanceof HTMLFormElement)) return;
       const selected = new FormData(event.target).getAll('recipient');
       const addresses = item.recipients
-        .filter(recipient => this.isFailedRecipient(recipient) && selected.includes(recipient.address))
-        .map(recipient => recipient.address);
+        .filter(recipient => this.isFailedRecipient(recipient) && selected.includes(recipient.address));
       if (!addresses.length) {
         this.sentStatus = 'Select at least one failed recipient.';
         return;
@@ -485,7 +494,11 @@ function inboxState(): InboxState & ThisType<InboxState> {
         this.sentStatus = '';
         if (this.composing) return;
         this.resetComposer();
-        this.to = addresses.join(', '); this.subject = item.subject; this.message = body.text;
+        for (const role of ['to', 'cc', 'bcc'] as const) {
+          this[role] = addresses.filter(recipient => recipient.role === role)
+            .map(recipient => recipient.address).join(', ');
+        }
+        this.subject = item.subject; this.message = body.text;
         await this.openComposer();
       } catch {
         if (epoch === this.epoch && selection === this.sentSelection) {
@@ -499,7 +512,9 @@ function inboxState(): InboxState & ThisType<InboxState> {
       if (!this.sendKey) {
         this.sendPayload = JSON.stringify({
           tenantId: this.account.tenantId, accountId: this.account.accountId,
-          recipients: this.to.split(',').map(address => address.trim()),
+          recipients: recipientAddresses(this.to),
+          cc: recipientAddresses(this.cc),
+          bcc: recipientAddresses(this.bcc),
           subject: this.subject, message: this.message
         });
         this.sendKey = Array.from(crypto.getRandomValues(new Uint8Array(16)),
