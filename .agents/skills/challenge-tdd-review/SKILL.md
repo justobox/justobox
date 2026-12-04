@@ -5,9 +5,7 @@ description: Challenge proposed work against existing code and documentation, im
 
 # Challenge, implement, and review
 
-The primary agent owns the task from initial assessment through fixes and final verification. One reviewer agent returns feedback to that same implementer. Finish only when the requested outcome and applicable verification and review gates are satisfied.
-
-Setup worktree as `worktree-<root_folder_name>-YYYY-MM-DD-<feature>/`.
+The primary agent owns the task from initial assessment through fixes and final verification. Reuse created branch and worktree for you if you found you are running in one. One reviewer agent returns feedback to that same implementer. Finish only when the requested outcome and applicable verification and review gates are satisfied.
 
 ## Challenge before changing
 
