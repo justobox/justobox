@@ -31,6 +31,36 @@ Use Alpine.js for the web interface and Rust for the backend. Add an authenticat
 
 Validate undo for creation, rename, move/drop, deletion, and account removal, including keyboard and visible controls, expiry, retries, authorization changes, and concurrent edits. Check live updates after reconnect and revocation, and ensure that email HTML is never evaluated as Alpine.js templates or directives. Deliver these capabilities with the corresponding mail, calendar, drive, and account-management increments; they are not already implemented by the proposed event log.
 
+## Mail UI improvements
+
+- [ ] **Stable layout.** Remove transient progress rows that push content down. Keep the current message list and selection visible during background updates. Use existing controls or reserved space for necessary status and actionable errors. Check that controls and message content stay in place during a delayed refresh, a live update, and a send attempt.
+- [ ] **Stable mail URLs.** Start with `/mail`. Use `/mail/<folder>` for folder views and `/mail/message/<message-id>` as the canonical message URL, keyed by an immutable internal message ID. Resolve the current folder when opening the message. Verify that a saved link still opens the same message after a folder move, along with refresh, browser back and forward, and returning to the requested view after sign-in. Handle missing or inaccessible messages without exposing private data.
+- [ ] **Password visibility and limit.** Put a keyboard-accessible eye toggle at the right edge of the password field on setup and sign-in, with an accessible name and a pressed state when the password is visible. Keep setup’s existing 1,024-byte maximum visible and add it to sign-in. Check the boundary with multibyte passwords so browser feedback agrees with server validation.
+- [ ] **Devices and sign-ins.** Move session details, revocation controls, and recent authentication events to a dedicated authenticated page. Provide a stable URL, a clear way back to mail, and preserve the existing revocation behavior.
+- [ ] **Composer actions.** Review the reported four-button cluster around Send at desktop and narrow widths. Keep Send primary, make Close secondary, and show retry and Undo only when applicable. Check that keyboard navigation and recovery after a failed or uncertain send still work.
+
+### Planned browser routes
+
+| URL | Page and navigation |
+| --- | --- |
+| `/` | Entry point. Send signed-in users to `/mail` and other users to `/sign-in`. |
+| `/sign-in` | Sign in and find account-recovery help. After sign-in, return to the requested internal page or open `/mail`. |
+| `/setup` | Create the administrator account using the one-time setup link. On success, offer **Continue to mail** and **Set up domain**. |
+| `/reset-password` | Set a new administrator password using the one-time reset link. On success, offer **Sign in**. Keep previously issued reset links working until they expire. |
+| `/setup/domain` | Administrator-only domain and DNS setup. Bookmarkable and available after first run. |
+| `/mail` | Mail entry point. Open `/mail/inbox`. |
+| `/mail/inbox`, `/mail/sent` | Folder views under `/mail/<folder>`. Reserve `message` as a route segment when adding custom folders. |
+| `/mail/message/<message-id>` | Open the message by its immutable internal ID and resolve its current folder. The same link works after a move. |
+| `/settings/security` | Signed-in user's devices and recent sign-ins, with session revocation and a link back to mail. |
+
+Verify direct navigation, refresh, browser back and forward, and sign-in return for protected pages. Accept only known same-origin page paths as sign-in return targets and check access to the page and its data. Strip one-time credentials from the visible URL after reading the link and exclude them from return targets. Keep Compose within mail for now.
+
+## First-run domain setup
+
+- [ ] **Give domain setup its own page.** After administrator creation, show that the account is ready and provide clear actions to continue to mail or open **Set up domain**. Plan a stable `/setup/domain` route that administrators can revisit after sign-in. Keep one-time setup and reset tokens out of that route.
+- [ ] **Start from the configured TLS/ACME hostname.** Prefill the hostname from the deployment configuration used for the certificate. Show it as the service hostname and let the administrator confirm the mail domain and DNS zone separately when they differ, such as `mail.example.org` and `example.org`. When no hostname is configured, ask the administrator to enter it. The administrator’s email suffix plays no role in the default.
+- [ ] **Make DNS setup actionable.** For the selected incoming gateway and outgoing relay, show applicable records with copyable type, name, value, and priority where relevant. Identify who supplies each value, show which checks are pending or failing, and give a next action for each failure. Keep the existing warning about preserving current MX records until the replacement gateway is ready. Verify a first run with a different administrator email domain, a reload of the domain page, and recovery from missing or incorrect DNS records.
+
 ## Where we are
 
 **Stages 1 and 2 (local mailbox) are complete for local development.** Password sign-in, the read-only browser inbox, attachment downloads and live hints have [acceptance evidence](browser-inbox.md#verification-and-review-closure). The next milestone is stage 3: controlled Internet delivery with TLS, submission and an outbound queue. Justobox is not yet ready for Internet mail or hosted customers.
