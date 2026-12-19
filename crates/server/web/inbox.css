@@ -13,8 +13,18 @@ section, article { min-width: 0; }
 .dns-setup code, #records-heading { overflow-wrap: anywhere; }
 label { display: block; margin-bottom: 1rem; } input { display: block; box-sizing: border-box; width: 100%; padding: .6rem; }
 textarea { display: block; box-sizing: border-box; width: 100%; padding: .6rem; resize: vertical; }
+.password-field { position: relative; }
+.password-field input { padding-inline-end: 3rem; }
+.password-field button { position: absolute; inset-block: .2rem; inset-inline-end: .2rem; }
+.password-field button[aria-pressed="true"] { background: #e2eff1; }
+.eye { display: block; width: 1rem; height: .7rem; border: 1px solid; border-radius: 65%; }
+.eye::after { content: ''; display: block; width: .32rem; height: .32rem; margin: .19rem auto; border-radius: 50%; background: currentColor; }
 button, input, textarea { font: inherit; } button { cursor: pointer; padding: .4rem .8rem; border: 1px solid #8b9ca7; border-radius: .25rem; background: white; color: #172b38; }
 button:disabled { cursor: default; opacity: .55; } :focus-visible { outline: 3px solid #007e85; outline-offset: 3px; }
+.primary { min-inline-size: 8rem; background: #006b71; border-color: #006b71; color: white; }
+.send-feedback { display: flex; align-items: flex-start; gap: .75rem; block-size: 4.5rem; overflow: auto; }
+.send-feedback p { margin: 0; overflow-wrap: anywhere; }
+.move-feedback { min-block-size: 1.5rem; margin-block: .25rem; }
 nav { display: flex; gap: .75rem; flex-wrap: wrap; align-items: center; } nav span { margin-right: auto; }
 .mail { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr); gap: 1.5rem; margin: 1rem 0; }
 .mail > * { background: white; padding: 1rem; border-radius: .5rem; }

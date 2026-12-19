@@ -10,16 +10,31 @@ mod content;
 mod events;
 mod http;
 mod jmap;
+mod mail_folders;
 mod setup;
 mod web_connection;
 
-const SCHEMA_VERSION: i32 = 17;
+const SCHEMA_VERSION: i32 = 18;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
 fn migrate() -> Result<(), Error> {
     let mut db = database::connect(database::Role::Migrator, database::Application::Migrate)?;
     let mut transaction = db.transaction()?;
+    apply_schema(&mut transaction)?;
+    transaction.execute(
+        "INSERT INTO justobox.outbound_policy(undo_seconds,sent_retention_days) VALUES($1,$2)
+         ON CONFLICT(singleton) DO NOTHING",
+        &[
+            &configuration::SEND_UNDO_SECONDS,
+            &configuration::SENT_RETENTION_DAYS,
+        ],
+    )?;
+    transaction.commit()?;
+    setup::announce(&mut db)
+}
+
+fn apply_schema(transaction: &mut postgres::Transaction<'_>) -> Result<(), Error> {
     transaction.batch_execute(include_str!("../../../migrations/001_foundation.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/002_mailbox.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/003_authentication.sql"))?;
@@ -44,17 +59,13 @@ fn migrate() -> Result<(), Error> {
     transaction.batch_execute(include_str!(
         "../../../migrations/016_account_address_validation.sql"
     ))?;
-    transaction.batch_execute(include_str!("../../../migrations/017_sent_recipient_roles.sql"))?;
-    transaction.execute(
-        "INSERT INTO justobox.outbound_policy(undo_seconds,sent_retention_days) VALUES($1,$2)
-         ON CONFLICT(singleton) DO NOTHING",
-        &[
-            &configuration::SEND_UNDO_SECONDS,
-            &configuration::SENT_RETENTION_DAYS,
-        ],
-    )?;
-    transaction.commit()?;
-    setup::announce(&mut db)
+    transaction.batch_execute(include_str!(
+        "../../../migrations/017_sent_recipient_roles.sql"
+    ))?;
+    transaction.batch_execute(include_str!(
+        "../../../migrations/018_browser_mail_folders.sql"
+    ))?;
+    Ok(())
 }
 
 fn ready() -> bool {

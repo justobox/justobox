@@ -74,7 +74,12 @@ fn cookie(token: &str, clear: bool, origin: &Origin) -> String {
 pub(crate) fn accepts_post(path: &str) -> bool {
     matches!(
         path,
-        "/session" | "/session/logout" | "/sessions/revoke" | "/setup" | "/setup/dns"
+        "/session"
+            | "/session/logout"
+            | "/sessions/revoke"
+            | "/setup"
+            | "/setup/dns"
+            | "/mail-data/move"
     )
 }
 
@@ -100,6 +105,7 @@ pub(crate) fn post(stream: &mut Connection, request: &Request, origin: &Origin) 
     match request.path.as_str() {
         "/setup" => register(&body),
         "/setup/dns" => dns_guidance(&body),
+        "/mail-data/move" => crate::mail_folders::move_message(request, &body),
         _ => account_post(stream, request, origin, &body),
     }
 }

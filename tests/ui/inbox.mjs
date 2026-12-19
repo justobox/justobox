@@ -29,6 +29,41 @@ async function rejectsBadPassword() {
     await page.getByRole('status').filter({ hasText: 'Check your username and password' }).waitFor();
     assert.equal(await page.getByLabel('Password', { exact: true }).inputValue(), '');
 }
+async function togglesPasswordWithKeyboard() {
+    const password = page.getByLabel('Password', { exact: true });
+    const toggle = page.getByRole('button', { name: 'Show password' });
+    await toggle.waitFor({ timeout: 2000 });
+    await password.focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await toggle.evaluate(button => button === document.activeElement), true);
+    await page.keyboard.press('Space');
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+    assert.equal(await password.getAttribute('type'), 'text');
+    await page.keyboard.press('Space');
+    assert.equal(await password.getAttribute('type'), 'password');
+}
+async function passwordVisibilityAndByteLimit() {
+    await page.goto(config.url);
+    await togglesPasswordWithKeyboard();
+    await signIn(page, 'one@example.test', 'é'.repeat(513));
+    await page.getByRole('status').filter({ hasText: '1,024 bytes' }).waitFor();
+    await signIn(page, 'one@example.test', 'é'.repeat(512));
+    await page.getByRole('status').filter({ hasText: 'Check your username and password' }).waitFor();
+}
+async function setupPasswordVisibilityAndByteLimit() {
+    await page.goto(new URL('/setup#' + 'a'.repeat(64), config.url).href);
+    await togglesPasswordWithKeyboard();
+    await page.getByLabel('Email', { exact: true }).fill('setup@example.test');
+    const password = page.getByLabel('Password', { exact: true });
+    const submit = page.getByRole('button', { name: 'Create account' });
+    await password.fill('é'.repeat(513));
+    await submit.click();
+    await page.getByRole('status').filter({ hasText: 'Choose a password between 12 and 1,024 bytes.' }).waitFor();
+    await password.fill('é'.repeat(512));
+    const request = page.waitForRequest(candidate => candidate.method() === 'POST' && new URL(candidate.url()).pathname === '/setup');
+    await submit.click();
+    await request;
+}
 async function signInRetryKeepsKeyUntilAResponseIsDefinitive() {
     const keys = [];
     const guidance = 'Open http://127.0.0.1:8080/ to use this inbox.';
@@ -74,14 +109,36 @@ async function readsAndDownloads() {
         parts.push(part);
     assert.deepEqual(Buffer.concat(parts), Buffer.from([0, 255, 128, 65, 66, 67]));
 }
+async function keepsTheOpenMessageDuringRefresh() {
+    const inbox = page.getByRole('region', { name: 'Inbox messages' });
+    const body = page.getByRole('article', { name: 'Message' }).locator('pre');
+    const selected = await body.textContent();
+    assert.ok(selected?.includes('Hello inbox'));
+    const messages = await inbox.locator('.message').allTextContents();
+    const held = await holdNextInboxResponse();
+    try {
+        await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+        await held.arrived;
+        assert.equal(await inbox.isVisible(), true);
+        assert.equal(await body.isVisible(), true);
+        assert.deepEqual(await inbox.locator('.message').allTextContents(), messages);
+        assert.equal(await body.textContent(), selected);
+    }
+    finally {
+        held.release();
+        await held.finished;
+        await page.unrouteAll({ behavior: 'wait' });
+    }
+    await page.waitForFunction(() => window.Alpine.$data(document.querySelector('main')).refreshing === false);
+}
 async function rejectsMalformedServerData() {
-    await page.route('**/jmap', async (route) => {
+    await page.route('**/mail-data/inbox', async (route) => {
         await route.fulfill({ status: 200, contentType: 'application/json',
-            body: JSON.stringify({ methodResponses: [['Email/query', { ids: { unexpected: true } }, 'inbox']] }) });
+            body: JSON.stringify({ messages: { unexpected: true }, hasMore: false }) });
     });
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
     await page.getByRole('status').filter({ hasText: 'Unable to read inbox. Please retry.' }).waitFor();
-    await page.unroute('**/jmap');
+    await page.unroute('**/mail-data/inbox');
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
     await page.getByRole('status').filter({ hasText: 'Unable to read inbox. Please retry.' }).waitFor({ state: 'hidden' });
     await page.locator('.message').first().waitFor();
@@ -314,11 +371,16 @@ async function keepsTheDraftEditableWhenTheQueueIsFull() {
     await page.route('**/compose', route => route.fulfill({ status: 429, body: full }));
     try {
         await page.getByRole('button', { name: 'Compose', exact: true }).click();
+        await page.getByRole('status').filter({ hasText: 'At most' }).waitFor();
         await page.getByLabel('To', { exact: true }).fill('remote@example.net');
         const message = page.getByRole('textbox', { name: 'Message', exact: true });
         await message.fill('Keep this draft');
+        const documentTop = () => message.evaluate(field => field.getBoundingClientRect().top + window.scrollY);
+        const before = await documentTop();
         await page.getByRole('button', { name: 'Send', exact: true }).click();
         await page.getByRole('status').filter({ hasText: full }).waitFor({ timeout: 5000 });
+        assert.equal(await documentTop(), before);
+        assert.equal(await page.getByRole('group', { name: 'Send status' }).getAttribute('tabindex'), '0');
         assert.equal(await message.inputValue(), 'Keep this draft');
         assert.equal(await message.isEditable(), true);
         await page.getByRole('button', { name: 'Close', exact: true }).click();
@@ -445,6 +507,92 @@ async function ignoresSentDataForAnotherAccount() {
         await page.unroute(list);
     }
 }
+async function roundTripThroughArchive(bookmark, restoreLabel, contents) {
+    const archive = page.getByRole('region', { name: 'Archived messages' });
+    await page.getByRole('button', { name: 'Move to Archive' }).click();
+    await archive.waitFor();
+    await page.getByRole('status').filter({ hasText: 'Moved to Archive.' }).waitFor();
+    const id = new URL(bookmark).pathname.split('/').at(-1);
+    await archive.getByRole('button', { name: id, exact: true }).waitFor();
+    assert.equal(page.url(), bookmark);
+    if (restoreLabel === 'Restore to Inbox')
+        await archivedInboxCopyRemainsReadableInJmap(id);
+    await page.reload();
+    await page.getByRole('article', { name: 'Message' }).getByText(contents, { exact: false }).waitFor();
+    await page.getByRole('button', { name: restoreLabel }).click();
+    await page.getByRole('status').filter({ hasText: 'Restored to the original folder.' }).waitFor();
+    assert.equal(page.url(), bookmark);
+    assert.equal(await archive.isVisible(), false);
+}
+async function archivedInboxCopyRemainsReadableInJmap(id) {
+    const placement = await (await context.request.get(config.url + '/mail-data/message/' + id)).json();
+    const response = await context.request.post(config.url + '/jmap', {
+        headers: { Origin: new URL(config.url).origin },
+        data: {
+            using: ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail'],
+            methodCalls: [['Email/get', { accountId: placement.accountId, ids: [placement.localId] }, 'archived']],
+        },
+    });
+    assert.equal(response.status(), 200);
+    const reply = (await response.json()).methodResponses[0][1];
+    assert.equal(reply.list[0]?.id, placement.localId);
+    assert.deepEqual(reply.notFound, []);
+}
+async function archivedCopiesKeepTheirBookmarks() {
+    const sent = page.getByRole('region', { name: 'Sent messages' });
+    await page.getByRole('button', { name: 'Sent', exact: true }).click();
+    await sent.getByRole('button', { name: 'Sent from the inbox' }).click();
+    await sent.getByText('Hello from the composer', { exact: true }).waitFor();
+    const sentBookmark = page.url();
+    assert.match(sentBookmark, /\/mail\/message\/[1-9][0-9]*$/);
+    await roundTripThroughArchive(sentBookmark, 'Restore to Sent', 'Hello from the composer');
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: 'Signed out.' }).waitFor();
+    await signIn(page, 'one@example.test');
+    await page.waitForURL('**/mail/inbox');
+    const inbox = page.getByRole('region', { name: 'Inbox messages' });
+    const article = page.getByRole('article', { name: 'Message' });
+    await inbox.locator('.message').first().click();
+    await page.getByRole('button', { name: 'Move to Archive' }).waitFor();
+    const inboxBookmark = page.url();
+    const text = (await article.locator('pre').textContent())?.trim() ?? '';
+    assert.ok(text);
+    assert.notEqual(inboxBookmark, sentBookmark);
+    await roundTripThroughArchive(inboxBookmark, 'Restore to Inbox', text);
+    await page.goBack();
+    await page.waitForURL('**/mail/inbox');
+    await page.goForward();
+    await page.waitForURL(inboxBookmark);
+    await article.getByText(text, { exact: false }).waitFor();
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: 'Signed out.' }).waitFor();
+    await page.goto(inboxBookmark);
+    await page.waitForURL('**/sign-in?next=*');
+    await signIn(page, 'one@example.test');
+    await page.waitForURL(inboxBookmark);
+    await article.getByText(text, { exact: false }).waitFor();
+}
+async function inaccessibleBookmarksDoNotExposeOrMoveMail() {
+    const bookmark = page.url();
+    const id = new URL(bookmark).pathname.split('/').at(-1);
+    const sibling = await browser.newContext();
+    try {
+        const other = await sibling.newPage();
+        await other.goto(bookmark);
+        await other.waitForURL('**/sign-in?next=*');
+        await signIn(other, 'other@example.test');
+        await other.getByRole('status').filter({ hasText: 'Message unavailable.' }).waitFor();
+        assert.equal(other.url(), bookmark);
+        const move = await sibling.request.post(new URL('/mail-data/move', bookmark).href, {
+            headers: { Origin: new URL(bookmark).origin },
+            data: { id, folder: 'archive' },
+        });
+        assert.equal(move.status(), 404);
+    }
+    finally {
+        await sibling.close();
+    }
+}
 async function holdNextInboxResponse() {
     let release;
     const ready = new Promise(resolve => { release = resolve; });
@@ -453,7 +601,7 @@ async function holdNextInboxResponse() {
     let finished;
     const completed = new Promise(resolve => { finished = resolve; });
     let held = false;
-    await page.route('**/jmap', async (route) => {
+    await page.route('**/mail-data/inbox', async (route) => {
         if (held) {
             await route.continue();
             return;
@@ -473,11 +621,16 @@ async function holdNextInboxResponse() {
 }
 try {
     const scenarios = [
-        ['password rejection', rejectsBadPassword], ['sign-in retry', signInRetryKeepsKeyUntilAResponseIsDefinitive], ['read and download', readsAndDownloads],
+        ['setup password visibility and byte limit', setupPasswordVisibilityAndByteLimit],
+        ['password rejection', rejectsBadPassword], ['password visibility and byte limit', passwordVisibilityAndByteLimit],
+        ['sign-in retry', signInRetryKeepsKeyUntilAResponseIsDefinitive], ['read and download', readsAndDownloads],
+        ['delayed refresh', keepsTheOpenMessageDuringRefresh],
         ['malformed server data', rejectsMalformedServerData], ['serialized sign-out', preventsDuplicateSignOut],
         ['reconnect', reconnectsAndReceivesMail], ['device revocation', revokesOtherDevices],
         ['account switch', clearsPrivateStateWhenAnotherTabChangesAccount], ['late response', discardsLateMailAfterSignOut], ['queue readiness', showsQueuedMailWhenTheWorkerHasNotPolledRecently], ['other account queue status', ignoresQueueStatusForAnAccountInAnotherTab], ['queue full', keepsTheDraftEditableWhenTheQueueIsFull], ['compose retry', composesAndRetriesAfterLostReply],
-        ['undo outcome', reportsTheActualUndoOutcome], ['retry selected', preparesANewSendForSelectedFailedRecipients], ['sent copy', readsTheSentCopy], ['foreign sent response', ignoresSentDataForAnotherAccount]
+        ['undo outcome', reportsTheActualUndoOutcome], ['retry selected', preparesANewSendForSelectedFailedRecipients], ['sent copy', readsTheSentCopy], ['foreign sent response', ignoresSentDataForAnotherAccount],
+        ['message bookmarks across moves', archivedCopiesKeepTheirBookmarks],
+        ['inaccessible bookmark', inaccessibleBookmarksDoNotExposeOrMoveMail],
     ];
     for (const [name, run] of scenarios) {
         console.error(`UI: ${name}`);
