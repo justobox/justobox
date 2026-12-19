@@ -17,7 +17,12 @@
       <h2>Sign in</h2>
       <form x-on:submit.prevent="signIn($event)" x-on:input="loginKey = null">
         <label>Username <input name="username" x-bind:readonly="busy" autocomplete="username" required maxlength="254"></label>
-        <label>Password <input name="password" x-bind:readonly="busy" type="password" autocomplete="current-password" required maxlength="1024"></label>
+        <label for="password">Password</label>
+        <div class="password-field">
+          <input id="password" name="password" x-bind:readonly="busy" type="password" x-bind:type="passwordVisible ? 'text' : 'password'" autocomplete="current-password" required aria-describedby="password-help">
+          <button type="button" aria-label="Show password" aria-controls="password" x-bind:aria-pressed="passwordVisible" x-on:click="togglePassword"><span class="eye" aria-hidden="true"></span></button>
+        </div>
+        <p id="password-help">Maximum 1,024 bytes.</p>
         <button type="submit" x-bind:disabled="busy || pendingLogout">Sign in</button>
       </form>
       <template x-if="pendingLogout"><button x-on:click="signOut" x-bind:disabled="signingOut">Retry sign-out</button></template>
@@ -27,8 +32,10 @@
     <section>
       <nav aria-label="Account"><span x-text="accountLabel"></span><button x-on:click="openComposer">Compose</button><button x-on:click="refresh">Refresh</button><button x-on:click="security">Devices and sign-ins</button><button x-on:click="signOut">Sign out</button></nav>
       <p class="connection" x-text="connection"></p>
-      <template x-if="sendStatus"><p role="status" x-text="sendStatus"></p></template>
-      <template x-if="undoId"><button x-on:click="undoSend" x-bind:disabled="undoBusy || sending">Undo</button></template>
+      <div class="send-feedback" x-bind:tabindex="sendStatus ? 0 : -1" role="group" aria-label="Send status">
+        <p role="status" x-text="sendStatus"></p>
+        <template x-if="undoId"><button x-on:click="undoSend" x-bind:disabled="undoBusy || sending">Undo</button></template>
+      </div>
       <template x-if="composing">
         <section aria-labelledby="compose-title">
           <h2 id="compose-title">Compose</h2>
@@ -39,15 +46,18 @@
             <label>Bcc <input x-model="bcc" x-bind:readonly="sendKey !== null" maxlength="10240"></label>
             <label>Subject <input x-model="subject" x-bind:readonly="sendKey !== null" maxlength="256"></label>
             <label>Message <textarea x-model="message" x-bind:readonly="sendKey !== null" rows="8" maxlength="65536"></textarea></label>
-            <button type="submit" x-bind:disabled="sending || undoBusy" x-text="sendKey && !sending ? 'Retry send' : 'Send'"></button>
+            <button class="primary" type="submit" x-bind:disabled="sending || undoBusy" x-text="sending ? 'Sending…' : sendKey ? 'Retry send' : 'Send'"></button>
             <button type="button" x-on:click="resetComposer" x-bind:disabled="sending">Close</button>
           </form>
         </section>
       </template>
       <nav aria-label="Mail folders">
-        <button x-on:click="showSent = false" x-bind:aria-pressed="!showSent">Inbox</button>
-        <button x-on:click="loadSent()" x-bind:aria-pressed="showSent">Sent</button>
+        <button x-on:click="navigateFolder('inbox')" x-bind:aria-pressed="!showSent && !showArchive">Inbox</button>
+        <button x-on:click="navigateFolder('sent')" x-bind:aria-pressed="showSent">Sent</button>
+        <button x-on:click="navigateFolder('archive')" x-bind:aria-pressed="showArchive">Archive</button>
+        <button x-show="currentMessage" x-on:click="moveMessage" x-bind:disabled="movingMessage" x-text="moveLabel"></button>
       </nav>
+      <p class="move-feedback" role="status" x-text="moveStatus"></p>
       <template x-if="showSent">
         <section aria-label="Sent messages">
           <h2>Sent</h2>
@@ -55,7 +65,7 @@
           <p role="status" x-text="sentStatus"></p>
           <ul><template x-for="item in sentItems" x-bind:key="item.id">
             <li>
-              <button class="message" x-on:click="readSent(item.id)" x-text="item.subject || '(No subject)'"></button>
+              <button class="message" x-on:click="openMessage(item.id, 'sent')" x-text="item.subject || '(No subject)'"></button>
               <time x-bind:datetime="item.sentAt" x-text="item.sentAt"></time>
               <form x-on:submit.prevent="prepareRetry(item, $event)">
                 <ul><template x-for="recipient in item.recipients" x-bind:key="recipient.address">
@@ -80,15 +90,27 @@
         </section>
       </template>
       <div class="mail" x-show="!showSent">
-        <section aria-label="Inbox messages">
+        <section aria-label="Inbox messages" x-show="!showArchive">
           <h2>Inbox</h2>
           <template x-if="empty"><p>No messages on this page.</p></template>
-          <ul><template x-for="id in messages" x-bind:key="id"><li><button class="message" x-on:click="open(id)" x-text="id"></button></li></template></ul>
+          <ul><template x-for="id in messages" x-bind:key="id"><li><button class="message" x-on:click="openMessage(id, 'inbox')" x-text="id"></button></li></template></ul>
           <nav aria-label="Pages"><button x-on:click="previous" x-bind:disabled="!canPrevious">Previous</button><button x-on:click="next" x-bind:disabled="!canNext">Next</button></nav>
+        </section>
+        <section aria-label="Archived messages" x-show="showArchive">
+          <h2>Archive</h2>
+          <p x-show="!archiveItems.length && !archiveLoading">No archived messages on this page.</p>
+          <ul><template x-for="item in archiveItems" x-bind:key="item.id">
+            <li><button class="message" x-on:click="openMessage(item.localId, item.origin)" x-text="item.id"></button></li>
+          </template></ul>
+          <nav aria-label="Archive pages">
+            <button x-on:click="loadArchive()" x-bind:disabled="archiveLoading">Refresh Archive</button>
+            <button x-on:click="pageArchive(-1)" x-bind:disabled="archiveLoading || !archivePosition">Previous</button>
+            <button x-on:click="pageArchive(1)" x-bind:disabled="archiveLoading || !canNextArchive">Next</button>
+          </nav>
         </section>
         <article aria-label="Message">
           <h2 x-text="messageTitle"></h2>
-          <pre x-text="text"></pre>
+          <pre x-text="messageText"></pre>
           <ul><template x-for="attachment in attachments" x-bind:key="attachment.id"><li><a x-bind:href="attachment.downloadUrl" download x-text="attachment.name || 'Download attachment'"></a></li></template></ul>
         </article>
       </div>

@@ -279,7 +279,7 @@ struct AccountResponse<T> {
     data: T,
 }
 
-fn account_response(identity: &auth::Identity, data: impl serde::Serialize) -> Response {
+pub(crate) fn account_response(identity: &auth::Identity, data: impl serde::Serialize) -> Response {
     Response::json(AccountResponse {
         tenant_id: identity.tenant.to_string(),
         account_id: identity.account.to_string(),
@@ -327,6 +327,11 @@ fn asset(request: &Request, assets: &justobox_server::web_assets::Assets) -> Opt
         .path
         .split_once('?')
         .map_or(request.path.as_str(), |(path, _)| path);
+    let path = if path == "/sign-in" || crate::mail_folders::is_mail_page(path) {
+        "/"
+    } else {
+        path
+    };
     let asset = assets.find(path)?;
     let mut response = Response::asset(&asset.body, &asset.content_type);
     response.suppress_body = request.method == "HEAD";
@@ -350,6 +355,14 @@ fn route(request: &Request, assets: &justobox_server::web_assets::Assets) -> Res
         "/account" => account(request),
         "/compose/readiness" => crate::compose::readiness(request),
         "/sent" => sent(request, None),
+        "/sessions" | "/auth/events" => crate::browser::security_state(request),
+        _ => mail_resource(request),
+    }
+}
+
+fn mail_resource(request: &Request) -> Response {
+    match request.path.as_str() {
+        path if path.starts_with("/mail-data/") => crate::mail_folders::get(request),
         path if path.starts_with("/sent/message/") => {
             sent_message(request, &path["/sent/message/".len()..])
         }
@@ -363,7 +376,6 @@ fn route(request: &Request, assets: &justobox_server::web_assets::Assets) -> Res
             Ok(identity) => crate::content::read(path, &identity),
             Err(response) => response,
         },
-        "/sessions" | "/auth/events" => crate::browser::security_state(request),
         _ => Response::text("404 Not Found", "not found\n"),
     }
 }

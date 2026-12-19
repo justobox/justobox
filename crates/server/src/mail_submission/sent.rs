@@ -81,7 +81,7 @@ pub fn list(tenant: i64, account: i64, before: Option<i64>) -> Result<SentList, 
     scope(&mut tx, tenant, account)?;
     let rows = tx.query(
         "SELECT id, to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), subject \
-         FROM justobox.sent_messages WHERE tenant_id=$1 AND account_id=$2 AND created_at >= now()-make_interval(days=>(SELECT sent_retention_days FROM justobox.outbound_policy)) AND ($3::bigint IS NULL OR id<$3) \
+         FROM justobox.sent_messages WHERE tenant_id=$1 AND account_id=$2 AND NOT archived AND created_at >= now()-make_interval(days=>(SELECT sent_retention_days FROM justobox.outbound_policy)) AND ($3::bigint IS NULL OR id<$3) \
          ORDER BY id DESC LIMIT $4",
         &[&tenant, &account, &before, &SENT_PAGE_SIZE],
     )?;

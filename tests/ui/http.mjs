@@ -368,6 +368,17 @@ const cases = [
         },
     },
     {
+        name: 'when_opening_a_bookmarked_mail_message_the_mail_page_loads',
+        run: async (service) => {
+            for (const path of ['/sign-in', '/mail', '/mail/inbox', '/mail/sent', '/mail/archive', '/mail/message/42']) {
+                const response = await service.request('GET', path);
+                assert.ok(response.startsWith('HTTP/1.1 200'), response);
+                assert.ok(response.includes('/assets/inbox.js'));
+            }
+            assert.ok((await service.request('GET', '/mail/message/0042')).startsWith('HTTP/1.1 404'));
+        },
+    },
+    {
         name: 'when_opening_first_run_setup_the_form_has_one_password_and_a_visibility_toggle',
         run: async (service) => {
             const response = await service.request('GET', '/setup');

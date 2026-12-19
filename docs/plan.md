@@ -17,6 +17,8 @@ For paid offerings, price by GB of combined email and drive data, rather than by
 
 ## Web architecture and interaction rules
 
+- [ ] **Enforce ESLint for TypeScript and JavaScript.** Pin the lint toolchain and cover first-party source, scripts, and tests. Exclude vendored files and generated output, which already has a drift check. Provide a documented, repository-managed pre-commit hook that lints staged source files and rejects violations. Run the same ESLint configuration over all first-party sources in CI on pushes and pull requests so enforcement also covers commits made without the local hook. **Complete when** a deliberate violation blocks both a local commit with the hook installed and the CI check, and clean sources pass both.
+
 Use Alpine.js for the web interface and Rust for the backend. Add an authenticated WebSocket connection for live notifications of new email and product events, including calendar changes as that stage arrives. Treat push notifications as prompts to fetch current authorized state through the API; reconnect and resynchronize after missed or duplicate notifications. Bound connections and queued notifications, enforce tenant/account scope, and stop delivery when access is revoked. Review the exact Alpine.js version, its dependencies, and notices before adding web assets. The local [browser inbox](browser-inbox.md) implements these choices for read-only mail; calendar and other product events remain future increments.
 
 - [x] **Migrate first-party JavaScript to TypeScript.** Convert the browser inbox and Playwright UI tests, and require strict type checking for all first-party frontend and JavaScript-toolchain sources. Type UI state, API payloads, and WebSocket events, and validate untrusted data at runtime. Use reviewed Alpine.js as a third-party browser dependency with typed integration. [Sources, validation, and evidence](browser-inbox.md#typescript-sources-and-runtime-validation). Compiled script output stays committed so the Rust build remains Node-free; the static-export item below will replace that with a build-time export.
@@ -34,7 +36,7 @@ Validate undo for creation, rename, move/drop, deletion, and account removal, in
 ## Mail UI improvements
 
 - [ ] **Stable layout.** Remove transient progress rows that push content down. Keep the current message list and selection visible during background updates. Use existing controls or reserved space for necessary status and actionable errors. Check that controls and message content stay in place during a delayed refresh, a live update, and a send attempt.
-- [ ] **Stable mail URLs.** Start with `/mail`. Use `/mail/<folder>` for folder views and `/mail/message/<message-id>` as the canonical message URL, keyed by an immutable internal message ID. Resolve the current folder when opening the message. Verify that a saved link still opens the same message after a folder move, along with refresh, browser back and forward, and returning to the requested view after sign-in. Handle missing or inaccessible messages without exposing private data.
+- [x] **Stable mail URLs.** Start with `/mail`. Use `/mail/<folder>` for folder views and `/mail/message/<message-id>` as the canonical message URL, keyed by an immutable internal message ID. Resolve the current folder when opening the message. Verify that a saved link still opens the same message after a folder move, along with refresh, browser back and forward, and returning to the requested view after sign-in. Handle missing or inaccessible messages without exposing private data.
 - [ ] **Password visibility and limit.** Put a keyboard-accessible eye toggle at the right edge of the password field on setup and sign-in, with an accessible name and a pressed state when the password is visible. Keep setup’s existing 1,024-byte maximum visible and add it to sign-in. Check the boundary with multibyte passwords so browser feedback agrees with server validation.
 - [ ] **Devices and sign-ins.** Move session details, revocation controls, and recent authentication events to a dedicated authenticated page. Provide a stable URL, a clear way back to mail, and preserve the existing revocation behavior.
 - [ ] **Composer actions.** Review the reported four-button cluster around Send at desktop and narrow widths. Keep Send primary, make Close secondary, and show retry and Undo only when applicable. Check that keyboard navigation and recovery after a failed or uncertain send still work.
@@ -49,11 +51,13 @@ Validate undo for creation, rename, move/drop, deletion, and account removal, in
 | `/reset-password` | Set a new administrator password using the one-time reset link. On success, offer **Sign in**. Keep previously issued reset links working until they expire. |
 | `/setup/domain` | Administrator-only domain and DNS setup. Bookmarkable and available after first run. |
 | `/mail` | Mail entry point. Open `/mail/inbox`. |
-| `/mail/inbox`, `/mail/sent` | Folder views under `/mail/<folder>`. Reserve `message` as a route segment when adding custom folders. |
+| `/mail/inbox`, `/mail/sent`, `/mail/archive` | Folder views under `/mail/<folder>`. Reserve `message` as a route segment when adding custom folders. |
 | `/mail/message/<message-id>` | Open the message by its immutable internal ID and resolve its current folder. The same link works after a move. |
 | `/settings/security` | Signed-in user's devices and recent sign-ins, with session revocation and a link back to mail. |
 
 Verify direct navigation, refresh, browser back and forward, and sign-in return for protected pages. Accept only known same-origin page paths as sign-in return targets and check access to the page and its data. Strip one-time credentials from the visible URL after reading the link and exclude them from return targets. Keep Compose within mail for now.
+
+Inbox and Sent copies have immutable IDs in one browser namespace. Received copies use odd IDs and submitted copies use even IDs, derived from their existing storage keys. Archive and restore change browser folder membership. JMAP and POP continue to expose received mail through their existing interfaces. Archived Sent copies retain their retention period and delivery history. Restore a copy to Sent to inspect delivery outcomes or retry failed recipients.
 
 ## First-run domain setup
 
@@ -97,7 +101,7 @@ For each implementation increment, follow the repository's [$challenge-tdd-revie
 
 - [x] **2. Local mailbox — Done for local development.**
 
-  Implement bounded inbound SMTP, recipient validation, durable message acceptance, tenant-scoped mailbox reads, and a minimal authenticated web inbox backed by a JMAP Mail API. Initially keep message bytes and mailbox metadata in one PostgreSQL transaction.
+  Implement bounded inbound SMTP, recipient validation, durable message acceptance, tenant-scoped mailbox reads, an authenticated web inbox, and a JMAP Mail API. Initially keep message bytes and mailbox metadata in one PostgreSQL transaction.
 
   **Complete when:** Deliver a message with an attachment, crash around the commit boundary, and prove every acknowledged message remains readable. Verify another account cannot fetch the message or attachment by identifier. Restore a backup onto an empty instance and repeat the reads.
 
