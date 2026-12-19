@@ -522,7 +522,7 @@ async function roundTripThroughArchive(bookmark: string, restoreLabel: string, c
   await page.getByRole('status').filter({ hasText: 'Restored to the original folder.' }).waitFor();
 
   assert.equal(page.url(), bookmark);
-  assert.equal(await archive.isVisible(), false);
+  await archive.waitFor({ state: 'hidden' });
 }
 
 async function archivedInboxCopyRemainsReadableInJmap(id: string) {
