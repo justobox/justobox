@@ -37,9 +37,46 @@ struct UndoWindow {
     undo_remaining_ms: i32,
 }
 
+pub(super) enum OutboundScope<'a> {
+    Disabled,
+    Sender(&'a str),
+    Domain(&'a str),
+}
+
+impl OutboundScope<'_> {
+    fn allows(&self, address: &str) -> bool {
+        match self {
+            Self::Disabled => false,
+            Self::Sender(sender) => address == *sender,
+            Self::Domain(domain) => address
+                .rsplit_once('@')
+                .is_some_and(|(_, sender_domain)| sender_domain.eq_ignore_ascii_case(domain)),
+        }
+    }
+}
+
+fn outbound_scope<'a>(
+    sender: Option<&'a str>,
+    domain: Result<Option<&'a str>, ()>,
+) -> OutboundScope<'a> {
+    match domain {
+        Ok(Some(domain)) => OutboundScope::Domain(domain),
+        Ok(None) => sender.map_or(OutboundScope::Disabled, OutboundScope::Sender),
+        Err(()) => OutboundScope::Disabled,
+    }
+}
+
 pub fn browser_readiness(session: &str) -> Result<Readiness, BrowserError> {
     let outbound_sender = crate::configuration::outbound_sender().ok();
-    repository::session_readiness(session, outbound_sender.as_deref())
+    let outbound_domain = crate::configuration::outbound_domain();
+    let outbound = outbound_scope(
+        outbound_sender.as_deref(),
+        outbound_domain
+            .as_ref()
+            .map(Option::as_deref)
+            .map_err(|_| ()),
+    );
+    repository::session_readiness(session, &outbound)
 }
 
 pub fn undo(session: &str, id: i64) -> Result<Option<Vec<sent::SentRecipient>>, BrowserError> {
@@ -141,13 +178,15 @@ impl Composition {
         let canonical = serde_json::to_vec(self).map_err(|_| BrowserError::Unavailable)?;
         let fingerprint = ring::digest::digest(&ring::digest::SHA256, &canonical);
         let outbound_sender = crate::configuration::outbound_sender().ok();
-        repository::send(
-            self,
-            session,
-            key,
-            fingerprint.as_ref(),
+        let outbound_domain = crate::configuration::outbound_domain();
+        let outbound = outbound_scope(
             outbound_sender.as_deref(),
-        )
+            outbound_domain
+                .as_ref()
+                .map(Option::as_deref)
+                .map_err(|_| ()),
+        );
+        repository::send(self, session, key, fingerprint.as_ref(), &outbound)
     }
 
     pub(crate) fn render_message(&self, sender: &str) -> Result<String, &'static str> {
@@ -259,13 +298,13 @@ fn readiness(
     tenant: i64,
     account: i64,
     address: &str,
-    outbound_sender: Option<&str>,
+    outbound: &OutboundScope<'_>,
     queue: (QueueUsage, QueueActivity),
 ) -> Readiness {
     Readiness {
         tenant_id: tenant.to_string(),
         account_id: account.to_string(),
-        external_queue_enabled: outbound_sender == Some(address),
+        external_queue_enabled: outbound.allows(address),
         max_recipients: MAX_COMPOSE_RECIPIENTS,
         queue: QueueStatus {
             usage: queue.0,
@@ -321,29 +360,81 @@ mod tests {
     }
 
     #[test]
-    fn configured_sender_can_queue_external_mail() {
-        let status = readiness(1, 1, SENDER, Some(SENDER), Default::default());
+    fn configured_domain_enables_queueing_for_other_accounts_on_that_domain() {
+        let status = readiness(
+            1,
+            2,
+            "other@example.test",
+            &OutboundScope::Domain("EXAMPLE.TEST"),
+            Default::default(),
+        );
 
         assert!(status.external_queue_enabled);
     }
 
     #[test]
+    fn configured_sender_can_queue_external_mail() {
+        let status = readiness(
+            1,
+            1,
+            SENDER,
+            &OutboundScope::Sender(SENDER),
+            Default::default(),
+        );
+
+        assert!(status.external_queue_enabled);
+    }
+
+    #[test]
+    fn configured_domain_does_not_authorize_subdomains() {
+        let status = readiness(
+            1,
+            2,
+            "other@sub.example.test",
+            &OutboundScope::Domain("example.test"),
+            Default::default(),
+        );
+
+        assert!(!status.external_queue_enabled);
+    }
+
+    #[test]
+    fn invalid_domain_disables_external_queueing_without_using_legacy_sender() {
+        let outbound = outbound_scope(Some(SENDER), Err(()));
+        let status = readiness(1, 1, SENDER, &outbound, Default::default());
+
+        assert!(!status.external_queue_enabled);
+    }
+
+    #[test]
     fn another_account_cannot_use_the_configured_senders_queue() {
-        let status = readiness(1, 2, "other@example.test", Some(SENDER), Default::default());
+        let status = readiness(
+            1,
+            2,
+            "other@example.test",
+            &OutboundScope::Sender(SENDER),
+            Default::default(),
+        );
 
         assert!(!status.external_queue_enabled);
     }
 
     #[test]
     fn without_a_configured_sender_external_queueing_is_unavailable() {
-        let status = readiness(1, 1, SENDER, None, Default::default());
+        let status = readiness(1, 1, SENDER, &OutboundScope::Disabled, Default::default());
 
         assert!(!status.external_queue_enabled);
     }
 
     #[test]
     fn compose_readiness_publishes_the_limits_enforced_when_sending() {
-        let status = readiness(1, 1, SENDER, Some(SENDER), Default::default());
+        let status = readiness(
+            1,
+            1,
+            SENDER,
+            &OutboundScope::Sender(SENDER),
+            Default::default(),
+        );
 
         let response = serde_json::to_value(status).unwrap();
 

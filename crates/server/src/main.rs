@@ -146,6 +146,9 @@ fn serve_http() -> Result<(), Error> {
     // Fail fast for missing credentials, while allowing the database to be offline.
     configuration::Database::load()?.password()?;
     let settings = configuration::Http::load()?;
+    if let Err(error) = configuration::outbound_domain() {
+        eprintln!("justobox: browser external queue disabled: {error}");
+    }
     let assets = load_web_assets()?;
     let certificates = if configuration::https_enabled()? {
         if !settings.origin.is_secure() {

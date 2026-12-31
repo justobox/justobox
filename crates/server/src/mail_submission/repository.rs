@@ -1,4 +1,4 @@
-use super::{BrowserError, Composition, Outcome, UndoWindow};
+use super::{BrowserError, Composition, OutboundScope, Outcome, UndoWindow};
 use crate::{database, mailbox::Error};
 use postgres::Transaction;
 
@@ -10,7 +10,7 @@ pub(super) fn send(
     session: &str,
     key: &str,
     fingerprint: &[u8],
-    outbound_sender: Option<&str>,
+    outbound: &OutboundScope<'_>,
 ) -> Result<Outcome, BrowserError> {
     let mut db = database::connect(database::Role::Runtime, database::Application::BrowserSend)?;
     let mut tx = db.transaction()?;
@@ -34,8 +34,7 @@ pub(super) fn send(
     if retained >= MAX_RETAINED_SEND_KEYS {
         return Err(BrowserError::Unavailable);
     }
-    let (mut outcome, send_id) =
-        submit_composition(&mut tx, &sender, composition, outbound_sender)?;
+    let (mut outcome, send_id) = submit_composition(&mut tx, &sender, composition, outbound)?;
     tx.execute(
         "INSERT INTO justobox.browser_send_keys (tenant_id, account_id, key, fingerprint, local_count, queued_count, send_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7)",
@@ -141,7 +140,7 @@ struct BrowserSender {
 
 pub(super) fn session_readiness(
     session: &str,
-    outbound_sender: Option<&str>,
+    outbound: &OutboundScope<'_>,
 ) -> Result<super::Readiness, BrowserError> {
     let mut db = database::connect(
         database::Role::Runtime,
@@ -162,13 +161,7 @@ pub(super) fn session_readiness(
     scope(&mut tx, tenant, account)?;
     let queue = queue_snapshot(&mut tx, tenant, account)?;
     tx.commit()?;
-    Ok(super::readiness(
-        tenant,
-        account,
-        &address,
-        outbound_sender,
-        queue,
-    ))
+    Ok(super::readiness(tenant, account, &address, outbound, queue))
 }
 
 fn queue_snapshot(
@@ -220,14 +213,14 @@ fn submit_composition(
     tx: &mut Transaction<'_>,
     sender: &BrowserSender,
     composition: &Composition,
-    outbound_sender: Option<&str>,
+    outbound: &OutboundScope<'_>,
 ) -> Result<(Outcome, i64), BrowserError> {
     let message = composition
         .render_message(&sender.address)
         .map_err(|_| BrowserError::Unavailable)?;
     let (local, remote) = deliver_local(tx, composition.envelope().collect(), message.as_bytes())?;
     scope(tx, sender.tenant, sender.account)?;
-    let queue_id = queue_browser_send(tx, sender, &remote, message.as_bytes(), outbound_sender)?;
+    let queue_id = queue_browser_send(tx, sender, &remote, message.as_bytes(), outbound)?;
     let send_id = save_sent(
         tx,
         sender,
@@ -252,13 +245,13 @@ fn queue_browser_send(
     sender: &BrowserSender,
     remote: &[String],
     message: &[u8],
-    outbound_sender: Option<&str>,
+    outbound: &OutboundScope<'_>,
 ) -> Result<Option<i64>, BrowserError> {
     if remote.is_empty() {
         return Ok(None);
     }
     reject_missing_local_recipients(tx, remote)?;
-    if outbound_sender != Some(sender.address.as_str()) {
+    if !outbound.allows(&sender.address) {
         return Err(BrowserError::OutboundDisabled);
     }
     enqueue(

@@ -243,6 +243,16 @@ pub(super) fn outbound_sender() -> Result<String, Error> {
     required("JUSTOBOX_OUTBOUND_SENDER")
 }
 
+pub fn outbound_domain() -> Result<Option<String>, Error> {
+    let domain = optional("JUSTOBOX_OUTBOUND_DOMAIN")?;
+    if let Some(domain) = &domain {
+        if crate::smtp::normalize_address(&format!("sender@{domain}")).is_none() {
+            return Err("JUSTOBOX_OUTBOUND_DOMAIN must contain a valid domain".into());
+        }
+    }
+    Ok(domain)
+}
+
 pub(super) fn outbound_token_file() -> Result<PathBuf, Error> {
     path("JUSTOBOX_OUTBOUND_TOKEN_FILE")
 }
