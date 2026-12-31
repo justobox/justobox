@@ -154,10 +154,10 @@ async function rejectsMalformedServerData() {
         await route.fulfill({ status: 200, contentType: 'application/json',
             body: JSON.stringify({ sessions: 'not-a-list' }) });
     });
-    await page.getByRole('button', { name: 'Devices and sign-ins', exact: true }).click();
+    await page.getByRole('link', { name: 'Devices and sign-ins', exact: true }).click();
     await page.getByRole('status').filter({ hasText: 'Unable to read your sessions. Please retry.' }).waitFor();
     await page.unroute('**/sessions');
-    await page.getByRole('button', { name: 'Devices and sign-ins', exact: true }).click();
+    await page.getByRole('link', { name: 'Devices and sign-ins', exact: true }).click();
     await page.locator('[aria-label="Devices and sign-ins"]').waitFor();
     await page.route('**/account', async (route) => {
         await route.fulfill({ status: 200, contentType: 'application/json', body: '{"tenantId":7}' });
@@ -166,8 +166,23 @@ async function rejectsMalformedServerData() {
     await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
     await page.unroute('**/account');
     await page.reload();
+    await page.waitForURL('**/mail/security');
+    await page.getByRole('link', { name: 'Inbox', exact: true }).click();
     await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
     await page.locator('.message').first().waitFor();
+}
+async function ignoresDeviceDataForAnotherAccount() {
+    const identity = await page.evaluate(async () => (await fetch('/account')).json());
+    const foreign = { tenantId: identity.tenantId, accountId: identity.accountId === '1' ? '2' : '1' };
+    await page.route('**/sessions', route => route.fulfill({ json: { ...foreign, sessions: [] } }));
+    try {
+        await page.getByRole('link', { name: 'Devices and sign-ins', exact: true }).click();
+        await page.getByRole('status').filter({ hasText: 'Unable to read your sessions. Please retry.' }).waitFor();
+        await page.getByRole('link', { name: 'Inbox', exact: true }).click();
+    }
+    finally {
+        await page.unroute('**/sessions');
+    }
 }
 async function reconnectsAndReceivesMail() {
     await page.getByText('Live updates connected', { exact: true }).waitFor();
@@ -215,13 +230,23 @@ async function revokesOtherDevices() {
     await second.goto(config.url);
     await signIn(second, 'one@example.test');
     await second.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Devices and sign-ins', exact: true }).click();
+    await page.getByRole('link', { name: 'Devices and sign-ins', exact: true }).click();
+    await page.waitForURL('**/mail/security');
+    await page.reload();
+    await page.getByRole('heading', { name: 'Devices and sign-ins', exact: true }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: 'Inbox', exact: true }).isVisible(), false);
+    await page.getByRole('link', { name: 'Inbox', exact: true }).click();
+    await page.waitForURL('**/mail/inbox');
+    await page.goBack();
+    await page.getByRole('heading', { name: 'Devices and sign-ins', exact: true }).waitFor();
     const device = page.getByRole('listitem').filter({ hasText: 'Justobox second Playwright device' }).filter({ has: page.getByRole('button', { name: 'Revoke session', exact: true }) });
     await device.getByRole('button', { name: 'Revoke session', exact: true }).click();
     await page.getByRole('status').filter({ hasText: 'Session revoked' }).waitFor();
     await second.reload();
     await second.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
     await other.close();
+    await page.getByRole('link', { name: 'Inbox', exact: true }).click();
+    await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
 }
 async function discardsLateMailAfterSignOut() {
     try {
@@ -322,6 +347,20 @@ async function clearsPrivateStateWhenAnotherTabChangesAccount() {
         oldInbox.release();
         await oldInbox.finished;
         await page.unrouteAll({ behavior: 'wait' });
+    }
+}
+async function opensComposerWithoutALocalAddressWarning() {
+    const identity = await page.evaluate(async () => (await fetch('/account')).json());
+    await page.route('**/compose/readiness', route => route.fulfill({ json: {
+            tenantId: identity.tenantId, accountId: identity.accountId, externalQueueEnabled: false, maxRecipients: 40,
+        } }));
+    try {
+        await page.getByRole('button', { name: 'Compose', exact: true }).click();
+        await page.getByText('At most 40 addresses per message.', { exact: true }).waitFor();
+        await page.getByRole('button', { name: 'Close', exact: true }).click();
+    }
+    finally {
+        await page.unroute('**/compose/readiness');
     }
 }
 async function showsQueuedMailWhenTheWorkerHasNotPolledRecently() {
@@ -439,7 +478,7 @@ async function reportsTheActualUndoOutcome() {
     }
 }
 async function readsTheSentCopy() {
-    await page.getByRole('button', { name: 'Sent', exact: true }).click();
+    await page.getByRole('link', { name: 'Sent', exact: true }).click();
     const sent = page.getByRole('region', { name: 'Sent messages' });
     await sent.getByText('two@example.test', { exact: true }).waitFor();
     await sent.getByText('Delivered locally', { exact: true }).waitFor();
@@ -458,7 +497,7 @@ async function preparesANewSendForSelectedFailedRecipients() {
                 }] } }));
     await page.route('**/sent/message/456', route => route.fulfill({ json: { ...scope, text: 'Original body' } }));
     try {
-        await page.getByRole('button', { name: 'Sent', exact: true }).click();
+        await page.getByRole('link', { name: 'Sent', exact: true }).click();
         const sent = page.getByRole('region', { name: 'Sent messages' });
         await sent.getByRole('button', { name: 'Failed send', exact: true }).waitFor();
         await sent.getByText('BCC', { exact: true }).waitFor();
@@ -540,7 +579,7 @@ async function archivedInboxCopyRemainsReadableInJmap(id) {
 }
 async function archivedCopiesKeepTheirBookmarks() {
     const sent = page.getByRole('region', { name: 'Sent messages' });
-    await page.getByRole('button', { name: 'Sent', exact: true }).click();
+    await page.getByRole('link', { name: 'Sent', exact: true }).click();
     await sent.getByRole('button', { name: 'Sent from the inbox' }).click();
     await sent.getByText('Hello from the composer', { exact: true }).waitFor();
     const sentBookmark = page.url();
@@ -626,8 +665,8 @@ try {
         ['sign-in retry', signInRetryKeepsKeyUntilAResponseIsDefinitive], ['read and download', readsAndDownloads],
         ['delayed refresh', keepsTheOpenMessageDuringRefresh],
         ['malformed server data', rejectsMalformedServerData], ['serialized sign-out', preventsDuplicateSignOut],
-        ['reconnect', reconnectsAndReceivesMail], ['device revocation', revokesOtherDevices],
-        ['account switch', clearsPrivateStateWhenAnotherTabChangesAccount], ['late response', discardsLateMailAfterSignOut], ['queue readiness', showsQueuedMailWhenTheWorkerHasNotPolledRecently], ['other account queue status', ignoresQueueStatusForAnAccountInAnotherTab], ['queue full', keepsTheDraftEditableWhenTheQueueIsFull], ['compose retry', composesAndRetriesAfterLostReply],
+        ['other account devices', ignoresDeviceDataForAnotherAccount], ['reconnect', reconnectsAndReceivesMail], ['device revocation', revokesOtherDevices],
+        ['account switch', clearsPrivateStateWhenAnotherTabChangesAccount], ['late response', discardsLateMailAfterSignOut], ['composer without local address warning', opensComposerWithoutALocalAddressWarning], ['queue readiness', showsQueuedMailWhenTheWorkerHasNotPolledRecently], ['other account queue status', ignoresQueueStatusForAnAccountInAnotherTab], ['queue full', keepsTheDraftEditableWhenTheQueueIsFull], ['compose retry', composesAndRetriesAfterLostReply],
         ['undo outcome', reportsTheActualUndoOutcome], ['retry selected', preparesANewSendForSelectedFailedRecipients], ['sent copy', readsTheSentCopy], ['foreign sent response', ignoresSentDataForAnotherAccount],
         ['message bookmarks across moves', archivedCopiesKeepTheirBookmarks],
         ['inaccessible bookmark', inaccessibleBookmarksDoNotExposeOrMoveMail],

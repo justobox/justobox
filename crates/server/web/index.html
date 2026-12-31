@@ -10,7 +10,7 @@
 </head>
 <body>
 <main x-data="inbox">
-  <header><h1>Justobox <span>Local inbox</span></h1></header>
+  <header><h1>Justobox</h1></header>
   <p role="status" aria-live="polite" x-text="status"></p>
   <template x-if="!account">
     <section class="login">
@@ -30,13 +30,13 @@
   </template>
   <template x-if="account">
     <section>
-      <nav aria-label="Account"><span x-text="accountLabel"></span><button x-on:click="openComposer">Compose</button><button x-on:click="refresh">Refresh</button><button x-on:click="security">Devices and sign-ins</button><button x-on:click="signOut">Sign out</button></nav>
+      <nav aria-label="Account"><span x-text="accountLabel"></span><button x-show="!showSecurity" x-on:click="openComposer">Compose</button><button x-on:click="showSecurity ? showLocation() : refresh()">Refresh</button><a href="/mail/security" x-on:click="navigateFolder('security', $event)" x-bind:aria-current="showSecurity ? 'page' : null">Devices and sign-ins</a><button x-on:click="signOut">Sign out</button></nav>
       <p class="connection" x-text="connection"></p>
-      <div class="send-feedback" x-bind:tabindex="sendStatus ? 0 : -1" role="group" aria-label="Send status">
+      <div x-show="!showSecurity" class="send-feedback" x-bind:tabindex="sendStatus ? 0 : -1" role="group" aria-label="Send status">
         <p role="status" x-text="sendStatus"></p>
         <template x-if="undoId"><button x-on:click="undoSend" x-bind:disabled="undoBusy || sending">Undo</button></template>
       </div>
-      <template x-if="composing">
+      <template x-if="composing && !showSecurity">
         <section aria-labelledby="compose-title">
           <h2 id="compose-title">Compose</h2>
           <p x-show="composeReadiness" role="status" x-text="composeReadiness"></p>
@@ -51,78 +51,85 @@
           </form>
         </section>
       </template>
-      <nav aria-label="Mail folders">
-        <button x-on:click="navigateFolder('inbox')" x-bind:aria-pressed="!showSent && !showArchive">Inbox</button>
-        <button x-on:click="navigateFolder('sent')" x-bind:aria-pressed="showSent">Sent</button>
-        <button x-on:click="navigateFolder('archive')" x-bind:aria-pressed="showArchive">Archive</button>
-        <button x-show="currentMessage" x-on:click="moveMessage" x-bind:disabled="movingMessage" x-text="moveLabel"></button>
-      </nav>
-      <p class="move-feedback" role="status" x-text="moveStatus"></p>
-      <template x-if="showSent">
-        <section aria-label="Sent messages">
-          <h2>Sent</h2>
-          <p>Relay acceptance means the relay took responsibility for delivery.</p>
-          <p role="status" x-text="sentStatus"></p>
-          <ul><template x-for="item in sentItems" x-bind:key="item.id">
-            <li>
-              <button class="message" x-on:click="openMessage(item.id, 'sent')" x-text="item.subject || '(No subject)'"></button>
-              <time x-bind:datetime="item.sentAt" x-text="item.sentAt"></time>
-              <form x-on:submit.prevent="prepareRetry(item, $event)">
-                <ul><template x-for="recipient in item.recipients" x-bind:key="recipient.address">
-                  <li>
-                    <template x-if="isFailedRecipient(recipient)">
-                      <label><input type="checkbox" name="recipient" x-bind:value="recipient.address"> <span x-text="recipient.address"></span></label>
-                    </template>
-                    <template x-if="!isFailedRecipient(recipient)"><span x-text="recipient.address"></span></template>
-                    <span x-text="recipient.role.toUpperCase()"></span>
-                    <span x-text="deliveryLabel(recipient)"></span>
-                  </li>
-                </template></ul>
-                <template x-if="hasFailedRecipients(item)"><button type="submit" x-bind:disabled="composing">Resend to selected recipients</button></template>
-              </form>
-            </li>
-          </template></ul>
-          <nav aria-label="Sent pages">
-            <button x-on:click="loadSent()" x-bind:disabled="loadingSent">Refresh Sent</button>
-            <button x-on:click="loadSent(sentNext)" x-bind:disabled="loadingSent || !sentNext">Older messages</button>
-          </nav>
-          <template x-if="sentBody !== null"><pre aria-label="Sent message body" x-text="sentBody"></pre></template>
-        </section>
-      </template>
-      <div class="mail" x-show="!showSent">
-        <section aria-label="Inbox messages" x-show="!showArchive">
-          <h2>Inbox</h2>
-          <template x-if="empty"><p>No messages on this page.</p></template>
-          <ul><template x-for="id in messages" x-bind:key="id"><li><button class="message" x-on:click="openMessage(id, 'inbox')" x-text="id"></button></li></template></ul>
-          <nav aria-label="Pages"><button x-on:click="previous" x-bind:disabled="!canPrevious">Previous</button><button x-on:click="next" x-bind:disabled="!canNext">Next</button></nav>
-        </section>
-        <section aria-label="Archived messages" x-show="showArchive">
-          <h2>Archive</h2>
-          <p x-show="!archiveItems.length && !archiveLoading">No archived messages on this page.</p>
-          <ul><template x-for="item in archiveItems" x-bind:key="item.id">
-            <li><button class="message" x-on:click="openMessage(item.localId, item.origin)" x-text="item.id"></button></li>
-          </template></ul>
-          <nav aria-label="Archive pages">
-            <button x-on:click="loadArchive()" x-bind:disabled="archiveLoading">Refresh Archive</button>
-            <button x-on:click="pageArchive(-1)" x-bind:disabled="archiveLoading || !archivePosition">Previous</button>
-            <button x-on:click="pageArchive(1)" x-bind:disabled="archiveLoading || !canNextArchive">Next</button>
-          </nav>
-        </section>
-        <article aria-label="Message">
-          <h2 x-text="messageTitle"></h2>
-          <pre x-text="messageText"></pre>
-          <ul><template x-for="attachment in attachments" x-bind:key="attachment.id"><li><a x-bind:href="attachment.downloadUrl" download x-text="attachment.name || 'Download attachment'"></a></li></template></ul>
-        </article>
+      <div class="mail-layout">
+        <nav class="folder-pane" aria-label="Mail folders">
+          <ul>
+          <li><a href="/mail/inbox" x-on:click="navigateFolder('inbox', $event)" x-bind:aria-current="!showSecurity && (!showSent && !showArchive) ? 'page' : null">Inbox</a></li>
+          <li><a href="/mail/sent" x-on:click="navigateFolder('sent', $event)" x-bind:aria-current="!showSecurity && (showSent) ? 'page' : null">Sent</a></li>
+          <li><a href="/mail/archive" x-on:click="navigateFolder('archive', $event)" x-bind:aria-current="!showSecurity && (showArchive) ? 'page' : null">Archive</a></li>
+          </ul>
+        </nav>
+        <div x-show="!showSecurity">
+            <button x-show="currentMessage" x-on:click="moveMessage" x-bind:disabled="movingMessage" x-text="moveLabel"></button>
+
+          <p class="move-feedback" role="status" x-text="moveStatus"></p>
+          <template x-if="showSent">
+            <section aria-label="Sent messages">
+              <h2>Sent</h2>
+              <p>Relay acceptance means the relay took responsibility for delivery.</p>
+              <p role="status" x-text="sentStatus"></p>
+              <ul><template x-for="item in sentItems" x-bind:key="item.id">
+                <li>
+                  <button class="message" x-on:click="openMessage(item.id, 'sent')" x-text="item.subject || '(No subject)'"></button>
+                  <time x-bind:datetime="item.sentAt" x-text="item.sentAt"></time>
+                  <form x-on:submit.prevent="prepareRetry(item, $event)">
+                    <ul><template x-for="recipient in item.recipients" x-bind:key="recipient.address">
+                      <li>
+                        <template x-if="isFailedRecipient(recipient)">
+                          <label><input type="checkbox" name="recipient" x-bind:value="recipient.address"> <span x-text="recipient.address"></span></label>
+                        </template>
+                        <template x-if="!isFailedRecipient(recipient)"><span x-text="recipient.address"></span></template>
+                        <span x-text="recipient.role.toUpperCase()"></span>
+                        <span x-text="deliveryLabel(recipient)"></span>
+                      </li>
+                    </template></ul>
+                    <template x-if="hasFailedRecipients(item)"><button type="submit" x-bind:disabled="composing">Resend to selected recipients</button></template>
+                  </form>
+                </li>
+              </template></ul>
+              <nav aria-label="Sent pages">
+                <button x-on:click="loadSent()" x-bind:disabled="loadingSent">Refresh Sent</button>
+                <button x-on:click="loadSent(sentNext)" x-bind:disabled="loadingSent || !sentNext">Older messages</button>
+              </nav>
+              <template x-if="sentBody !== null"><pre aria-label="Sent message body" x-text="sentBody"></pre></template>
+            </section>
+          </template>
+          <div class="mail" x-show="!showSent">
+            <section aria-label="Inbox messages" x-show="!showArchive">
+              <h2>Inbox</h2>
+              <template x-if="empty"><p>No messages on this page.</p></template>
+              <ul><template x-for="id in messages" x-bind:key="id"><li><button class="message" x-on:click="openMessage(id, 'inbox')" x-text="id"></button></li></template></ul>
+              <nav aria-label="Pages"><button x-on:click="previous" x-bind:disabled="!canPrevious">Previous</button><button x-on:click="next" x-bind:disabled="!canNext">Next</button></nav>
+            </section>
+            <section aria-label="Archived messages" x-show="showArchive">
+              <h2>Archive</h2>
+              <p x-show="!archiveItems.length && !archiveLoading">No archived messages on this page.</p>
+              <ul><template x-for="item in archiveItems" x-bind:key="item.id">
+                <li><button class="message" x-on:click="openMessage(item.localId, item.origin)" x-text="item.id"></button></li>
+              </template></ul>
+              <nav aria-label="Archive pages">
+                <button x-on:click="loadArchive()" x-bind:disabled="archiveLoading">Refresh Archive</button>
+                <button x-on:click="pageArchive(-1)" x-bind:disabled="archiveLoading || !archivePosition">Previous</button>
+                <button x-on:click="pageArchive(1)" x-bind:disabled="archiveLoading || !canNextArchive">Next</button>
+              </nav>
+            </section>
+            <article aria-label="Message">
+              <h2 x-text="messageTitle"></h2>
+              <pre x-text="messageText"></pre>
+              <ul><template x-for="attachment in attachments" x-bind:key="attachment.id"><li><a x-bind:href="attachment.downloadUrl" download x-text="attachment.name || 'Download attachment'"></a></li></template></ul>
+            </article>
+          </div>
+        </div>
+        <template x-if="showSecurity">
+          <section aria-label="Devices and sign-ins">
+            <h2>Devices and sign-ins</h2>
+            <p>Sessions expire after 30 days of inactivity or 180 days. Revocation signs out that session.</p>
+            <ul><template x-for="device in devices" x-bind:key="device.id"><li><span x-text="device.browser"></span> · <span x-text="device.ip"></span> · <span x-text="device.lastSeen"></span> <button x-on:click="revoke(device)" x-text="device.current ? 'Sign out this session' : 'Revoke session'"></button></li></template></ul>
+            <h3>Recent authentication events</h3>
+            <ul><template x-for="event in events"><li><span x-text="event.occurredAt"></span> · <span x-text="event.event"></span> · <span x-text="event.browser"></span> · <span x-text="event.ip"></span></li></template></ul>
+          </section>
+        </template>
       </div>
-      <template x-if="showSecurity">
-        <section aria-label="Devices and sign-ins">
-          <h2>Devices and sign-ins</h2>
-          <p>Sessions expire after 30 days of inactivity or 180 days. Revocation signs out that session.</p>
-          <ul><template x-for="device in devices" x-bind:key="device.id"><li><span x-text="device.browser"></span> · <span x-text="device.ip"></span> · <span x-text="device.lastSeen"></span> <button x-on:click="revoke(device)" x-text="device.current ? 'Sign out this session' : 'Revoke session'"></button></li></template></ul>
-          <h3>Recent authentication events</h3>
-          <ul><template x-for="event in events"><li><span x-text="event.occurredAt"></span> · <span x-text="event.event"></span> · <span x-text="event.browser"></span> · <span x-text="event.ip"></span></li></template></ul>
-        </section>
-      </template>
     </section>
   </template>
 </main>

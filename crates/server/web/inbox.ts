@@ -201,7 +201,7 @@ function isSentItem(value: unknown): value is SentItem {
     && Array.isArray(value.recipients) && value.recipients.every(isSentRecipient);
 }
 
-function isCurrentSentResponse(value: unknown, account: Account | null): value is FieldMap {
+function isCurrentAccountResponse(value: unknown, account: Account | null): value is FieldMap {
   return isObject(value) && account !== null
     && value.tenantId === account.tenantId && value.accountId === account.accountId;
 }
@@ -228,7 +228,7 @@ function messageId(id: string, origin: OriginFolder): string {
 }
 
 function isMailPath(path: string): boolean {
-  if (['/mail', '/mail/inbox', '/mail/sent', '/mail/archive'].includes(path)) return true;
+  if (['/mail', '/mail/inbox', '/mail/sent', '/mail/archive', '/mail/security'].includes(path)) return true;
   const id = /^\/mail\/message\/([1-9][0-9]{0,19})$/.exec(path)?.[1];
   return id !== undefined && BigInt(id) <= 18446744073709551614n;
 }
@@ -255,7 +255,7 @@ function isPlacement(value: unknown): value is Placement {
 
 function isFolderPage(value: unknown, account: Account | null, folder: Folder):
     value is FieldMap & { messages: Placement[]; hasMore: boolean } {
-  return isCurrentSentResponse(value, account) && typeof value.hasMore === 'boolean'
+  return isCurrentAccountResponse(value, account) && typeof value.hasMore === 'boolean'
     && Array.isArray(value.messages) && value.messages.every(item => isPlacement(item) && item.folder === folder);
 }
 
@@ -275,7 +275,7 @@ interface InboxState {
   movingMessage: boolean;
   moveStatus: string;
   readonly moveLabel: string;
-  navigateFolder(folder: Folder): Promise<void>;
+  navigateFolder(folder: Folder | 'security', event: MouseEvent): Promise<void>;
   showLocation(reloadFolder?: boolean): Promise<void>;
   openMessage(id: string, origin: OriginFolder): Promise<void>;
   moveMessage(): Promise<void>;
@@ -448,7 +448,9 @@ function inboxState(): InboxState & ThisType<InboxState> {
       }
       return response.json();
     },
-    async navigateFolder(folder) {
+    async navigateFolder(folder, event) {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
       const path = '/mail/' + folder;
       if (location.pathname !== path) history.pushState(null, '', path);
       await this.showLocation();
@@ -460,6 +462,8 @@ function inboxState(): InboxState & ThisType<InboxState> {
       this.sentBody = null; this.moveStatus = ''; this.status = '';
       this.loadingSent = false; this.archiveLoading = false;
       const path = location.pathname;
+      this.showSecurity = path === '/mail/security';
+      if (this.showSecurity) { await this.security(); return; }
       const canonical = path.match(/^\/mail\/message\/([1-9][0-9]*)$/);
       const previous = this.showArchive ? 'archive' : this.showSent ? 'sent' : 'inbox';
       if (path === '/' || path === '/mail') history.replaceState(null, '', '/mail/inbox');
@@ -468,7 +472,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
           ? await this.api('/mail-data/message/' + canonical[1])
           : null;
         if (navigation !== this.navigation) return;
-        if (canonical && (!isCurrentSentResponse(placement, this.account) || !isPlacement(placement)
+        if (canonical && (!isCurrentAccountResponse(placement, this.account) || !isPlacement(placement)
             || placement.id !== canonical[1])) throw new Error('Message unavailable. Return to a mail folder.');
         const folder = isPlacement(placement) ? placement.folder
           : path === '/mail/sent' ? 'sent' : path === '/mail/archive' ? 'archive' : 'inbox';
@@ -503,7 +507,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
       try {
         const reply = await this.api('/mail-data/move', { id: message.id, folder }, epoch);
         if (navigation !== this.navigation || message.id !== this.currentMessage?.id) return;
-        if (!isCurrentSentResponse(reply, this.account) || !isPlacement(reply)
+        if (!isCurrentAccountResponse(reply, this.account) || !isPlacement(reply)
             || reply.id !== message.id || reply.folder !== folder) throw new Error('Invalid move response');
         this.currentMessage = reply;
         this.showSent = folder === 'sent';
@@ -550,7 +554,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
       try {
         const page = await this.api(before ? '/sent/before/' + before : '/sent', undefined, epoch);
         if (epoch !== this.epoch || navigation !== this.navigation) return;
-        if (!isCurrentSentResponse(page, this.account) || !Array.isArray(page.sends) || !page.sends.every(isSentItem)) {
+        if (!isCurrentAccountResponse(page, this.account) || !Array.isArray(page.sends) || !page.sends.every(isSentItem)) {
           throw new Error('Invalid Sent response');
         }
         this.sentItems = page.sends;
@@ -568,7 +572,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
       try {
         const body = await this.api('/sent/message/' + placement.localId, undefined, epoch);
         if (epoch !== this.epoch || selection !== this.sentSelection) return;
-        if (!isCurrentSentResponse(body, this.account) || typeof body.text !== 'string') {
+        if (!isCurrentAccountResponse(body, this.account) || typeof body.text !== 'string') {
           throw new Error('Invalid Sent message');
         }
         this.sentBody = body.text; this.sentStatus = '';
@@ -611,7 +615,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
         const limit = `At most ${maxRecipients} addresses per message.`;
         this.composeReadiness = externalQueueEnabled
           ? `This account can queue mail for external delivery. ${limit}`
-          : `This account can send to local addresses only. ${limit}`;
+          : limit;
         this.composeReadiness += describeQueue(status.queue, externalQueueEnabled);
       } catch {
         if (!request.signal.aborted) {
@@ -676,7 +680,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
       try {
         const body = await this.api('/sent/message/' + item.id, undefined, epoch);
         if (epoch !== this.epoch || selection !== this.sentSelection) return;
-        if (!isCurrentSentResponse(body, this.account) || typeof body.text !== 'string') throw new Error('Invalid Sent message');
+        if (!isCurrentAccountResponse(body, this.account) || typeof body.text !== 'string') throw new Error('Invalid Sent message');
         this.sentStatus = '';
         if (this.composing) return;
         this.resetComposer();
@@ -797,7 +801,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
       finally { this.signingOut = false; }
     },
     async refresh() {
-      if (!this.account) return;
+      if (!this.account || this.showSecurity) return;
       if (this.refreshing) { this.refreshAgain = true; return; }
       this.refreshing = true; const epoch = this.epoch, position = this.position;
       try {
@@ -805,8 +809,11 @@ function inboxState(): InboxState & ThisType<InboxState> {
         if (epoch !== this.epoch || position !== this.position) return;
         if (!isFolderPage(reply, this.account, 'inbox')) throw new Error('Unable to read inbox. Please retry.');
         this.messages = reply.messages.map(message => message.localId);
-        this.inboxMore = reply.hasMore; this.status = '';
-      } catch (error) { if (epoch === this.epoch) this.status = failureMessage(error); }
+        this.inboxMore = reply.hasMore;
+        if (!this.showSecurity) this.status = '';
+      } catch (error) {
+        if (epoch === this.epoch && !this.showSecurity) this.status = failureMessage(error);
+      }
       finally {
         if (epoch === this.epoch) {
           this.refreshing = false;
@@ -830,26 +837,38 @@ function inboxState(): InboxState & ThisType<InboxState> {
       } catch (error) { if (epoch === this.epoch && selection === this.selection) this.status = failureMessage(error); }
     },
     async security() {
-      const epoch = this.epoch;
+      const epoch = this.epoch, navigation = this.navigation;
       try {
         const [sessions, history] = await Promise.all([this.api('/sessions'), this.api('/auth/events')]);
-        if (epoch !== this.epoch) return;
+        if (epoch !== this.epoch || navigation !== this.navigation) return;
         const devices = parseList(sessions, 'sessions', parseDeviceSession);
         const events = parseList(history, 'events', parseAuthEvent);
-        if (devices === null || events === null) throw new Error('Unable to read your sessions. Please retry.');
-        this.devices = devices; this.events = events; this.showSecurity = true;
-      } catch (error) { if (epoch === this.epoch) this.status = failureMessage(error); }
+        if (!isCurrentAccountResponse(sessions, this.account) || !isCurrentAccountResponse(history, this.account)
+            || devices === null || events === null) {
+          throw new Error('Unable to read your sessions. Please retry.');
+        }
+        this.devices = devices; this.events = events;
+      } catch (error) {
+        if (epoch === this.epoch && navigation === this.navigation) this.status = failureMessage(error);
+      }
     },
     async revoke(device) {
       if (device.current) { await this.signOut(); return; }
-      const epoch = this.epoch;
+      const epoch = this.epoch, navigation = this.navigation;
       try {
         await this.api('/sessions/revoke', { id: device.id }, epoch);
-        if (epoch === this.epoch) {
-          await this.security();
-          if (epoch === this.epoch) this.status = 'Session revoked.';
+        if (epoch === this.epoch && this.showSecurity) {
+          const reload = this.showLocation();
+          const reloadNavigation = this.navigation;
+          await reload;
+          if (epoch === this.epoch && reloadNavigation === this.navigation && !this.status) {
+            this.status = 'Session revoked.';
+          }
         }
-      } catch (error) { if (epoch === this.epoch) this.status = failureMessage(error); }
+      } catch (error) {
+        if (epoch === this.epoch && navigation === this.navigation) this.status = failureMessage(error);
+      }
+
     },
     retryLater(epoch, action) {
       this.retry = setTimeout(() => { if (epoch === this.epoch) action(); }, this.retryDelay + Math.random() * RETRY_JITTER_MS);

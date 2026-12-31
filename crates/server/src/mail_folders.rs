@@ -85,7 +85,7 @@ struct Move {
 pub fn is_mail_page(path: &str) -> bool {
     matches!(
         path,
-        "/mail" | "/mail/inbox" | "/mail/sent" | "/mail/archive"
+        "/mail" | "/mail/inbox" | "/mail/sent" | "/mail/archive" | "/mail/security"
     ) || path
         .strip_prefix("/mail/message/")
         .and_then(MessageId::parse)

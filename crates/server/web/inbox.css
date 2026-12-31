@@ -32,3 +32,9 @@ ul { padding-left: 1.4rem; } li { margin-bottom: .6rem; overflow-wrap: anywhere;
 .message { width: 100%; text-align: left; } pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .connection { color: #49616a; } a { color: #006b71; }
 @media (max-width: 640px) { .mail { grid-template-columns: 1fr; } main { padding: 1rem; } }
+.mail-layout { display: grid; grid-template-columns: minmax(9rem, 12rem) minmax(0, 1fr); gap: 1.5rem; }
+.folder-pane { display: block; }
+.folder-pane ul { padding: 0; list-style: none; }
+.folder-pane a { display: block; padding: .4rem .65rem; border-radius: .25rem; }
+.folder-pane a[aria-current="page"] { background: #dcecef; font-weight: 600; }
+@media (max-width: 640px) { .mail-layout { gap: .75rem; grid-template-columns: 7rem minmax(0, 1fr); } }

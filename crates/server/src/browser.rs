@@ -247,14 +247,15 @@ fn revoke(request: &Request, body: &[u8], agent: &str, ip: &str, origin: &Origin
 }
 
 pub(crate) fn security_state(request: &Request) -> Response {
-    if let Err(response) = request.identity() {
-        return response;
-    }
+    let identity = match request.identity() {
+        Ok(identity) => identity,
+        Err(response) => return response,
+    };
     let Some(token) = &request.session else {
         return unauthorized();
     };
     match browser_auth::security_state(token, request.path == "/auth/events") {
-        Ok(body) => Response::json(body),
+        Ok(body) => crate::http::account_response(&identity, body),
         Err(_) => unavailable(),
     }
 }

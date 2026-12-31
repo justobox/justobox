@@ -73,7 +73,7 @@ Each worker serves one account. For another account, run a separate configured w
 
 The composer accepts comma-separated addresses in To, Cc, and Bcc, with a shared recipient limit across the three fields. An address listed more than once receives one copy, with To taking precedence over Cc and Cc over Bcc. Recipients see only To and Cc in the message headers. The sender can see all roles in Sent, and resending to selected failed recipients preserves their roles.
 
-The composer reports the account's external queue eligibility and 40-address limit, including local recipients. Eligible accounts can queue up to 100 pending messages and 100 MiB of queued MIME. If the external queue has insufficient capacity, the whole browser send is rejected and the composer keeps the message so the sender can check Sent and retry. A missing or mismatched sender configuration permits local-only submission. After an external send has been accepted, an unavailable or misconfigured worker leaves it queued for recovery.
+The composer reports the 40-address limit, including local recipients, and displays queue health for accounts with external sending enabled. Eligible accounts can queue up to 100 pending messages and 100 MiB of queued MIME. If the external queue has insufficient capacity, the whole browser send is rejected and the composer keeps the message so the sender can check Sent and retry. A missing or mismatched sender configuration permits local-only submission. After an external send has been accepted, an unavailable or misconfigured worker leaves it queued for recovery.
 
 Reopening the composer checks current queue usage, the age of the oldest queued message, and the number of recipients waiting for another attempt. The activity indicator reflects a successfully committed poll by an account-authorized worker in the last two minutes. It measures worker activity even when the relay is temporarily unreachable, so use the recipient outcomes in Sent to check delivery progress. The status includes counts and elapsed time, with no addresses, message data, or credentials. If activity is missing, the operator can verify the worker's configuration and restart it with the original account's scoped token. Pending recipients keep their retry schedule; recipients already accepted by the relay are tracked separately.
 
@@ -111,6 +111,16 @@ Recipient progress lives in `justobox.outbound_deliveries`, scoped to the queue'
 The mailbox backup fixture still excludes the queue. Restore procedures must keep outbound workers stopped until an operator has reconciled restored pending mail with possible external effects. Do not treat relay delivery as completion of Internet deployment.
 
 Protocol references: [SMTP](https://www.rfc-editor.org/rfc/rfc5321) and [implicit TLS submission](https://www.rfc-editor.org/rfc/rfc8314).
+
+## Testing delivery locally
+
+The default Compose stack can deliver between two enabled Justobox accounts on a reserved test domain such as `example.test`. This exercises Inbox, Compose, and Sent without external delivery. To exercise the outbound worker, run the isolated deployment test with the repository's Rust SMTP relay fixture:
+
+```bash
+cargo test --locked --test deployment outbound::successful_relay_delivery_preserves_dot_lines_and_is_not_sent_again -- --ignored --nocapture
+```
+
+The fixture captures the SMTP message over implicit TLS and verifies that the worker records delivery without sending the accepted message again.
 
 ## Verification
 
