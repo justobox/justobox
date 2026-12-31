@@ -82,7 +82,6 @@
           <template x-if="showSent">
             <section aria-label="Sent messages">
               <h2>Sent</h2>
-              <p>Relay acceptance means the relay took responsibility for delivery.</p>
               <p role="status" x-text="sentStatus"></p>
               <ul><template x-for="item in sentItems" x-bind:key="item.id">
                 <li>

@@ -525,7 +525,8 @@ async function readsTheSentCopy() {
   await page.getByRole('link', { name: 'Sent', exact: true }).click();
   const sent = page.getByRole('region', { name: 'Sent messages' });
   await sent.getByText('two@example.test', { exact: true }).waitFor();
-  await sent.getByText('Delivered locally', { exact: true }).waitFor();
+  assert.equal(await sent.getByText('Delivered locally', { exact: true }).count(), 0);
+  assert.equal(await sent.getByText('Relay acceptance means the relay took responsibility for delivery.', { exact: true }).count(), 0);
   await sent.getByRole('button', { name: 'Sent from the inbox' }).click();
   await sent.getByText('Hello from the composer', { exact: true }).waitFor();
 }

@@ -599,7 +599,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
     },
     deliveryLabel(recipient) {
       switch (recipient.status) {
-        case 'delivered': return recipient.kind === 'local' ? 'Delivered locally' : 'Accepted by relay';
+        case 'delivered': return recipient.kind === 'local' ? '' : 'Accepted by relay';
         case 'pending': return recipient.attempts > 0 ? 'Retrying' : 'Queued';
         case 'failed': return 'Failed or expired';
         case 'cancelled': return 'Cancelled';
