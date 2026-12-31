@@ -125,7 +125,19 @@ fn when_setup_is_closed_setup_link_names_the_administrator_and_offers_a_reset() 
     assert!(!output.contains("/setup#"));
     assert!(output.contains("First-run setup is closed"));
     assert!(output.contains(EMAIL));
-    assert!(output.contains("setup-link --reset"));
+    assert!(output.contains("docker compose run --rm --no-deps migrate setup-link --reset"));
+    assert!(!output.contains("justobox-server setup-link --reset"));
+    let native_output = stack.compose(&[
+        "run",
+        "--rm",
+        "--no-deps",
+        "-e",
+        "JUSTOBOX_DEPLOYMENT=",
+        "migrate",
+        "setup-link",
+    ]);
+    assert!(native_output.contains("justobox-server setup-link --reset"));
+    assert!(!native_output.contains("docker compose run"));
 }
 
 #[test]

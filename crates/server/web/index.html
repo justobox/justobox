@@ -65,7 +65,7 @@
           <ul>
             <li class="folder-row">
               <a href="/mail/inbox" x-on:click="navigateFolder('inbox', $event)" x-bind:aria-current="!showSecurity && (!showSent && !showArchive) ? 'page' : null">Inbox</a>
-              <button class="inbox-refresh" type="button" aria-label="Refresh mail" title="Refresh mail" x-on:click="refreshFolder">
+              <button class="inbox-refresh" type="button" aria-label="Refresh mail" title="Refresh mail" x-on:click="refreshFolder" x-bind:aria-busy="folderRefreshing ? 'true' : 'false'" x-bind:aria-disabled="folderRefreshing ? 'true' : 'false'">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M20 4v5h-5m5 0A8 8 0 0 0 6 6M4 20v-5h5m-5 0a8 8 0 0 0 14 3"/>
                 </svg>

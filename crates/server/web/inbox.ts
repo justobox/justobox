@@ -6,6 +6,7 @@ const SENT_PAGE_SIZE = 25;
 const INITIAL_RETRY_DELAY_MS = 1_000;
 const MAX_RETRY_DELAY_MS = 30_000;
 const RETRY_JITTER_MS = 500;
+const MIN_REFRESH_FEEDBACK_MS = 280;
 
 interface AccountScope {
   tenantId: string;
@@ -359,6 +360,8 @@ interface InboxState {
   prepareRetry(item: SentItem, event: Event): Promise<void>;
   signIn(event: Event): Promise<void>;
   signOut(): Promise<void>;
+  manualRefreshNavigation: number | null;
+  readonly folderRefreshing: boolean;
   refreshFolder(): Promise<void>;
   refresh(): Promise<void>;
   previous(): void;
@@ -397,7 +400,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
     recipientFields: { cc: false, bcc: false },
     messages: [], inboxMore: false, text: '', attachments: [], selected: null, position: 0,
     devices: [], events: [], showSecurity: false, epoch: 0, selection: 0,
-    socket: null, retry: null, retryDelay: INITIAL_RETRY_DELAY_MS, refreshing: false, refreshAgain: false,
+    socket: null, retry: null, retryDelay: INITIAL_RETRY_DELAY_MS, refreshing: false, refreshAgain: false, manualRefreshNavigation: null,
     requests: new AbortController(),
     get messageTitle() {
       const id = this.currentMessage?.id ?? this.selected;
@@ -814,10 +817,25 @@ function inboxState(): InboxState & ThisType<InboxState> {
       catch { this.status = 'Sign-out could not reach the server. Retry sign-out to revoke this session.'; }
       finally { this.signingOut = false; }
     },
+    get folderRefreshing() {
+      if (this.manualRefreshNavigation === this.navigation) return true;
+      if (this.showSent) return this.loadingSent;
+      if (this.showArchive) return this.archiveLoading;
+      return this.refreshing;
+    },
     async refreshFolder() {
-      if (this.showSent) await this.loadSent();
-      else if (this.showArchive) await this.loadArchive();
-      else await this.refresh();
+      if (this.folderRefreshing) return;
+      const navigation = this.navigation;
+      this.manualRefreshNavigation = navigation;
+      const minimum = new Promise<void>(resolve => setTimeout(resolve, MIN_REFRESH_FEEDBACK_MS));
+      try {
+        if (this.showSent) await this.loadSent();
+        else if (this.showArchive) await this.loadArchive();
+        else await this.refresh();
+      } finally {
+        await minimum;
+        if (this.manualRefreshNavigation === navigation) this.manualRefreshNavigation = null;
+      }
     },
     async refresh() {
       if (!this.account || this.showSecurity) return;

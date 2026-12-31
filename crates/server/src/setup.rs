@@ -69,9 +69,12 @@ pub fn announce(db: &mut Client) -> Result<(), crate::Error> {
         } => {
             // Email addresses only; password material never leaves the database.
             println!("First-run setup is closed; instance administrator: {administrators}.");
-            println!(
-                "Forgot the administrator password? Run 'setup-link --reset' to issue a reset link."
-            );
+            let command = if std::env::var("JUSTOBOX_DEPLOYMENT").as_deref() == Ok("compose") {
+                "docker compose run --rm --no-deps migrate setup-link --reset"
+            } else {
+                "justobox-server setup-link --reset"
+            };
+            println!("Forgot the administrator password? Run '{command}' to issue a reset link.");
         }
         repository::SetupState::Closed { administrators: None } => {
             println!("First-run setup is closed; no instance administrator with a password identity is configured.");

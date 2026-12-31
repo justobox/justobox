@@ -116,21 +116,30 @@ async function keepsTheOpenMessageDuringRefresh() {
     const selected = await body.textContent();
     assert.ok(selected?.includes('Hello inbox'));
     const messages = await inbox.locator('.message').allTextContents();
+    const refresh = page.getByRole('button', { name: 'Refresh mail', exact: true });
+    await waitForMailboxSocket();
+    await refresh.and(page.locator('[aria-busy="false"]')).waitFor();
     const held = await holdNextInboxResponse();
     try {
-        await page.getByRole('button', { name: 'Refresh mail', exact: true }).click();
+        await refresh.click();
         await held.arrived;
+        assert.equal(await refresh.getAttribute('aria-busy'), 'true');
+        assert.notEqual(await refresh.locator('svg').evaluate(icon => getComputedStyle(icon).animationName), 'none');
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        assert.equal(await refresh.locator('svg').evaluate(icon => getComputedStyle(icon).animationName), 'none');
+        assert.equal(await refresh.getAttribute('aria-busy'), 'true');
         assert.equal(await inbox.isVisible(), true);
         assert.equal(await body.isVisible(), true);
         assert.deepEqual(await inbox.locator('.message').allTextContents(), messages);
         assert.equal(await body.textContent(), selected);
     }
     finally {
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
         held.release();
-        await held.finished;
         await page.unrouteAll({ behavior: 'wait' });
     }
-    await page.waitForFunction(() => window.Alpine.$data(document.querySelector('main')).refreshing === false);
+    await refresh.and(page.locator('[aria-busy="false"]')).waitFor();
+    assert.equal(await refresh.locator('svg').evaluate(icon => getComputedStyle(icon).animationName), 'none');
 }
 async function rejectsMalformedServerData() {
     await page.route('**/mail-data/inbox', async (route) => {
@@ -185,11 +194,14 @@ async function ignoresDeviceDataForAnotherAccount() {
         await page.unroute('**/sessions');
     }
 }
-async function reconnectsAndReceivesMail() {
+async function waitForMailboxSocket() {
     await page.waitForFunction(() => {
         const socket = window.Alpine.$data(document.querySelector('main')).socket;
         return socket instanceof WebSocket && socket.readyState === WebSocket.OPEN;
     });
+}
+async function reconnectsAndReceivesMail() {
+    await waitForMailboxSocket();
     assert.equal(await page.getByText('Live updates connected', { exact: true }).count(), 0);
     await context.setOffline(true);
     // Reload while offline drops the old document/socket; reconnect must fetch current state.

@@ -43,6 +43,7 @@ services:
     build: .
     command: [migrate]
     environment:
+      JUSTOBOX_DEPLOYMENT: compose
       JUSTOBOX_DB_PASSWORD_FILE: /run/secrets/migrator
       JUSTOBOX_BROWSER_ORIGIN: ${JUSTOBOX_BROWSER_ORIGIN:-}
     secrets: [migrator]

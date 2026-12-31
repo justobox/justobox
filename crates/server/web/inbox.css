@@ -21,6 +21,7 @@ textarea { display: block; box-sizing: border-box; width: 100%; padding: .6rem; 
 .eye::after { content: ''; display: block; width: .32rem; height: .32rem; margin: .19rem auto; border-radius: 50%; background: currentColor; }
 button, input, textarea { font: inherit; } button { cursor: pointer; padding: .4rem .8rem; border: 1px solid #8b9ca7; border-radius: .25rem; background: white; color: #172b38; }
 button:disabled { cursor: default; opacity: .55; } :focus-visible { outline: 3px solid #007e85; outline-offset: 3px; }
+input:focus-visible, textarea:focus-visible { outline-offset: 0; }
 .primary { min-inline-size: 8rem; background: #006b71; border-color: #006b71; color: white; }
 .send-feedback { display: flex; align-items: flex-start; gap: .75rem; block-size: 4.5rem; overflow: auto; }
 .send-feedback p { margin: 0; overflow-wrap: anywhere; }
@@ -45,5 +46,10 @@ a { color: #006b71; }
 .folder-row a { flex: 1; }
 .inbox-refresh { display: inline-grid; place-items: center; padding: .3rem; border-color: transparent; }
 .inbox-refresh:hover { background: #dcecef; }
+.inbox-refresh[aria-busy="true"] { background: #b7d9de; cursor: progress; }
+@keyframes rotate-refresh-icon { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  .inbox-refresh[aria-busy="true"] svg { animation: rotate-refresh-icon .8s linear infinite; }
+}
 .security-page { grid-column: 1 / -1; }
 .recipient-options { display: flex; gap: .5rem; margin-block-end: 1rem; }

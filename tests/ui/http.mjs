@@ -315,6 +315,7 @@ const cases = [
             assert.match(response, /<nav[^>]*aria-label="Mail folders"[^>]*x-show="!showSecurity"/);
             assert.match(response, /<nav[^>]*aria-label="Mail folders"[^>]*>[\s\S]*?aria-label="Refresh mail"[\s\S]*?<\/nav>/);
             assert.doesNotMatch(response, /Refresh (?:Sent|Archive)/);
+            assert.match(response, /<button[^>]*aria-label="Refresh mail"[^>]*x-bind:aria-busy=/);
             for (const field of ['cc', 'bcc']) {
                 assert.ok(response.includes(`aria-controls="compose-${field}"`), `Missing optional ${field} control`);
             }
