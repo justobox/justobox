@@ -30,7 +30,7 @@ fn when_a_user_signs_in_the_persistent_cookie_authorizes_only_their_mailbox() {
     let cookie = browser.cookie("one@example.test");
     assert_eq!(
         browser.request("/account", Some(&cookie), None).json(),
-        json!({"tenantId":"1","accountId":"1"})
+        json!({"tenantId":"1","accountId":"1","email":"one@example.test"})
     );
     let result = browser.jmap(&cookie, json!([["Email/query",{"accountId":"1"},"q"]]));
     assert_eq!(result["methodResponses"][0][1]["ids"], json!([id]));

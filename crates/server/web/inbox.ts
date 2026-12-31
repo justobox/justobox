@@ -7,9 +7,12 @@ const INITIAL_RETRY_DELAY_MS = 1_000;
 const MAX_RETRY_DELAY_MS = 30_000;
 const RETRY_JITTER_MS = 500;
 
-interface Account {
+interface AccountScope {
   tenantId: string;
   accountId: string;
+}
+interface Account extends AccountScope {
+  email: string;
 }
 interface Attachment {
   id: string;
@@ -78,12 +81,17 @@ function failureMessage(error: unknown): string {
 }
 
 /** Untrusted server payloads are validated before they reach UI state. */
-function parseAccount(value: unknown): Account | null {
+function parseAccountScope(value: unknown): AccountScope | null {
   if (!isObject(value)) return null;
   const tenantId: unknown = value['tenantId'], accountId: unknown = value['accountId'];
   return typeof tenantId === 'string' && tenantId.length > 0
       && typeof accountId === 'string' && accountId.length > 0
     ? { tenantId, accountId } : null;
+}
+function parseAccount(value: unknown): Account | null {
+  const scope = parseAccountScope(value);
+  return scope && isObject(value) && typeof value.email === 'string' && value.email.length > 0
+    ? { ...scope, email: value.email } : null;
 }
 function parseAttachment(value: unknown): Attachment | null {
   if (!isObject(value)) return null;
@@ -295,7 +303,6 @@ interface InboxState {
   deliveryLabel(recipient: SentRecipient): string;
   account: Account | null;
   status: string;
-  connection: string;
   busy: boolean;
   pendingLogout: boolean;
   signingOut: boolean;
@@ -333,7 +340,6 @@ interface InboxState {
   refreshing: boolean;
   refreshAgain: boolean;
   requests: AbortController;
-  readonly accountLabel: string;
   readonly messageTitle: string;
   readonly messageText: string;
   readonly empty: boolean;
@@ -342,6 +348,8 @@ interface InboxState {
   init(): Promise<void>;
   clearAccount(): void;
   api(path: string, body?: unknown, epoch?: number): Promise<unknown>;
+  recipientFields: Record<'cc' | 'bcc', boolean>;
+  revealRecipient(field: 'cc' | 'bcc'): void;
   resetComposer(): void;
   sendMail(): Promise<void>;
   offerUndo(undo: SendOutcome['undo']): void;
@@ -351,6 +359,7 @@ interface InboxState {
   prepareRetry(item: SentItem, event: Event): Promise<void>;
   signIn(event: Event): Promise<void>;
   signOut(): Promise<void>;
+  refreshFolder(): Promise<void>;
   refresh(): Promise<void>;
   previous(): void;
   next(): void;
@@ -381,15 +390,15 @@ function inboxState(): InboxState & ThisType<InboxState> {
     togglePassword() { this.passwordVisible = !this.passwordVisible; },
     showSent: false, loadingSent: false, sentItems: [], sentStatus: '',
     sentBody: null, sentSelection: 0, sentNext: null,
-    account: null, status: '', connection: '', busy: false, pendingLogout: false, signingOut: false,
+    account: null, status: '', busy: false, pendingLogout: false, signingOut: false,
     undoId: null, undoBusy: false, undoTimer: null,
     composeReadiness: '', readinessRequest: null, composing: false, sending: false, loginKey: null, sendKey: null, sendStatus: "", sendPayload: null,
     to: "", cc: "", bcc: "", subject: "", message: "",
+    recipientFields: { cc: false, bcc: false },
     messages: [], inboxMore: false, text: '', attachments: [], selected: null, position: 0,
     devices: [], events: [], showSecurity: false, epoch: 0, selection: 0,
     socket: null, retry: null, retryDelay: INITIAL_RETRY_DELAY_MS, refreshing: false, refreshAgain: false,
     requests: new AbortController(),
-    get accountLabel() { return this.account ? `Account ${this.account.accountId}` : ''; },
     get messageTitle() {
       const id = this.currentMessage?.id ?? this.selected;
       return id ? `Message ${id}` : 'Select a message';
@@ -425,7 +434,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
       this.epoch++; this.selection++; this.account = null; this.messages = []; this.inboxMore = false;
       this.refreshing = false; this.refreshAgain = false;
       this.text = ''; this.attachments = []; this.selected = null; this.position = 0;
-      this.devices = []; this.events = []; this.showSecurity = false; this.connection = '';
+      this.devices = []; this.events = []; this.showSecurity = false;
       if (this.retry !== null) clearTimeout(this.retry);
       this.retry = null;
       if (this.socket) { this.socket.onclose = null; this.socket.close(); this.socket = null; }
@@ -607,23 +616,27 @@ function inboxState(): InboxState & ThisType<InboxState> {
         if (!response.ok) throw new Error('Unable to check external sending availability');
         const status: unknown = await response.json();
         if (request.signal.aborted || !isObject(status)) return;
-        const identity = parseAccount(status);
+        const identity = parseAccountScope(status);
         if (!identity || identity.tenantId !== this.account?.tenantId ||
             identity.accountId !== this.account.accountId) throw new Error('Account changed');
-        const { externalQueueEnabled, maxRecipients } = status;
-        if (typeof externalQueueEnabled !== 'boolean' || typeof maxRecipients !== 'number') return;
-        const limit = `At most ${maxRecipients} addresses per message.`;
+        const { externalQueueEnabled } = status;
+        if (typeof externalQueueEnabled !== 'boolean') return;
         this.composeReadiness = externalQueueEnabled
-          ? `This account can queue mail for external delivery. ${limit}`
-          : limit;
-        this.composeReadiness += describeQueue(status.queue, externalQueueEnabled);
+          ? 'This account can queue mail for external delivery.'
+          : '';
+        this.composeReadiness = (this.composeReadiness + describeQueue(status.queue, externalQueueEnabled)).trim();
       } catch {
         if (!request.signal.aborted) {
           this.composeReadiness = 'Could not check external sending availability.';
         }
       }
     },
+    revealRecipient(field) {
+      this.recipientFields[field] = true;
+      void Alpine.nextTick(() => document.getElementById('compose-' + field)?.focus());
+    },
     resetComposer() {
+      this.recipientFields = { cc: false, bcc: false };
       this.readinessRequest?.abort();
       this.readinessRequest = null;
       this.composeReadiness = '';
@@ -688,6 +701,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
           this[role] = addresses.filter(recipient => recipient.role === role)
             .map(recipient => recipient.address).join(', ');
         }
+        this.recipientFields = { cc: Boolean(this.cc), bcc: Boolean(this.bcc) };
         this.subject = item.subject; this.message = body.text;
         await this.openComposer();
       } catch {
@@ -800,6 +814,11 @@ function inboxState(): InboxState & ThisType<InboxState> {
       catch { this.status = 'Sign-out could not reach the server. Retry sign-out to revoke this session.'; }
       finally { this.signingOut = false; }
     },
+    async refreshFolder() {
+      if (this.showSent) await this.loadSent();
+      else if (this.showArchive) await this.loadArchive();
+      else await this.refresh();
+    },
     async refresh() {
       if (!this.account || this.showSecurity) return;
       if (this.refreshing) { this.refreshAgain = true; return; }
@@ -884,6 +903,8 @@ function inboxState(): InboxState & ThisType<InboxState> {
           this.clearAccount(); this.account = identity;
           current = this.epoch;
           await this.showLocation();
+        } else {
+          this.account = identity;
         }
         if (current !== this.epoch) return;
         // No new scoped socket or automatic refresh precedes verified identity.
@@ -899,14 +920,14 @@ function inboxState(): InboxState & ThisType<InboxState> {
       const epoch = this.epoch;
       const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/events`);
       this.socket = socket;
-      socket.onopen = () => { if (epoch === this.epoch) { this.connection = 'Live updates connected'; this.retryDelay = INITIAL_RETRY_DELAY_MS; this.refresh(); } };
+      socket.onopen = () => { if (epoch === this.epoch) { this.retryDelay = INITIAL_RETRY_DELAY_MS; this.refresh(); } };
       socket.onmessage = (event: MessageEvent) => {
         const notice: unknown = event.data;
         if (epoch === this.epoch && notice === 'resync') this.refresh();
       };
       socket.onclose = () => {
         if (epoch !== this.epoch) return;
-        this.socket = null; this.connection = 'Live updates disconnected. Reconnecting…';
+        this.socket = null;
         this.reconcileConnection(epoch);
       };
     }

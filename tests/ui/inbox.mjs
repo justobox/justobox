@@ -90,6 +90,7 @@ async function signInRetryKeepsKeyUntilAResponseIsDefinitive() {
 }
 async function readsAndDownloads() {
     await signIn(page, 'one@example.test');
+    await page.getByRole('navigation', { name: 'Account' }).getByText('one@example.test', { exact: true }).waitFor();
     await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
     const cookie = (await context.cookies()).find(cookie => cookie.name === 'justobox_session');
     assert(cookie !== undefined && cookie.httpOnly && cookie.sameSite === 'Strict');
@@ -117,7 +118,7 @@ async function keepsTheOpenMessageDuringRefresh() {
     const messages = await inbox.locator('.message').allTextContents();
     const held = await holdNextInboxResponse();
     try {
-        await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+        await page.getByRole('button', { name: 'Refresh mail', exact: true }).click();
         await held.arrived;
         assert.equal(await inbox.isVisible(), true);
         assert.equal(await body.isVisible(), true);
@@ -136,10 +137,10 @@ async function rejectsMalformedServerData() {
         await route.fulfill({ status: 200, contentType: 'application/json',
             body: JSON.stringify({ messages: { unexpected: true }, hasMore: false }) });
     });
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await page.getByRole('button', { name: 'Refresh mail', exact: true }).click();
     await page.getByRole('status').filter({ hasText: 'Unable to read inbox. Please retry.' }).waitFor();
     await page.unroute('**/mail-data/inbox');
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await page.getByRole('button', { name: 'Refresh mail', exact: true }).click();
     await page.getByRole('status').filter({ hasText: 'Unable to read inbox. Please retry.' }).waitFor({ state: 'hidden' });
     await page.locator('.message').first().waitFor();
     await page.route('**/messages/*/body', async (route) => {
@@ -167,7 +168,7 @@ async function rejectsMalformedServerData() {
     await page.unroute('**/account');
     await page.reload();
     await page.waitForURL('**/mail/security');
-    await page.getByRole('link', { name: 'Inbox', exact: true }).click();
+    await page.getByRole('link', { name: 'Back to mail', exact: true }).click();
     await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
     await page.locator('.message').first().waitFor();
 }
@@ -178,14 +179,18 @@ async function ignoresDeviceDataForAnotherAccount() {
     try {
         await page.getByRole('link', { name: 'Devices and sign-ins', exact: true }).click();
         await page.getByRole('status').filter({ hasText: 'Unable to read your sessions. Please retry.' }).waitFor();
-        await page.getByRole('link', { name: 'Inbox', exact: true }).click();
+        await page.getByRole('link', { name: 'Back to mail', exact: true }).click();
     }
     finally {
         await page.unroute('**/sessions');
     }
 }
 async function reconnectsAndReceivesMail() {
-    await page.getByText('Live updates connected', { exact: true }).waitFor();
+    await page.waitForFunction(() => {
+        const socket = window.Alpine.$data(document.querySelector('main')).socket;
+        return socket instanceof WebSocket && socket.readyState === WebSocket.OPEN;
+    });
+    assert.equal(await page.getByText('Live updates connected', { exact: true }).count(), 0);
     await context.setOffline(true);
     // Reload while offline drops the old document/socket; reconnect must fetch current state.
     process.stdout.write('{"action":"deliver"}\n');
@@ -235,7 +240,8 @@ async function revokesOtherDevices() {
     await page.reload();
     await page.getByRole('heading', { name: 'Devices and sign-ins', exact: true }).waitFor();
     assert.equal(await page.getByRole('heading', { name: 'Inbox', exact: true }).isVisible(), false);
-    await page.getByRole('link', { name: 'Inbox', exact: true }).click();
+    assert.equal(await page.getByRole('navigation', { name: 'Mail folders' }).isVisible(), false);
+    await page.getByRole('link', { name: 'Back to mail', exact: true }).click();
     await page.waitForURL('**/mail/inbox');
     await page.goBack();
     await page.getByRole('heading', { name: 'Devices and sign-ins', exact: true }).waitFor();
@@ -245,7 +251,7 @@ async function revokesOtherDevices() {
     await second.reload();
     await second.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
     await other.close();
-    await page.getByRole('link', { name: 'Inbox', exact: true }).click();
+    await page.getByRole('link', { name: 'Back to mail', exact: true }).click();
     await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
 }
 async function discardsLateMailAfterSignOut() {
@@ -256,7 +262,7 @@ async function discardsLateMailAfterSignOut() {
         console.error(JSON.stringify({ stage: 'late-response setup',
             identity: await (await context.request.get(`${config.url}/account`)).json(),
             status: await page.getByRole('status').textContent(),
-            connection: await page.locator('.connection').textContent(), errors,
+            errors,
             state: await page.evaluate(() => {
                 const state = window.Alpine.$data(document.querySelector('main'));
                 return { account: state.account, messages: state.messages, epoch: state.epoch,
@@ -349,14 +355,30 @@ async function clearsPrivateStateWhenAnotherTabChangesAccount() {
         await page.unrouteAll({ behavior: 'wait' });
     }
 }
-async function opensComposerWithoutALocalAddressWarning() {
+async function mockComposerReady() {
     const identity = await page.evaluate(async () => (await fetch('/account')).json());
     await page.route('**/compose/readiness', route => route.fulfill({ json: {
-            tenantId: identity.tenantId, accountId: identity.accountId, externalQueueEnabled: false, maxRecipients: 40,
+            tenantId: identity.tenantId, accountId: identity.accountId, externalQueueEnabled: true, maxRecipients: 40,
         } }));
+}
+async function reportsTheRecipientLimitAfterSend() {
+    await mockComposerReady();
     try {
         await page.getByRole('button', { name: 'Compose', exact: true }).click();
-        await page.getByText('At most 40 addresses per message.', { exact: true }).waitFor();
+        await page.getByText('This account can queue mail for external delivery.', { exact: false }).waitFor();
+        assert.equal(await page.getByText(/at most 40 addresses/i).count(), 0);
+        const cc = page.getByLabel('Cc', { exact: true });
+        const bcc = page.getByLabel('Bcc', { exact: true });
+        assert.equal(await cc.isVisible(), false);
+        assert.equal(await bcc.isVisible(), false);
+        await page.getByRole('button', { name: '+Cc', exact: true }).click();
+        await page.waitForFunction(() => document.activeElement?.id === 'compose-cc');
+        assert.equal(await bcc.isVisible(), false);
+        await page.getByRole('button', { name: '+Bcc', exact: true }).click();
+        await page.waitForFunction(() => document.activeElement?.id === 'compose-bcc');
+        await bcc.fill(Array.from({ length: 41 }, (_, index) => `a${index}@example.test`).join(', '));
+        await page.getByRole('button', { name: 'Send', exact: true }).click();
+        await page.getByRole('status').filter({ hasText: 'Use at most 40 addresses per message.' }).waitFor();
         await page.getByRole('button', { name: 'Close', exact: true }).click();
     }
     finally {
@@ -406,11 +428,12 @@ async function ignoresQueueStatusForAnAccountInAnotherTab() {
     }
 }
 async function keepsTheDraftEditableWhenTheQueueIsFull() {
+    await mockComposerReady();
     const full = 'The external mail queue is full. Check Sent and retry when queued mail has cleared.';
     await page.route('**/compose', route => route.fulfill({ status: 429, body: full }));
     try {
         await page.getByRole('button', { name: 'Compose', exact: true }).click();
-        await page.getByRole('status').filter({ hasText: 'At most' }).waitFor();
+        await page.getByText('This account can queue mail for external delivery.', { exact: false }).waitFor();
         await page.getByLabel('To', { exact: true }).fill('remote@example.net');
         const message = page.getByRole('textbox', { name: 'Message', exact: true });
         await message.fill('Keep this draft');
@@ -426,6 +449,7 @@ async function keepsTheDraftEditableWhenTheQueueIsFull() {
     }
     finally {
         await page.unroute('**/compose');
+        await page.unroute('**/compose/readiness');
     }
 }
 async function composesAndRetriesAfterLostReply() {
@@ -538,7 +562,7 @@ async function ignoresSentDataForAnotherAccount() {
                     id: '1', subject: 'Other account subject', sentAt: '2026-11-28T00:00:00Z', recipients: []
                 }] } }));
     try {
-        await sent.getByRole('button', { name: 'Refresh Sent' }).click();
+        await page.getByRole('button', { name: 'Refresh mail', exact: true }).click();
         await sent.getByText('Unable to load Sent. Please retry.', { exact: true }).waitFor();
         assert.equal(await sent.getByText('Other account subject', { exact: true }).count(), 0);
     }
@@ -553,6 +577,9 @@ async function roundTripThroughArchive(bookmark, restoreLabel, contents) {
     await page.getByRole('status').filter({ hasText: 'Moved to Archive.' }).waitFor();
     const id = new URL(bookmark).pathname.split('/').at(-1);
     await archive.getByRole('button', { name: id, exact: true }).waitFor();
+    const refreshed = page.waitForResponse('**/mail-data/archive');
+    await page.getByRole('button', { name: 'Refresh mail', exact: true }).click();
+    assert.ok((await refreshed).ok());
     assert.equal(page.url(), bookmark);
     if (restoreLabel === 'Restore to Inbox')
         await archivedInboxCopyRemainsReadableInJmap(id);
@@ -666,7 +693,7 @@ try {
         ['delayed refresh', keepsTheOpenMessageDuringRefresh],
         ['malformed server data', rejectsMalformedServerData], ['serialized sign-out', preventsDuplicateSignOut],
         ['other account devices', ignoresDeviceDataForAnotherAccount], ['reconnect', reconnectsAndReceivesMail], ['device revocation', revokesOtherDevices],
-        ['account switch', clearsPrivateStateWhenAnotherTabChangesAccount], ['late response', discardsLateMailAfterSignOut], ['composer without local address warning', opensComposerWithoutALocalAddressWarning], ['queue readiness', showsQueuedMailWhenTheWorkerHasNotPolledRecently], ['other account queue status', ignoresQueueStatusForAnAccountInAnotherTab], ['queue full', keepsTheDraftEditableWhenTheQueueIsFull], ['compose retry', composesAndRetriesAfterLostReply],
+        ['account switch', clearsPrivateStateWhenAnotherTabChangesAccount], ['late response', discardsLateMailAfterSignOut], ['recipient limit after send', reportsTheRecipientLimitAfterSend], ['queue readiness', showsQueuedMailWhenTheWorkerHasNotPolledRecently], ['other account queue status', ignoresQueueStatusForAnAccountInAnotherTab], ['queue full', keepsTheDraftEditableWhenTheQueueIsFull], ['compose retry', composesAndRetriesAfterLostReply],
         ['undo outcome', reportsTheActualUndoOutcome], ['retry selected', preparesANewSendForSelectedFailedRecipients], ['sent copy', readsTheSentCopy], ['foreign sent response', ignoresSentDataForAnotherAccount],
         ['message bookmarks across moves', archivedCopiesKeepTheirBookmarks],
         ['inaccessible bookmark', inaccessibleBookmarksDoNotExposeOrMoveMail],

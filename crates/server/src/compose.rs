@@ -5,7 +5,7 @@ use crate::{
 };
 use justobox_server::{
     configuration::Origin,
-    mail_submission::{BrowserError, Composition},
+    mail_submission::{BrowserError, Composition, CompositionError},
 };
 
 pub(crate) fn readiness(request: &Request) -> Response {
@@ -55,13 +55,20 @@ fn parse<'a>(
     })?;
     let body = read_body(stream, request.length)
         .map_err(|_| Response::text("400 Bad Request", "The request was incomplete.\n"))?;
-    let composition = Composition::parse(&body).ok_or_else(|| {
-        Response::text(
-            "422 Unprocessable Content",
-            "Check the recipient addresses, subject, and message length.\n",
-        )
-    })?;
+    let composition = Composition::parse(&body).map_err(composition_failure)?;
     Ok((key, composition))
+}
+
+fn composition_failure(error: CompositionError) -> Response {
+    let message = match error {
+        CompositionError::Invalid => {
+            "Check the recipient addresses, subject, and message length.\n".to_owned()
+        }
+        CompositionError::TooManyRecipients { limit } => {
+            format!("Use at most {limit} addresses per message.\n")
+        }
+    };
+    Response::text("422 Unprocessable Content", &message)
 }
 
 fn failure(error: BrowserError) -> Response {

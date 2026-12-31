@@ -19,10 +19,9 @@
         <label>Username <input name="username" x-bind:readonly="busy" autocomplete="username" required maxlength="254"></label>
         <label for="password">Password</label>
         <div class="password-field">
-          <input id="password" name="password" x-bind:readonly="busy" type="password" x-bind:type="passwordVisible ? 'text' : 'password'" autocomplete="current-password" required aria-describedby="password-help">
+          <input id="password" name="password" x-bind:readonly="busy" type="password" x-bind:type="passwordVisible ? 'text' : 'password'" autocomplete="current-password" required>
           <button type="button" aria-label="Show password" aria-controls="password" x-bind:aria-pressed="passwordVisible" x-on:click="togglePassword"><span class="eye" aria-hidden="true"></span></button>
         </div>
-        <p id="password-help">Maximum 1,024 bytes.</p>
         <button type="submit" x-bind:disabled="busy || pendingLogout">Sign in</button>
       </form>
       <template x-if="pendingLogout"><button x-on:click="signOut" x-bind:disabled="signingOut">Retry sign-out</button></template>
@@ -30,8 +29,14 @@
   </template>
   <template x-if="account">
     <section>
-      <nav aria-label="Account"><span x-text="accountLabel"></span><button x-show="!showSecurity" x-on:click="openComposer">Compose</button><button x-on:click="showSecurity ? showLocation() : refresh()">Refresh</button><a href="/mail/security" x-on:click="navigateFolder('security', $event)" x-bind:aria-current="showSecurity ? 'page' : null">Devices and sign-ins</a><button x-on:click="signOut">Sign out</button></nav>
-      <p class="connection" x-text="connection"></p>
+      <nav aria-label="Account">
+        <button x-show="!showSecurity" x-on:click="openComposer">Compose</button>
+        <a href="/mail/security" x-on:click="navigateFolder('security', $event)" x-bind:aria-current="showSecurity ? 'page' : null">Devices and sign-ins</a>
+        <div class="account-actions">
+          <span x-text="account.email"></span>
+          <button type="button" x-on:click="signOut">Sign out</button>
+        </div>
+      </nav>
       <div x-show="!showSecurity" class="send-feedback" x-bind:tabindex="sendStatus ? 0 : -1" role="group" aria-label="Send status">
         <p role="status" x-text="sendStatus"></p>
         <template x-if="undoId"><button x-on:click="undoSend" x-bind:disabled="undoBusy || sending">Undo</button></template>
@@ -42,8 +47,12 @@
           <p x-show="composeReadiness" role="status" x-text="composeReadiness"></p>
           <form x-on:submit.prevent="sendMail">
             <label>To <input x-model="to" x-bind:readonly="sendKey !== null" maxlength="10240" placeholder="Separate addresses with commas"></label>
-            <label>Cc <input x-model="cc" x-bind:readonly="sendKey !== null" maxlength="10240"></label>
-            <label>Bcc <input x-model="bcc" x-bind:readonly="sendKey !== null" maxlength="10240"></label>
+            <div class="recipient-options" x-show="!recipientFields.cc || !recipientFields.bcc">
+              <button type="button" aria-controls="compose-cc" x-show="!recipientFields.cc" x-on:click="revealRecipient('cc')" x-bind:disabled="sendKey !== null">+Cc</button>
+              <button type="button" aria-controls="compose-bcc" x-show="!recipientFields.bcc" x-on:click="revealRecipient('bcc')" x-bind:disabled="sendKey !== null">+Bcc</button>
+            </div>
+            <label x-show.immediate="recipientFields.cc">Cc <input id="compose-cc" x-model="cc" x-bind:readonly="sendKey !== null" maxlength="10240"></label>
+            <label x-show.immediate="recipientFields.bcc">Bcc <input id="compose-bcc" x-model="bcc" x-bind:readonly="sendKey !== null" maxlength="10240"></label>
             <label>Subject <input x-model="subject" x-bind:readonly="sendKey !== null" maxlength="256"></label>
             <label>Message <textarea x-model="message" x-bind:readonly="sendKey !== null" rows="8" maxlength="65536"></textarea></label>
             <button class="primary" type="submit" x-bind:disabled="sending || undoBusy" x-text="sending ? 'Sending…' : sendKey ? 'Retry send' : 'Send'"></button>
@@ -52,11 +61,18 @@
         </section>
       </template>
       <div class="mail-layout">
-        <nav class="folder-pane" aria-label="Mail folders">
+        <nav class="folder-pane" aria-label="Mail folders" x-show="!showSecurity">
           <ul>
-          <li><a href="/mail/inbox" x-on:click="navigateFolder('inbox', $event)" x-bind:aria-current="!showSecurity && (!showSent && !showArchive) ? 'page' : null">Inbox</a></li>
-          <li><a href="/mail/sent" x-on:click="navigateFolder('sent', $event)" x-bind:aria-current="!showSecurity && (showSent) ? 'page' : null">Sent</a></li>
-          <li><a href="/mail/archive" x-on:click="navigateFolder('archive', $event)" x-bind:aria-current="!showSecurity && (showArchive) ? 'page' : null">Archive</a></li>
+            <li class="folder-row">
+              <a href="/mail/inbox" x-on:click="navigateFolder('inbox', $event)" x-bind:aria-current="!showSecurity && (!showSent && !showArchive) ? 'page' : null">Inbox</a>
+              <button class="inbox-refresh" type="button" aria-label="Refresh mail" title="Refresh mail" x-on:click="refreshFolder">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M20 4v5h-5m5 0A8 8 0 0 0 6 6M4 20v-5h5m-5 0a8 8 0 0 0 14 3"/>
+                </svg>
+              </button>
+            </li>
+            <li><a href="/mail/sent" x-on:click="navigateFolder('sent', $event)" x-bind:aria-current="!showSecurity && (showSent) ? 'page' : null">Sent</a></li>
+            <li><a href="/mail/archive" x-on:click="navigateFolder('archive', $event)" x-bind:aria-current="!showSecurity && (showArchive) ? 'page' : null">Archive</a></li>
           </ul>
         </nav>
         <div x-show="!showSecurity">
@@ -88,7 +104,6 @@
                 </li>
               </template></ul>
               <nav aria-label="Sent pages">
-                <button x-on:click="loadSent()" x-bind:disabled="loadingSent">Refresh Sent</button>
                 <button x-on:click="loadSent(sentNext)" x-bind:disabled="loadingSent || !sentNext">Older messages</button>
               </nav>
               <template x-if="sentBody !== null"><pre aria-label="Sent message body" x-text="sentBody"></pre></template>
@@ -108,7 +123,6 @@
                 <li><button class="message" x-on:click="openMessage(item.localId, item.origin)" x-text="item.id"></button></li>
               </template></ul>
               <nav aria-label="Archive pages">
-                <button x-on:click="loadArchive()" x-bind:disabled="archiveLoading">Refresh Archive</button>
                 <button x-on:click="pageArchive(-1)" x-bind:disabled="archiveLoading || !archivePosition">Previous</button>
                 <button x-on:click="pageArchive(1)" x-bind:disabled="archiveLoading || !canNextArchive">Next</button>
               </nav>
@@ -121,7 +135,8 @@
           </div>
         </div>
         <template x-if="showSecurity">
-          <section aria-label="Devices and sign-ins">
+          <section class="security-page" aria-label="Devices and sign-ins">
+            <a href="/mail/inbox" x-on:click="navigateFolder('inbox', $event)">Back to mail</a>
             <h2>Devices and sign-ins</h2>
             <p>Sessions expire after 30 days of inactivity or 180 days. Revocation signs out that session.</p>
             <ul><template x-for="device in devices" x-bind:key="device.id"><li><span x-text="device.browser"></span> · <span x-text="device.ip"></span> · <span x-text="device.lastSeen"></span> <button x-on:click="revoke(device)" x-text="device.current ? 'Sign out this session' : 'Revoke session'"></button></li></template></ul>

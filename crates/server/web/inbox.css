@@ -25,12 +25,15 @@ button:disabled { cursor: default; opacity: .55; } :focus-visible { outline: 3px
 .send-feedback { display: flex; align-items: flex-start; gap: .75rem; block-size: 4.5rem; overflow: auto; }
 .send-feedback p { margin: 0; overflow-wrap: anywhere; }
 .move-feedback { min-block-size: 1.5rem; margin-block: .25rem; }
-nav { display: flex; gap: .75rem; flex-wrap: wrap; align-items: center; } nav span { margin-right: auto; }
+nav { display: flex; gap: .75rem; flex-wrap: wrap; align-items: center; }
+.account-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .75rem 1.5rem; min-width: 0; margin-inline-start: auto; }
+.account-actions span { min-width: 0; overflow-wrap: anywhere; }
+.account-actions button { padding: .5rem 1rem; }
 .mail { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr); gap: 1.5rem; margin: 1rem 0; }
 .mail > * { background: white; padding: 1rem; border-radius: .5rem; }
 ul { padding-left: 1.4rem; } li { margin-bottom: .6rem; overflow-wrap: anywhere; }
 .message { width: 100%; text-align: left; } pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
-.connection { color: #49616a; } a { color: #006b71; }
+a { color: #006b71; }
 @media (max-width: 640px) { .mail { grid-template-columns: 1fr; } main { padding: 1rem; } }
 .mail-layout { display: grid; grid-template-columns: minmax(9rem, 12rem) minmax(0, 1fr); gap: 1.5rem; }
 .folder-pane { display: block; }
@@ -38,3 +41,9 @@ ul { padding-left: 1.4rem; } li { margin-bottom: .6rem; overflow-wrap: anywhere;
 .folder-pane a { display: block; padding: .4rem .65rem; border-radius: .25rem; }
 .folder-pane a[aria-current="page"] { background: #dcecef; font-weight: 600; }
 @media (max-width: 640px) { .mail-layout { gap: .75rem; grid-template-columns: 7rem minmax(0, 1fr); } }
+.folder-row { display: flex; align-items: center; gap: .25rem; }
+.folder-row a { flex: 1; }
+.inbox-refresh { display: inline-grid; place-items: center; padding: .3rem; border-color: transparent; }
+.inbox-refresh:hover { background: #dcecef; }
+.security-page { grid-column: 1 / -1; }
+.recipient-options { display: flex; gap: .5rem; margin-block-end: 1rem; }

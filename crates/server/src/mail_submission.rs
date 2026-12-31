@@ -68,9 +68,22 @@ impl From<postgres::Error> for BrowserError {
     }
 }
 
+#[derive(Debug)]
+pub enum CompositionError {
+    Invalid,
+    TooManyRecipients { limit: usize },
+}
+
 impl Composition {
-    pub fn parse(body: &[u8]) -> Option<Self> {
-        serde_json::from_slice::<Self>(body).ok()?.validated()
+    pub fn parse(body: &[u8]) -> Result<Self, CompositionError> {
+        let composition: Self =
+            serde_json::from_slice(body).map_err(|_| CompositionError::Invalid)?;
+        if composition.envelope().count() > MAX_COMPOSE_RECIPIENTS {
+            return Err(CompositionError::TooManyRecipients {
+                limit: MAX_COMPOSE_RECIPIENTS,
+            });
+        }
+        composition.validated().ok_or(CompositionError::Invalid)
     }
 
     pub(crate) fn single(recipient: String, subject: String, message: String) -> Option<Self> {
@@ -93,7 +106,6 @@ impl Composition {
     fn validated(mut self) -> Option<Self> {
         let count = self.envelope().count();
         if count == 0
-            || count > MAX_COMPOSE_RECIPIENTS
             || self.subject.len() > 256
             || self.subject.chars().any(char::is_control)
             || self.message.len() > 65_536

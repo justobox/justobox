@@ -262,13 +262,19 @@ impl Request {
 
 fn account(request: &Request) -> Response {
     match request.identity() {
-        Ok(identity) => account_response(&identity, AccountDetails {}),
+        Ok(identity) => match auth::account_email(&identity) {
+            Ok(Some(email)) => account_response(&identity, AccountDetails { email }),
+            Ok(None) => Response::text("401 Unauthorized", "unauthorized\n"),
+            Err(_) => Response::text("503 Service Unavailable", "unavailable\n"),
+        },
         Err(response) => response,
     }
 }
 
 #[derive(serde::Serialize)]
-struct AccountDetails {}
+struct AccountDetails {
+    email: String,
+}
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]

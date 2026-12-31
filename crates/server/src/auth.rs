@@ -28,3 +28,12 @@ pub fn authenticate(token: &str) -> Result<Option<Identity>, Error> {
         account: row.get(1),
     }))
 }
+
+pub fn account_email(identity: &Identity) -> Result<Option<String>, Error> {
+    let mut client = database::connect(database::Role::Runtime, database::Application::Auth)?;
+    let row = client.query_opt(
+        "SELECT address FROM justobox.accounts WHERE tenant_id = $1 AND account_id = $2 AND active",
+        &[&identity.tenant, &identity.account],
+    )?;
+    Ok(row.map(|row| row.get(0)))
+}

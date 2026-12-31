@@ -306,7 +306,18 @@ const cases = [
             const response = await service.request('GET', '/');
             assert.ok(response.startsWith('HTTP/1.1 200'), response);
             assert.ok(response.includes('autocomplete="current-password"'));
+            assert.doesNotMatch(response, /1,024 bytes/);
             assert.ok(response.includes('/assets/inbox.js'));
+            const accountNav = response.match(/<nav aria-label="Account">[\s\S]*?<\/nav>/)?.[0] ?? '';
+            assert.ok(accountNav);
+            assert.ok(!accountNav.includes('Refresh'), 'Refresh belongs in Inbox');
+            assert.ok(!response.includes('x-text="connection"'), 'Connection status should not shift the mail pane');
+            assert.match(response, /<nav[^>]*aria-label="Mail folders"[^>]*x-show="!showSecurity"/);
+            assert.match(response, /<nav[^>]*aria-label="Mail folders"[^>]*>[\s\S]*?aria-label="Refresh mail"[\s\S]*?<\/nav>/);
+            assert.doesNotMatch(response, /Refresh (?:Sent|Archive)/);
+            for (const field of ['cc', 'bcc']) {
+                assert.ok(response.includes(`aria-controls="compose-${field}"`), `Missing optional ${field} control`);
+            }
             assert.ok(response.includes("frame-ancestors 'none'"));
             assert.ok(!response.includes("'unsafe-eval'"));
             for (const asset of ['/assets/inbox.js', '/assets/inbox.css', '/assets/alpine.js']) {
@@ -334,6 +345,19 @@ const cases = [
                 const request = `GET /account HTTP/1.1\r\nCookie: ${cookie}\r\n\r\n`;
                 assert.ok((await service.raw(request)).startsWith('HTTP/1.1 400'), cookie);
             }
+        },
+    },
+    {
+        name: 'when_a_send_exceeds_the_recipient_limit_the_response_explains_how_to_fix_it',
+        async run(service) {
+            const body = JSON.stringify({
+                tenantId: '1', accountId: '1', recipients: [],
+                bcc: Array.from({ length: 41 }, (_, index) => `a${index}@example.test`),
+                subject: 'Recipient limit', message: '',
+            });
+            const response = await service.raw(`POST /compose HTTP/1.1\r\nOrigin: http://127.0.0.1:8080\r\nCookie: justobox_session=${'a'.repeat(64)}\r\nIdempotency-Key: ${'b'.repeat(32)}\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+            assert.ok(response.startsWith('HTTP/1.1 422'));
+            assert.ok(response.includes('Use at most 40 addresses per message.'));
         },
     },
     {
@@ -385,6 +409,7 @@ const cases = [
             assert.ok(response.startsWith('HTTP/1.1 200'), response);
             assert.equal((response.match(/type="password"/g) ?? []).length, 1);
             assert.ok(response.includes('Show password'));
+            assert.doesNotMatch(response, /1,024 bytes/);
             assert.ok(response.includes('Referrer-Policy: no-referrer'));
         },
     },
