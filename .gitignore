@@ -7,3 +7,4 @@
 __pycache__/
 .ruff_cache/
 /tests/ui/node_modules/
+/tools/lint/node_modules/

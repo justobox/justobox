@@ -31,4 +31,16 @@ Coverage includes rejected passwords, persistent sign-in/reload, inert email tex
 
 `scripts/check-web-typescript.sh` runs the strict type checks and verifies that the committed compiled output still matches the TypeScript sources; run it from the repository root after installing the toolchain above. It is part of `scripts/check-linux.sh`.
 
+## JavaScript and TypeScript lint
+
+Run the following from the repository root with Node.js 24.12.0, the version pinned in CI:
+
+```bash
+npm ci --prefix tools/lint --ignore-scripts --omit=optional
+bash scripts/check-eslint.sh
+git config --local core.hooksPath .githooks
+```
+
+The last command installs the repository-managed Git hook. If you already use custom hooks, invoke `bash scripts/check-eslint.sh --staged` from your existing pre-commit hook. Git shares the local hook path across linked worktrees, so install the lint packages in each worktree where you use this hook. The hook checks staged file contents. CI runs the same ESLint configuration over the repository on every push and pull request. Vendored code and the three committed compiler outputs are excluded. The TypeScript drift check above verifies those outputs.
+
 `package-lock.json` pins Playwright/playwright-core 1.58.2, TypeScript 5.9.3 and @types/node 24.19.4 to npm integrity hashes. The current TypeScript 7 release distributes its compiler as platform binaries through optional packages, which the pinned `--omit=optional` install excludes, so the maintained 5.9 JavaScript line is selected instead. Optional native dependencies are excluded. The browser binaries are independently downloaded test tools. Keep their notices and inspect the complete dependency and browser/tool inventory again on upgrades; see [licensing](../../docs/licenses.md). Neither Node packages nor browser binaries are included in the Justobox image.

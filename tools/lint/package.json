@@ -1,0 +1,9 @@
+{
+  "name": "justobox-lint",
+  "private": true,
+  "devDependencies": {
+    "@typescript-eslint/parser": "8.79.0",
+    "eslint": "10.17.0",
+    "typescript": "5.9.3"
+  }
+}
