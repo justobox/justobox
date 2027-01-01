@@ -29,11 +29,20 @@ pub fn authenticate(token: &str) -> Result<Option<Identity>, Error> {
     }))
 }
 
-pub fn account_email(identity: &Identity) -> Result<Option<String>, Error> {
+#[derive(serde::Serialize)]
+pub struct AccountDetails {
+    email: String,
+    administrator: bool,
+}
+
+pub fn account_details(identity: &Identity) -> Result<Option<AccountDetails>, Error> {
     let mut client = database::connect(database::Role::Runtime, database::Application::Auth)?;
     let row = client.query_opt(
-        "SELECT address FROM justobox.accounts WHERE tenant_id = $1 AND account_id = $2 AND active",
+        "SELECT address, is_instance_admin FROM justobox.accounts WHERE tenant_id = $1 AND account_id = $2 AND active",
         &[&identity.tenant, &identity.account],
     )?;
-    Ok(row.map(|row| row.get(0)))
+    Ok(row.map(|row| AccountDetails {
+        email: row.get(0),
+        administrator: row.get(1),
+    }))
 }

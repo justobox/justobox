@@ -326,3 +326,88 @@ fn browser_state(stack: &Stack, cookie: &str) -> HttpResponse {
     let request = format!("GET /sessions HTTP/1.1\r\nCookie: justobox_session={cookie}\r\n\r\n");
     wire(stack, request.as_bytes())
 }
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
+fn only_an_administrator_can_invite_and_the_fixed_mailbox_is_created_once() {
+    let mut stack = Stack::start();
+    given_administrator(&mut stack);
+    let admin = invite_session(&stack, EMAIL);
+    let invited = "new@dev.example.test";
+    let token = issue_invite(&stack, &admin, invited);
+
+    let preview = invite_request(&stack, "/invite/preview", None, &json!({"token": token}));
+    let valid = json!({"token": token, "password": password()});
+    let changed = json!({"token": token, "password": password(), "email": EMAIL});
+    let tampered = invite_request(&stack, "/invite/redeem", None, &changed);
+    let (created, replay) = std::thread::scope(|scope| {
+        let first = scope.spawn(|| invite_request(&stack, "/invite/redeem", None, &valid));
+        let second = invite_request(&stack, "/invite/redeem", None, &valid);
+        let mut outcomes = [first.join().unwrap(), second];
+        outcomes.sort_by_key(|response| response.status);
+        let [created, replay] = outcomes;
+        (created, replay)
+    });
+
+    assert_eq!(preview.json()["email"], invited);
+    assert_eq!(tampered.status, 400);
+    assert_eq!(created.status, 200);
+    assert_eq!(created.json()["email"], invited);
+    assert_eq!(replay.status, 403);
+    let member = invite_session(&stack, invited);
+    assert_eq!(
+        invite_request(
+            &stack,
+            "/admin/invites",
+            Some(&member),
+            &json!({"email":"no@example.test"})
+        )
+        .status,
+        403
+    );
+    assert_eq!(stack.sql("SELECT is_instance_admin FROM justobox.accounts WHERE address='new@dev.example.test'").trim(), "f");
+}
+
+fn issue_invite(stack: &Stack, cookie: &str, email: &str) -> String {
+    let response = invite_request(
+        stack,
+        "/admin/invites",
+        Some(cookie),
+        &json!({"email": email}),
+    );
+    assert_eq!(response.status, 200, "{}", response.body);
+    let value = response.json();
+    value["inviteUrl"]
+        .as_str()
+        .unwrap()
+        .split_once("#invite=")
+        .unwrap()
+        .1
+        .to_owned()
+}
+
+fn invite_session(stack: &Stack, email: &str) -> String {
+    let response = post(
+        stack,
+        "/session",
+        json!({"username": email, "password": password()}),
+    );
+    assert_eq!(response.status, 200, "{}", response.body);
+    response
+        .headers
+        .lines()
+        .find_map(|line| line.strip_prefix("Set-Cookie: "))
+        .and_then(|value| value.split(';').next())
+        .unwrap()
+        .to_owned()
+}
+
+fn invite_request(stack: &Stack, path: &str, cookie: Option<&str>, body: &Value) -> HttpResponse {
+    let body = body.to_string();
+    let cookie = cookie.map_or(String::new(), |value| format!("Cookie: {value}\r\n"));
+    let request = format!(
+        "POST {path} HTTP/1.1\r\nHost: localhost\r\nOrigin: {}\r\n{cookie}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        stack.browser_origin(), body.len()
+    );
+    wire(stack, request.as_bytes())
+}

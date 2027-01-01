@@ -14,6 +14,7 @@ interface AccountScope {
 }
 interface Account extends AccountScope {
   email: string;
+  administrator: boolean;
 }
 interface Attachment {
   id: string;
@@ -92,7 +93,7 @@ function parseAccountScope(value: unknown): AccountScope | null {
 function parseAccount(value: unknown): Account | null {
   const scope = parseAccountScope(value);
   return scope && isObject(value) && typeof value.email === 'string' && value.email.length > 0
-    ? { ...scope, email: value.email } : null;
+    ? { ...scope, email: value.email, administrator: value.administrator === true } : null;
 }
 function parseAttachment(value: unknown): Attachment | null {
   if (!isObject(value)) return null;

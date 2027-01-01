@@ -10,8 +10,40 @@
 </head>
 <body>
 <main x-data="setup">
-  <header><h1>Set up Justobox</h1></header>
-  <section class="login" id="account-setup" x-bind:hidden="showDns">
+  <header><h1 x-text="showUsers ? 'Manage accounts' : (showInvite ? 'Join Justobox' : 'Set up Justobox')">Set up Justobox</h1></header>
+  <section class="login" hidden x-bind:hidden="!showUsers" aria-label="Manage accounts">
+    <form method="post" hidden x-bind:hidden="!adminAllowed" x-on:submit.prevent="issueInvite">
+      <label>Email address <input type="email" x-model="inviteEmail" maxlength="254" required></label>
+      <button type="submit" x-bind:disabled="inviteBusy">Create invite</button>
+    </form>
+    <p role="status" x-text="inviteStatus"></p>
+    <template x-if="inviteUrl">
+      <div>
+        <label>One-time invite link <input id="invite-link" type="text" readonly x-bind:value="inviteUrl"></label>
+        <button type="button" x-on:click="copyInvite">Copy link</button>
+      </div>
+    </template>
+    <template x-if="adminAllowed">
+      <div>
+        <h2>Accounts</h2>
+        <ul><template x-for="account in managedAccounts" x-bind:key="account.email">
+          <li><span x-text="account.email"></span> <span x-text="account.administrator ? 'Administrator' : (account.active ? 'Active' : 'Inactive')"></span></li>
+        </template></ul>
+      </div>
+    </template>
+    <a href="/mail/inbox">Back to mail</a>
+  </section>
+  <section class="login" hidden x-bind:hidden="!showInvite" aria-label="Accept invite">
+    <p x-text="invitedEmail"></p>
+    <p role="status" x-text="inviteStatus"></p>
+    <form method="post" hidden x-bind:hidden="!invitedEmail || inviteCreated" x-on:submit.prevent="redeemInvite($event)">
+      <label for="invite-password">Password</label>
+      <input id="invite-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required>
+      <button type="submit" x-bind:disabled="inviteBusy">Create account</button>
+    </form>
+    <a id="invite-sign-in" href="/sign-in" hidden x-bind:hidden="!inviteCreated">Sign in</a>
+  </section>
+  <section class="login" id="account-setup" x-bind:hidden="showDns || showUsers || showInvite">
     <h2>Create the administrator account</h2>
     <p id="status" role="status" aria-live="polite" x-text="accountStatus"></p>
     <form id="setup" method="post" hidden x-bind:hidden="!accountReady" x-on:submit.prevent="submitAccount($event)">

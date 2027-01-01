@@ -3,6 +3,7 @@
 use justobox_server::{browser_auth, configuration, database, smtp, workers};
 use std::env;
 use std::net::TcpListener;
+mod account_invites;
 mod acme;
 mod browser;
 mod compose;
@@ -14,7 +15,7 @@ mod mail_folders;
 mod setup;
 mod web_connection;
 
-const SCHEMA_VERSION: i32 = 19;
+const SCHEMA_VERSION: i32 = 20;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -68,6 +69,7 @@ fn apply_schema(transaction: &mut postgres::Transaction<'_>) -> Result<(), Error
     transaction.batch_execute(include_str!(
         "../../../migrations/019_shared_outbound_worker.sql"
     ))?;
+    transaction.batch_execute(include_str!("../../../migrations/020_account_invites.sql"))?;
     Ok(())
 }
 

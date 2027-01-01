@@ -262,18 +262,13 @@ impl Request {
 
 fn account(request: &Request) -> Response {
     match request.identity() {
-        Ok(identity) => match auth::account_email(&identity) {
-            Ok(Some(email)) => account_response(&identity, AccountDetails { email }),
+        Ok(identity) => match auth::account_details(&identity) {
+            Ok(Some(details)) => account_response(&identity, details),
             Ok(None) => Response::text("401 Unauthorized", "unauthorized\n"),
             Err(_) => Response::text("503 Service Unavailable", "unavailable\n"),
         },
         Err(response) => response,
     }
-}
-
-#[derive(serde::Serialize)]
-struct AccountDetails {
-    email: String,
 }
 
 #[derive(serde::Serialize)]
@@ -359,6 +354,7 @@ fn route(request: &Request, assets: &justobox_server::web_assets::Assets) -> Res
         ),
         "/ready" => Response::text("503 Service Unavailable", "unavailable\n"),
         "/account" => account(request),
+        "/admin/accounts" => crate::account_invites::list(request),
         "/compose/readiness" => crate::compose::readiness(request),
         "/sent" => sent(request, None),
         "/sessions" | "/auth/events" => crate::browser::security_state(request),
