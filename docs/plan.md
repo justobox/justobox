@@ -6,6 +6,8 @@ Build a self-hosted Rust mail, calendar, and drive suite in one repository. Use 
 
 Target retail customers (individuals) and small and medium-sized businesses with fewer than 50 people. Support both hosted SaaS and self-hosting for these customers. This is our initial market focus, not a technical account limit.
 
+Serve active self-hosting users first. The self-hosted product is the primary deliverable, and hosted operation stays last in the delivery sequence. Self-hosters bring their own clients, so Justobox does not ship first-party mail or calendar phone apps. It serves existing clients through standard protocols instead; see [client protocol access](#client-protocol-access).
+
 Our goal is the best self-hosting experience: make installation and ongoing operation simple for a small organization without dedicated mail expertise. In particular, stage 3 should provide:
 
 - [ ] Guided DKIM setup with clear DNS records, verification, and key rotation.
@@ -67,7 +69,7 @@ Inbox and Sent copies have immutable IDs in one browser namespace. Received copi
 
 ## Where we are
 
-**Stages 1 and 2 (local mailbox) are complete for local development.** Password sign-in, the read-only browser inbox, attachment downloads and live hints have [acceptance evidence](browser-inbox.md#verification-and-review-closure). The next milestone is stage 3: controlled Internet delivery with TLS, submission and an outbound queue. Justobox is not yet ready for Internet mail or hosted customers.
+**Stages 1 and 2 (local mailbox) are complete for local development.** Password sign-in, the read-only browser inbox, attachment downloads and live hints have [acceptance evidence](browser-inbox.md#verification-and-review-closure). The next milestone is stage 3: controlled Internet delivery with TLS, submission and an outbound queue. IMAP follows as the next client protocol once public inbound mail works; see [client protocol access](#client-protocol-access). Justobox is not yet ready for Internet mail or hosted customers.
 
 The delivery order is **foundation → local mailbox → Internet mail → calendar → drive → hosted operation**. Finish the local mailbox acceptance checks before moving on to Internet delivery. The detailed storage/recovery proposal below is future design, not a list of features already implemented.
 
@@ -113,27 +115,51 @@ For each implementation increment, follow the repository's [$challenge-tdd-revie
 
   Implement authenticated submission, an outbound queue, per-recipient retries and failure handling, and abuse limits. Configure TLS certificate renewal, DNS, SPF, DKIM and DMARC on a controlled domain. Verify provider support for outbound SMTP and reverse DNS.
 
-  **Complete when:** Exchange mail with independent providers, check authentication results, reject unauthorized relay, and show that queued deliveries survive a restart. Exercise a lost SMTP acknowledgement and document possible duplicate delivery.
+  Integrate an existing spam filter for inbound mail through a reviewed interface such as milter, rather than writing a filter. Select the filter and interface before adding them, and review the component and its licence under the [licensing policy](licenses.md) and the [open-source scope](#open-source-scope-and-tentative-pricing). Expose the filter's decision on each received message and provide the Junk special-use mailbox. Keep the filter optional so a self-hoster can connect an alternative.
+
+  **Complete when:** Exchange mail with independent providers, check authentication results, reject unauthorized relay, and show that queued deliveries survive a restart. Exercise a lost SMTP acknowledgement and document possible duplicate delivery. Show a spam decision on a message delivered through the filter.
 
 - [ ] **4. Calendar — Not started.**
 
-  Add event storage, time zones, recurrence exceptions, invitations, and web editing. Use the existing mail queue for invitations.
+  Add event storage, time zones, recurrence exceptions, invitations, and web editing. Use the existing mail queue for invitations. Serve calendars and contacts to existing clients through JMAP Calendars and JMAP Contacts; see [client protocol access](#client-protocol-access).
 
   **Complete when:** Move one occurrence across a daylight-saving transition, accept it from a second account, and verify duplicate invitation delivery has one effect.
 
 - [ ] **5. Drive — Not started.**
 
-  Add authenticated uploads, version history, quotas, sharing, revocation, and a web file browser. Measure PostgreSQL backup and restore with representative file sizes before choosing a separate blob store.
+  Add authenticated uploads, version history, quotas, sharing, revocation, and a web file browser. Measure PostgreSQL backup and restore with representative file sizes before choosing a separate blob store. Serve the same files over WebDAV so existing sync and photo-backup apps can use them without a first-party phone app; see [client protocol access](#client-protocol-access).
 
   **Complete when:** Interrupt an upload, retry it, revoke a share, and restore a previous version. Verify quota consistency and access checks across tenants.
 
 - [ ] **6. Hosted operation — Not started.**
+
+  This stage is last. Release the self-hosted product before operating a hosted service.
 
   Package the tested self-host deployment and operate the same release for invited tenants. Add tenant provisioning, audit events, sender suspension, backup drills, and migration recovery.
 
   Replace [the singleton first-run setup table](../migrations/008_first_run_setup.sql) with tenant-scoped invitations. Bootstrap the root tenant's system administrator with a single-use invite link, then let authorized administrators invite people to their own tenants by email or by sharing a link or code. Bind each invite to its intended tenant and role, and track pending, accepted, expired, and revoked states. Resend a pending or expired invitation with a fresh credential and expiry, invalidate the previous credential, and retain issuance and acceptance history. Preserve the one-time bootstrap guarantee for existing deployments and keep administrator account recovery separate from invitation acceptance.
 
   **Complete when:** Restore one tenant without disturbing another, contain a compromised sender, and recover from a failed upgrade with accepted mail intact. Set recovery targets and measure them before public signup.
+
+## Client protocol access
+
+Active self-hosting users read mail, calendars and files in clients they already have. Justobox serves those clients through standard protocols and ships no first-party mail, calendar or storage phone apps. Each protocol is a public boundary: start with a failing Rust protocol-client test against an isolated deployment, then implement. Review any protocol crate under the [licensing policy](licenses.md) before adding it.
+
+IMAP comes first, as soon as stage 3 accepts public inbound mail, because the mail apps self-hosters already use expect it. JMAP completion follows. The calendar and contacts protocols arrive with stage 4 and WebDAV with stage 5.
+
+- [ ] **Add IMAP.** Serve IMAP4rev1 ([RFC 3501](https://www.rfc-editor.org/rfc/rfc3501)) over TLS only, bound to loopback by default like the other listeners, with IDLE ([RFC 2177](https://www.rfc-editor.org/rfc/rfc2177)), MOVE ([RFC 6851](https://www.rfc-editor.org/rfc/rfc6851)) and special-use mailboxes ([RFC 6154](https://www.rfc-editor.org/rfc/rfc6154)). Support listing, selecting, fetching, flagging, copying, moving, appending and expunging mail, including APPEND for drafts and uploads from clients. Sending stays on the existing TLS submission listener. Bound connections, command size, literal size and per-command work as the SMTP listener does, and fail without TLS rather than fall back to plaintext.
+
+  Keep one mailbox state for the browser inbox, JMAP and IMAP. Give each mailbox a stable UIDVALIDITY and strictly ascending message UIDs, map the IMAP flags to the flags the browser and JMAP show, and map Inbox, Sent, Archive, Drafts, Junk and Trash to special-use mailboxes. A message read or moved in one client must appear so in the others. Decide how an IMAP expunge relates to the planned recoverable deletion so a client cannot bypass retention, the purge workflow or Undo. Define which credential IMAP accepts and how it interacts with two-factor authentication. **Complete when:** a Rust IMAP client fixture lists, reads, flags, moves, appends, deletes and expunges mail and receives new-mail notifications on an isolated deployment; each change is visible in the browser inbox and through JMAP; another account or tenant cannot select or fetch the first account's mail; suspended or revoked credentials are refused; and a restart keeps identifiers stable so clients resynchronize without duplicates or losses. Also connect at least one existing mail app during verification and record which one.
+
+- [ ] **Complete JMAP.** Extend the [read-only subset](jmap.md) to a server that a third-party JMAP app can use as its only mail client, following [RFC 8620](https://www.rfc-editor.org/rfc/rfc8620) and [RFC 8621](https://www.rfc-editor.org/rfc/rfc8621): mailbox and message changes, sending, identities and push notifications for new mail. Keep the existing authorization and tenant scope for every method. **Complete when:** Rust JMAP protocol fixtures cover each supported method, including denied cross-account access and revoked sessions, and at least two third-party JMAP apps, one of them on a phone operating system, work as the only client against an isolated deployment. Test with real apps in addition to fixtures, because those apps are validated against Stalwart and Fastmail and will expose differences.
+
+- [ ] **Serve calendars and contacts through JMAP in stage 4.** Implement JMAP Calendars ([RFC 8984](https://www.rfc-editor.org/rfc/rfc8984)) and JMAP Contacts ([RFC 9553](https://www.rfc-editor.org/rfc/rfc9553)) on the stage 4 storage so existing clients synchronize them. **Complete when:** a client creates, changes and deletes an event and a contact, and the change appears in the web calendar and in another account's shared view only when authorized.
+
+- [ ] **Serve files over WebDAV in stage 5.** Implement WebDAV ([RFC 4918](https://www.rfc-editor.org/rfc/rfc4918)) on the stage 5 storage so existing sync and photo-backup apps can upload and download without a Justobox app. Choose the compliance class after checking which sync apps require locking. Apply account-scoped authorization, quotas and version history to WebDAV writes, and bound request bodies, directory depth and property responses. **Complete when:** an existing sync app uploads and downloads files and photos against an isolated deployment, an interrupted upload leaves no visible partial object, another account cannot access the files, and the quota holds for WebDAV writes.
+
+CalDAV ([RFC 4791](https://www.rfc-editor.org/rfc/rfc4791)) and CardDAV ([RFC 6352](https://www.rfc-editor.org/rfc/rfc6352)) are deferred until the built-in Calendar and Contacts apps on phones should synchronize directly. A first-party storage phone app is also deferred; WebDAV is the first step.
+
+Validation of this section: checked against the [JMAP subset](jmap.md), the browser inbox's Inbox, Sent and Archive membership, the [attachment storage](attachments.md), and the delivery sequence above. It is a planning edit and adds no runtime code, so the TDD and implementation reviewer gates do not apply.
 
 ## Release migration squash
 
@@ -192,6 +218,7 @@ These are planned capabilities, not implemented behavior. Keep the stage 2 minim
 | Decision or work | When it matters | Current position |
 | --- | --- | --- |
 | JMAP subset and browser login flow | Stage 2 and later identity increments. | [Read-only metadata](jmap.md), [bounded MIME content](mime.md), and [password browser sessions](browser-inbox.md) implemented. Full JMAP compatibility, SSO and 2FA remain follow-ons. |
+| Client protocols and phone apps | IMAP as soon as stage 3 accepts public inbound mail; later protocols with stages 4 and 5. | Existing clients are served through IMAP, JMAP and WebDAV; see [client protocol access](#client-protocol-access). No first-party phone apps. CalDAV and CardDAV are deferred. |
 | Event history, deletion/purge, company/person backup and restore | Before implementing those capabilities; hosted operation requires tenant recovery. | Proposed design below. Existing snapshot tests are not a production recovery service. Schedule these increments explicitly before claiming support. |
 | SMTP ingestion queue and peak-load handling | Investigate before stage 3 Internet deployment. | Bounded channel versus durable spool/queue; preserve durable acknowledgement, scoped idempotent processing, and explicit backpressure. See proposal below. |
 | Internet deployment and mail operations | Stage 3. | TLS/renewal, DNS, SPF/DKIM/DMARC, outbound provider support and reverse DNS, queue/retries, abuse limits, and failure handling remain work. |
