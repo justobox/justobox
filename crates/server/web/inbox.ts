@@ -22,6 +22,7 @@ interface Attachment {
   downloadUrl: string;
 }
 interface MessageBody {
+  subject: string | null;
   text: string;
   attachments: Attachment[];
 }
@@ -114,7 +115,8 @@ function parseMessageBody(value: unknown): MessageBody | null {
     if (!attachment) return null;
     parsed.push(attachment);
   }
-  return { text: value['text'], attachments: parsed };
+  const subject = typeof value.subject === 'string' ? value.subject.trim() : null;
+  return { subject, text: value['text'], attachments: parsed };
 }
 function parseDeviceSession(value: unknown): DeviceSession | null {
   if (!isObject(value)) return null;
@@ -328,6 +330,7 @@ interface InboxState {
   messages: string[];
   inboxMore: boolean;
   text: string;
+  messageSubject: string | null;
   attachments: Attachment[];
   selected: string | null;
   position: number;
@@ -399,13 +402,13 @@ function inboxState(): InboxState & ThisType<InboxState> {
     composeReadiness: '', readinessRequest: null, composing: false, sending: false, loginKey: null, sendKey: null, sendStatus: "", sendPayload: null,
     to: "", cc: "", bcc: "", subject: "", message: "",
     recipientFields: { cc: false, bcc: false },
-    messages: [], inboxMore: false, text: '', attachments: [], selected: null, position: 0,
+    messages: [], inboxMore: false, text: '', messageSubject: null, attachments: [], selected: null, position: 0,
     devices: [], events: [], showSecurity: false, epoch: 0, selection: 0,
     socket: null, retry: null, retryDelay: INITIAL_RETRY_DELAY_MS, refreshing: false, refreshAgain: false, manualRefreshNavigation: null,
     requests: new AbortController(),
     get messageTitle() {
       const id = this.currentMessage?.id ?? this.selected;
-      return id ? `Message ${id}` : 'Select a message';
+      return this.messageSubject || (id ? `Message ${id}` : 'Select a message');
     },
     get messageText() { return this.showArchive ? this.sentBody ?? this.text : this.text; },
     get empty() { return this.messages.length === 0; },
@@ -437,7 +440,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
       this.sentStatus = ''; this.sentBody = null; this.sentSelection++; this.sentNext = null;
       this.epoch++; this.selection++; this.account = null; this.messages = []; this.inboxMore = false;
       this.refreshing = false; this.refreshAgain = false;
-      this.text = ''; this.attachments = []; this.selected = null; this.position = 0;
+      this.text = ''; this.messageSubject = null; this.attachments = []; this.selected = null; this.position = 0;
       this.devices = []; this.events = []; this.showSecurity = false;
       if (this.retry !== null) clearTimeout(this.retry);
       this.retry = null;
@@ -471,7 +474,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
     async showLocation(reloadFolder = true) {
       const navigation = ++this.navigation;
       this.selection++; this.sentSelection++;
-      this.currentMessage = null; this.selected = null; this.text = ''; this.attachments = [];
+      this.currentMessage = null; this.selected = null; this.text = ''; this.messageSubject = null; this.attachments = [];
       this.sentBody = null; this.moveStatus = ''; this.status = '';
       this.loadingSent = false; this.archiveLoading = false;
       const path = location.pathname;
@@ -865,12 +868,12 @@ function inboxState(): InboxState & ThisType<InboxState> {
       const id = placement.localId;
       const epoch = this.epoch, selection = ++this.selection;
       this.currentMessage = null;
-      this.selected = id; this.text = ''; this.attachments = []; this.status = '';
+      this.selected = id; this.text = ''; this.messageSubject = null; this.attachments = []; this.status = '';
       try {
         const body = parseMessageBody(await this.api(`/messages/${id}/body`, undefined, epoch));
         if (body === null) throw new Error('Unable to read this message. Please retry.');
         if (epoch !== this.epoch || selection !== this.selection) return;
-        this.text = body.text; this.attachments = body.attachments; this.status = '';
+        this.text = body.text; this.messageSubject = body.subject; this.attachments = body.attachments; this.status = '';
         this.currentMessage = placement;
       } catch (error) { if (epoch === this.epoch && selection === this.selection) this.status = failureMessage(error); }
     },

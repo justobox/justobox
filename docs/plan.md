@@ -237,6 +237,8 @@ Tax treatment and final commercial terms remain undecided. These figures are pla
 
 ## Configuration and deployment simplification
 
+- [ ] **Make account management easier for administrators to find.** The current entry point is under **Devices and sign-ins**. Give account management a more direct entry point in the navigation for administrators.
+
 - [ ] **Make first administrator setup discoverable after Ansible provisioning.** The first `dev.justobox.com` deployment reached HTTPS readiness, but the operator still needed a one-time link to create the administrator account. Compose exposes the link through `docker compose logs migrate`. The [Ansible migration task](../ansible/roles/justobox/tasks/main.yml) suppresses command output because it can contain the setup credential. Today, an operator signs in to the VM over SSH and runs `justobox-server setup-link` as `justobox-migrator`, using the migrator password file and the public HTTPS browser origin. The [first-run guide](browser-inbox.md#local-provisioning-and-recovery) describes expiry, replacement, and password recovery.
 
   Add the exact recovery command and first-run steps to the [Ansible installation notes](../ansible/README.md). Provide a visible post-install instruction that tells the operator where to retrieve the link privately. Keep the link out of Ansible and CI logs. **Complete when** an operator can start from a successful clean deployment, retrieve the link in a private SSH session, and create the administrator without looking through migration output. Verify that an expired link can be replaced and that rerunning deployment after setup does not reopen registration.

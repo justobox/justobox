@@ -97,6 +97,7 @@ async function readsAndDownloads() {
     assert(cookie !== undefined && cookie.expires > Date.now() / 1000 + 100 * 86400);
     await page.reload();
     await page.locator('.message').first().click();
+    await page.getByRole('heading', { name: 'browser safety', exact: true }).waitFor();
     await page.locator('pre').filter({ hasText: 'Hello inbox <img' }).waitFor();
     assert.equal(await page.locator('article img, article [x-data]').count(), 0);
     assert.equal(await page.evaluate(() => window.mailExecuted), undefined);

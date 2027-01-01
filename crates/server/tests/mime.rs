@@ -79,3 +79,12 @@ fn when_a_text_attachment_is_quoted_printable_its_decoded_octets_are_preserved()
         .unwrap();
     assert_eq!(content.attachment(id).unwrap(), b"\xe9\r\n");
 }
+
+#[test]
+fn when_reading_encoded_mail_the_body_includes_its_decoded_subject() {
+    let raw = b"Subject: =?UTF-8?B?RnJvaGVzIE5ldWVzIEphaHIsIEFsZXg=?=\r\n\r\nHello\r\n";
+
+    let message = body(raw);
+
+    assert_eq!(message["subject"], "Frohes Neues Jahr, Alex");
+}

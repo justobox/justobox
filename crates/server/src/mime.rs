@@ -15,6 +15,7 @@ pub struct Unsupported;
 
 #[derive(Serialize)]
 pub struct MessageBody {
+    subject: Option<String>,
     text: String,
     html: String,
     attachments: Vec<Attachment>,
@@ -73,6 +74,7 @@ impl<'a> Content<'a> {
             })
             .collect::<Result<Vec<_>, Unsupported>>()?;
         Ok(MessageBody {
+            subject: self.message.subject().map(str::to_owned),
             html: escaped_html(&text),
             text,
             attachments,
