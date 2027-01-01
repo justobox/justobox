@@ -715,3 +715,47 @@ fn assert_inactive_queue(status: &serde_json::Value, messages: i64) {
     assert_eq!(status["pendingMessages"], messages);
     assert_eq!(status["workerRecentlyActive"], false);
 }
+
+#[test]
+#[ignore = "owns an isolated Compose project"]
+fn shared_worker_can_scope_each_queued_sender_without_mailbox_access() {
+    let accounts = Accounts::given();
+    let stack = &accounts.stack;
+    stack.sql(
+        "INSERT INTO justobox.outbound_queue(tenant_id,account_id,sender,recipients,raw_message,created_at)
+         SELECT tenant_id,account_id,address,ARRAY['remote@provider.test'],convert_to('fixture','UTF8'),
+                now()-interval '1 minute'
+         FROM justobox.accounts WHERE address IN ('one@example.test','other@example.test')
+         ORDER BY tenant_id",
+    );
+
+    let first = stack.sql(
+        "\\set QUIET 1\nBEGIN; SET LOCAL ROLE justobox_outbound_worker;
+         SET LOCAL justobox.tenant_id='2'; SET LOCAL justobox.account_id='1';
+         SELECT count(*) FROM justobox.outbound_queue;
+         SELECT justobox.outbound_worker_scope('example.test',60);
+         SELECT sender FROM justobox.outbound_queue;
+         ROLLBACK;",
+    );
+    stack.sql(
+        "UPDATE justobox.outbound_queue SET completed_at=now() WHERE sender='one@example.test'",
+    );
+    let second = stack.sql(
+        "\\set QUIET 1\nBEGIN; SET LOCAL ROLE justobox_outbound_worker;
+         SELECT justobox.outbound_worker_scope('example.test',60);
+         SELECT sender FROM justobox.outbound_queue;
+         ROLLBACK;",
+    );
+
+    assert_eq!(first.trim(), "0\none@example.test\none@example.test");
+    assert_eq!(second.trim(), "other@example.test\nother@example.test");
+    assert_eq!(
+        stack.sql("SELECT NOT (
+            has_table_privilege('justobox_outbound_worker','justobox.accounts','SELECT')
+            OR has_table_privilege('justobox_outbound_worker','justobox.messages','SELECT')
+            OR has_table_privilege('justobox_outbound_worker','justobox.access_tokens','SELECT')
+            OR has_function_privilege('justobox_runtime','justobox.outbound_worker_scope(text,integer)','EXECUTE')
+        )").trim(),
+        "t"
+    );
+}

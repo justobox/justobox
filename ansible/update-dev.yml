@@ -3,11 +3,21 @@
   hosts: dev
   become: true
   vars:
+    outbound_domain: "{{ lookup('ansible.builtin.env', 'JUSTOBOX_OUTBOUND_DOMAIN', default='') }}"
+    outbound_dns_server: '1.1.1.1:53'
     listeners: [http, smtp, submission]
     install_dir: /usr/local/lib/justobox
     activation_listeners: "{{ listeners + (['acme-http'] if direct_https.rc == 0 else []) }}"
     readiness_url: "{{ 'https://127.0.0.1/ready' if direct_https.rc == 0 else 'http://127.0.0.1:8080/ready' }}"
   tasks:
+    - name: Validate outbound domain and SMTP hostname
+      ansible.builtin.assert:
+        that:
+          - outbound_domain is match('^[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]+$')
+          - outbound_domain | length <= 253
+          - ansible_host is match('^[a-zA-Z0-9][a-zA-Z0-9.-]*\.[a-zA-Z]+$')
+      when: outbound_domain | length > 0
+
     - name: Check that the provisioned listeners are enabled
       ansible.builtin.command:
         argv: [systemctl, is-enabled, "justobox-{{ item }}.service"]
@@ -51,6 +61,10 @@
             dest: "{{ stage.path }}/web/"
             mode: '0644'
             directory_mode: '0755'
+
+        - name: Provision the outbound identity before applying its schema grants
+          ansible.builtin.include_tasks: tasks/dev-outbound-provision.yml
+          when: outbound_domain | length > 0
 
         - name: Apply migrations before installing the build
           become_user: justobox-migrator
@@ -160,3 +174,7 @@
             path: "{{ stage.path }}"
             state: absent
           when: stage.path is defined and not (keep_stage | default(false))
+
+    - name: Activate outbound delivery after installing the verified build
+      ansible.builtin.include_tasks: tasks/dev-outbound.yml
+      when: outbound_domain | length > 0

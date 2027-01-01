@@ -266,7 +266,7 @@ pub struct Readiness {
 
 const MAX_PENDING_MESSAGES: i64 = 100;
 const MAX_PENDING_BYTES: i64 = 100 * 1024 * 1024;
-const WORKER_RECENT_SECONDS: i32 = 120;
+pub(crate) const WORKER_RECENT_SECONDS: i32 = 120;
 
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]

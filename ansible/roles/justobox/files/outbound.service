@@ -1,0 +1,26 @@
+[Unit]
+Description=Justobox shared outbound worker
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+User=justobox-outbound
+Group=justobox-outbound
+EnvironmentFile=/etc/justobox/outbound/worker.env
+Type=exec
+ExecStartPre=/usr/local/lib/justobox/justobox-server outbound-direct-shared-check
+ExecStart=/usr/local/lib/justobox/justobox-server outbound-direct-shared
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TasksMax=32
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target

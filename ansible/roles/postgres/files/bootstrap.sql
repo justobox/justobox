@@ -10,8 +10,7 @@ SELECT 'CREATE ROLE justobox_outbound_worker NOLOGIN'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'justobox_outbound_worker') \gexec
 SELECT 'CREATE DATABASE justobox' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'justobox') \gexec
 DO $$ BEGIN
-    IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'justobox_outbound_worker' AND rolcanlogin)
-       OR EXISTS (SELECT FROM pg_roles WHERE rolname IN ('justobox_migrator', 'justobox_runtime', 'justobox_outbound_worker')
+    IF EXISTS (SELECT FROM pg_roles WHERE rolname IN ('justobox_migrator', 'justobox_runtime', 'justobox_outbound_worker')
                AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))
        OR EXISTS (SELECT FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member
                   WHERE r.rolname IN ('justobox_migrator', 'justobox_runtime', 'justobox_outbound_worker')
@@ -23,7 +22,7 @@ DO $$ BEGIN
 END $$;
 \connect justobox
 REVOKE ALL ON DATABASE justobox FROM PUBLIC;
-REVOKE ALL ON DATABASE justobox FROM justobox_runtime, justobox_migrator, justobox_outbound_worker;
+REVOKE ALL ON DATABASE justobox FROM justobox_runtime, justobox_migrator;
 GRANT CONNECT ON DATABASE justobox TO justobox_migrator, justobox_runtime;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 SELECT 'CREATE SCHEMA justobox AUTHORIZATION justobox_migrator'
@@ -34,5 +33,5 @@ DO $$ BEGIN
         RAISE EXCEPTION 'Unexpected Justobox schema owner';
     END IF;
 END $$;
-REVOKE ALL ON SCHEMA justobox FROM PUBLIC, justobox_runtime, justobox_outbound_worker;
+REVOKE ALL ON SCHEMA justobox FROM PUBLIC, justobox_runtime;
 GRANT USAGE ON SCHEMA justobox TO justobox_runtime;

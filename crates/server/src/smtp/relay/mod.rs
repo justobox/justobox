@@ -42,8 +42,38 @@ pub fn run_direct(once: bool) -> Result<(), Error> {
 
 fn run_with_route(once: bool, direct: bool) -> Result<(), Error> {
     let config = Config::load(direct)?;
+    poll(once, || dispatch(&config))
+}
+
+pub fn check_shared_direct() -> Result<(), Error> {
+    let (domain, _, _) = shared_direct_config()?;
+    let mut db = database::connect(
+        database::Role::OutboundWorker,
+        database::Application::Outbound,
+    )?;
+    let mut tx = db.transaction()?;
+    queue::scope_worker(&mut tx, &domain)?;
+    tx.rollback()?;
+    Ok(())
+}
+
+pub fn run_shared_direct(once: bool) -> Result<(), Error> {
+    let (domain, route, signer) = shared_direct_config()?;
+    poll(once, || dispatch_shared(&route, &domain, &signer))
+}
+
+fn shared_direct_config() -> Result<(String, direct::Config, dkim::Signer), Error> {
+    let domain = configuration::outbound_domain()?.ok_or("JUSTOBOX_OUTBOUND_DOMAIN is required")?;
+    let route = direct::Config::load(direct::Mode::Queued)?;
+    let domain = domain.to_ascii_lowercase();
+    let signer = dkim::configured(&format!("postmaster@{domain}"))?
+        .ok_or("shared direct delivery requires DKIM configuration")?;
+    Ok((domain, route, signer))
+}
+
+fn poll(once: bool, mut dispatch: impl FnMut() -> Result<bool, Error>) -> Result<(), Error> {
     loop {
-        let result = dispatch(&config);
+        let result = dispatch();
         if once {
             return result.map(|_| ());
         }
@@ -68,9 +98,44 @@ fn dispatch(config: &Config) -> Result<bool, Error> {
     let mut tx = db.transaction()?;
     tx.batch_execute("SET LOCAL synchronous_commit=on; SET LOCAL transaction_timeout='45s'; SET LOCAL idle_in_transaction_session_timeout='40s'")?;
     queue::authorize(&mut tx, &token, &config.sender)?;
-    queue::maintain(&mut tx, &config.sender)?;
+    process(tx, &config.sender, |recipient, bytes| {
+        deliver(config, addresses.as_deref(), recipient, bytes)
+    })
+}
+
+fn dispatch_shared(
+    route: &direct::Config,
+    domain: &str,
+    signer: &dkim::Signer,
+) -> Result<bool, Error> {
+    let mut db = database::connect(
+        database::Role::OutboundWorker,
+        database::Application::Outbound,
+    )?;
+    let mut tx = db.transaction()?;
+    tx.batch_execute("SET LOCAL synchronous_commit=on; SET LOCAL transaction_timeout='45s'; SET LOCAL idle_in_transaction_session_timeout='40s'")?;
+    let Some(sender) = queue::scope_worker(&mut tx, domain)? else {
+        tx.commit()?;
+        return Ok(false);
+    };
+    process(tx, &sender, |recipient, bytes| {
+        match signer.sign_for(&sender, bytes) {
+            Ok(bytes) => route.deliver(&sender, recipient, &bytes),
+            Err(dkim::SignError::Unsupported) => transport::Outcome::Failed(550),
+            Err(dkim::SignError::Unavailable) => transport::Outcome::Retry(None),
+        }
+    })
+    .map(|_| true)
+}
+
+fn process(
+    mut tx: postgres::Transaction<'_>,
+    sender: &str,
+    send: impl FnOnce(&str, &[u8]) -> transport::Outcome,
+) -> Result<bool, Error> {
+    queue::maintain(&mut tx, sender)?;
     queue::record_poll(&mut tx)?;
-    let Some(row) = queue::claim(&mut tx, &config.sender)? else {
+    let Some(row) = queue::claim(&mut tx, sender)? else {
         tx.commit()?;
         return Ok(false);
     };
@@ -81,11 +146,11 @@ fn dispatch(config: &Config) -> Result<bool, Error> {
     let outcome = if age > MAX_AGE_SECONDS
         || attempts >= MAX_ATTEMPTS
         || row.get::<_, bool>("hosted")
-        || !policy::allowed(&config.sender, &recipient, &bytes)
+        || !policy::allowed(sender, &recipient, &bytes)
     {
         transport::Outcome::Failed(550)
     } else {
-        deliver(config, addresses.as_deref(), &recipient, &bytes)
+        send(&recipient, &bytes)
     };
     let (status, code) = outcome.stored();
     let status = retry_status(status, attempts, age);

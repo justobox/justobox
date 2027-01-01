@@ -14,7 +14,7 @@ mod mail_folders;
 mod setup;
 mod web_connection;
 
-const SCHEMA_VERSION: i32 = 18;
+const SCHEMA_VERSION: i32 = 19;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -65,6 +65,9 @@ fn apply_schema(transaction: &mut postgres::Transaction<'_>) -> Result<(), Error
     transaction.batch_execute(include_str!(
         "../../../migrations/018_browser_mail_folders.sql"
     ))?;
+    transaction.batch_execute(include_str!(
+        "../../../migrations/019_shared_outbound_worker.sql"
+    ))?;
     Ok(())
 }
 
@@ -110,6 +113,9 @@ fn run() -> Result<(), Error> {
         Some("certificate-status") => smtp::certificates::status::report(),
         Some("outbound") => smtp::relay::run(false),
         Some("outbound-once") => smtp::relay::run(true),
+        Some("outbound-direct-shared-check") => smtp::relay::check_shared_direct(),
+        Some("outbound-direct-shared") => smtp::relay::run_shared_direct(false),
+        Some("outbound-direct-shared-once") => smtp::relay::run_shared_direct(true),
         Some("outbound-direct") => smtp::relay::run_direct(false),
         Some("outbound-direct-once") => smtp::relay::run_direct(true),
         Some("send-direct") => send_direct(args),

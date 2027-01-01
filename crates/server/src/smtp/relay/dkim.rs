@@ -75,7 +75,13 @@ impl Signer {
     }
 
     pub fn sign(&self, bytes: &[u8]) -> Result<Vec<u8>, SignError> {
-        if !super::policy::allowed(&self.sender, "recipient@example.invalid", bytes) {
+        self.sign_for(&self.sender, bytes)
+    }
+
+    pub(super) fn sign_for(&self, sender: &str, bytes: &[u8]) -> Result<Vec<u8>, SignError> {
+        if sender.split_once('@').map(|(_, domain)| domain) != Some(self.domain.as_str())
+            || !super::policy::allowed(sender, "recipient@example.invalid", bytes)
+        {
             return Err(SignError::Unsupported);
         }
         let end = bytes

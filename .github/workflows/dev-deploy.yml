@@ -49,7 +49,7 @@ jobs:
         if: steps.bundle.outputs.ready == 'true'
         env:
           DEV_SSH_HOST: ${{ vars.DEV_SSH_HOST }}
-          # The updater will consume this when it can provision a shared outbound worker.
+          # The updater provisions the worker for this domain and verifies its DKIM record.
           JUSTOBOX_OUTBOUND_DOMAIN: ${{ vars.JUSTOBOX_OUTBOUND_DOMAIN }}
           DEV_SSH_USER: ${{ secrets.DEV_SSH_USER }}
           DEV_SSH_PRIVATE_KEY: ${{ secrets.DEV_SSH_PRIVATE_KEY }}

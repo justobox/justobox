@@ -7,6 +7,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 pub enum Role {
     Runtime,
     Migrator,
+    OutboundWorker,
 }
 
 impl Role {
@@ -14,6 +15,7 @@ impl Role {
         match self {
             Self::Runtime => "justobox_runtime",
             Self::Migrator => "justobox_migrator",
+            Self::OutboundWorker => "justobox_outbound_worker",
         }
     }
 }
