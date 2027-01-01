@@ -57,12 +57,11 @@ fn address_records(host: &Name, alias: Option<Name>, ip: Ipv4Addr) -> Vec<Record
     }
 }
 
-fn route(
+fn dns_fixture(
     exchange: Name,
     ip: Option<Ipv4Addr>,
     alias: Option<Name>,
-    mode: Mode,
-) -> Result<Option<Destination>, Error> {
+) -> (SocketAddr, std::thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let dns = listener.local_addr().unwrap();
     let worker = std::thread::spawn(move || {
@@ -87,6 +86,16 @@ fn route(
             });
         }
     });
+    (dns, worker)
+}
+
+fn route(
+    exchange: Name,
+    ip: Option<Ipv4Addr>,
+    alias: Option<Name>,
+    mode: Mode,
+) -> Result<Option<Destination>, Error> {
+    let (dns, worker) = dns_fixture(exchange, ip, alias);
     let config = Config {
         mode,
         dns,
@@ -168,4 +177,52 @@ fn test_delivery_rejects_conflicting_address_and_alias_records() {
         Record::from_rdata(host.clone(), 60, RData::A(A(PUBLIC_IP))),
     ];
     assert!(address_owner(&host, &records, Mode::OneShot).is_none());
+}
+
+#[test]
+fn queued_delivery_to_resolved_exchange_handles_smtp_outcomes_locally() {
+    use super::transport::direct_tests::{serve, tls_configs};
+
+    for (reply, expected) in [
+        (b"450 Try again\r\n".as_slice(), ("pending", Some(450))),
+        (b"250 Recipient OK\r\n".as_slice(), ("delivered", Some(250))),
+    ] {
+        let (dns, resolver) = dns_fixture(name(MAIL_EXCHANGER), Some(PUBLIC_IP), None);
+        let smtp = TcpListener::bind("127.0.0.1:0").unwrap();
+        let local = smtp.local_addr().unwrap();
+        let (tls, server) = tls_configs();
+        let receiver = std::thread::spawn(move || {
+            serve(super::super::accept_test_socket(smtp), server, reply);
+        });
+        let config = Config {
+            mode: Mode::Queued,
+            dns,
+            ehlo: "mail.example.test".into(),
+            tls,
+        };
+
+        let outcome = config.deliver_to(
+            "one@example.test",
+            "two@example.net",
+            b"Subject: Test\r\n\r\n.first line\r\n",
+            |tls, name, address, ehlo, sender, recipient, bytes| {
+                assert_eq!(name.to_str(), "mail.recipient.test");
+                assert_eq!(address, SocketAddr::from((PUBLIC_IP, 25)));
+                // The loopback fixture certificate is issued to localhost.
+                transport::direct(
+                    tls,
+                    "localhost".try_into().unwrap(),
+                    local,
+                    ehlo,
+                    sender,
+                    recipient,
+                    bytes,
+                )
+            },
+        );
+
+        assert_eq!(outcome.stored(), expected);
+        resolver.join().unwrap();
+        receiver.join().unwrap();
+    }
 }

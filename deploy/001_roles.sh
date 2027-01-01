@@ -7,6 +7,7 @@ psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --set ON_ERROR_STOP=1 <
 \getenv runtime_password JUSTOBOX_RUNTIME_PASSWORD
 CREATE ROLE justobox_migrator LOGIN PASSWORD :'migrator_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
 CREATE ROLE justobox_runtime LOGIN PASSWORD :'runtime_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+CREATE ROLE justobox_outbound_worker NOLOGIN;
 REVOKE ALL ON DATABASE justobox FROM PUBLIC;
 GRANT CONNECT ON DATABASE justobox TO justobox_migrator, justobox_runtime;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;

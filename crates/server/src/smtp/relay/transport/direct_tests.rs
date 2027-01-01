@@ -7,7 +7,8 @@ const MESSAGE: &[u8] = b"Subject: Test\r\n\r\n.first line\r\n";
 const CERT: &[u8] = include_bytes!("../../../../tests/submission_support/cert.pem");
 const KEY: &[u8] = include_bytes!("../../../../tests/submission_support/key.pem");
 
-fn tls_configs() -> (Arc<rustls::ClientConfig>, Arc<rustls::ServerConfig>) {
+pub(in crate::smtp::relay) fn tls_configs() -> (Arc<rustls::ClientConfig>, Arc<rustls::ServerConfig>)
+{
     let cert = rustls_pemfile::certs(&mut &CERT[..])
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
@@ -30,7 +31,11 @@ fn next(wire: &mut impl BufRead) -> String {
     line
 }
 
-fn serve(socket: TcpStream, config: Arc<rustls::ServerConfig>, recipient_reply: &[u8]) {
+pub(in crate::smtp::relay) fn serve(
+    socket: TcpStream,
+    config: Arc<rustls::ServerConfig>,
+    recipient_reply: &[u8],
+) {
     socket
         .set_read_timeout(Some(Duration::from_secs(3)))
         .unwrap();
