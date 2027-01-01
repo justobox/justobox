@@ -39,6 +39,22 @@ PostgreSQL, Certbot and utilities follow distribution package policies. `justobo
 
 Use `--ask-become-pass` if sudo requires it. Keep SSH host-key checking enabled. Preflight runs before changes. `--check` is useful only after initial provisioning: dependent checks require installed packages, binaries and certificates. Test on a disposable VM before using real data.
 
+### Create the first administrator
+
+After the playbook succeeds, SSH into the provisioned VM from a private terminal. Replace `web.example.org` with the inventory's `justobox_web_hostname` and run:
+
+```sh
+sudo -u justobox-migrator env \
+  JUSTOBOX_DB_HOST=127.0.0.1 \
+  JUSTOBOX_DB_PASSWORD_FILE=/etc/justobox/migrator.password \
+  JUSTOBOX_BROWSER_ORIGIN=https://web.example.org \
+  /usr/local/lib/justobox/justobox-server setup-link
+```
+
+Open the printed HTTPS link in your browser, create the administrator, then sign in with the email shown on the setup page. Keep the link private. It expires after 30 minutes. If it expires before you finish, run the same command again to replace it.
+
+Once you create the administrator, setup closes. Running provisioning again leaves registration closed. If you lose the administrator password, use the same command with `setup-link --reset` to request a [password reset link](../docs/browser-inbox.md#local-provisioning-and-recovery).
+
 ## Managed services
 
 - Root-owned binaries/configuration and separate `justobox`, `justobox-migrator`, and `rustfs` accounts. Listeners have only the capability to bind low ports.

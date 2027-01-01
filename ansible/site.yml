@@ -60,3 +60,10 @@
         JUSTOBOX_TLS_GENERATIONS: "{{ item }}"
       loop: [/var/lib/justobox/web-tls, /var/lib/justobox/tls]
       changed_when: false
+
+    - name: Show first administrator setup instructions
+      ansible.builtin.debug:
+        msg: >-
+          If you have not created an administrator yet, create the first administrator over private SSH.
+          Follow the "Create the first administrator" section in ansible/README.md.
+      when: not ansible_check_mode
