@@ -33,29 +33,33 @@
     </template>
     <a href="/mail/inbox">Back to mail</a>
   </section>
-  <section class="login" hidden x-bind:hidden="!showInvite" aria-label="Accept invite">
-    <p x-text="invitedEmail"></p>
-    <p role="status" x-text="inviteStatus"></p>
-    <form method="post" hidden x-bind:hidden="!invitedEmail || inviteCreated" x-on:submit.prevent="redeemInvite($event)">
-      <label for="invite-password">Password</label>
-      <input id="invite-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required>
-      <button type="submit" x-bind:disabled="inviteBusy">Create account</button>
-    </form>
-    <a id="invite-sign-in" href="/sign-in" hidden x-bind:hidden="!inviteCreated">Sign in</a>
-  </section>
-  <section class="login" id="account-setup" x-bind:hidden="showDns || showUsers || showInvite">
-    <h2>Create the administrator account</h2>
-    <p id="status" role="status" aria-live="polite" x-text="accountStatus"></p>
-    <form id="setup" method="post" hidden x-bind:hidden="!accountReady" x-on:submit.prevent="submitAccount($event)">
-      <label>Email <input name="email" type="email" autocomplete="username" maxlength="254" required></label>
-      <label for="password">Password</label>
-      <div class="password-field">
-        <input name="password" id="password" type="password" x-bind:type="passwordVisible ? 'text' : 'password'" autocomplete="new-password" required>
-        <button id="visibility" type="button" aria-label="Show password" aria-controls="password" x-bind:aria-pressed="passwordVisible" x-on:click="togglePassword"><span class="eye" aria-hidden="true"></span></button>
-      </div>
-      <button type="submit" x-bind:disabled="accountBusy">Create account</button>
-    </form>
-  </section>
+  <template x-if="showInvite">
+    <section class="login" aria-label="Accept invite">
+      <p x-text="invitedEmail"></p>
+      <p role="status" x-text="inviteStatus"></p>
+      <form method="post" hidden x-bind:hidden="!invitedEmail || inviteCreated" x-on:submit.prevent="redeemInvite($event)">
+        <label for="invite-password">Password</label>
+        <input id="invite-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required>
+        <button type="submit" x-bind:disabled="inviteBusy">Create account</button>
+      </form>
+      <a id="invite-sign-in" href="/sign-in" hidden x-bind:hidden="!inviteCreated">Sign in</a>
+    </section>
+  </template>
+  <template x-if="!showUsers && !showInvite">
+    <section class="login" id="account-setup" x-bind:hidden="showDns">
+      <h2>Create the administrator account</h2>
+      <p id="status" role="status" aria-live="polite" x-text="accountStatus"></p>
+      <form id="setup" method="post" hidden x-bind:hidden="!accountReady" x-on:submit.prevent="submitAccount($event)">
+        <label>Email <input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+        <label for="password">Password</label>
+        <div class="password-field">
+          <input name="password" id="password" type="password" x-bind:type="passwordVisible ? 'text' : 'password'" autocomplete="new-password" required>
+          <button id="visibility" type="button" aria-label="Show password" aria-controls="password" x-bind:aria-pressed="passwordVisible" x-on:click="togglePassword"><span class="eye" aria-hidden="true"></span></button>
+        </div>
+        <button type="submit" x-bind:disabled="accountBusy">Create account</button>
+      </form>
+    </section>
+  </template>
   <section class="login dns-setup" id="dns-setup" hidden x-bind:hidden="!showDns" aria-labelledby="dns-heading">
     <h2 id="dns-heading">Set up DNS for your mail domain</h2>
     <form id="dns-form" method="post" action="/setup/dns" x-on:submit.prevent="loadDns" x-on:input="clearDns">
