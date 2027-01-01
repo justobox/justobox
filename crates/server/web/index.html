@@ -45,7 +45,7 @@
         <section aria-labelledby="compose-title">
           <h2 id="compose-title">Compose</h2>
           <p x-show="composeReadiness" role="status" x-text="composeReadiness"></p>
-          <form x-on:submit.prevent="sendMail">
+          <form id="compose-form" x-on:submit.prevent="sendMail" x-on:keydown.window="undoFileShortcut">
             <label>To <input x-model="to" x-bind:readonly="sendKey !== null" maxlength="10240" placeholder="Separate addresses with commas"></label>
             <div class="recipient-options" x-show="!recipientFields.cc || !recipientFields.bcc">
               <button type="button" aria-controls="compose-cc" x-show="!recipientFields.cc" x-on:click="revealRecipient('cc')" x-bind:disabled="sendKey !== null">+Cc</button>
@@ -55,8 +55,26 @@
             <label x-show.immediate="recipientFields.bcc">Bcc <input id="compose-bcc" x-model="bcc" x-bind:readonly="sendKey !== null" maxlength="10240"></label>
             <label>Subject <input x-model="subject" x-bind:readonly="sendKey !== null" maxlength="256"></label>
             <label>Message <textarea x-model="message" x-bind:readonly="sendKey !== null" rows="8" maxlength="65536"></textarea></label>
-            <button class="primary" type="submit" x-bind:disabled="sending || undoBusy" x-text="sending ? 'Sending…' : sendKey ? 'Retry send' : 'Send'"></button>
+            <button class="primary" type="submit" x-bind:disabled="sending || undoBusy || attachmentsPending" x-text="sending ? 'Sending…' : sendKey ? 'Retry send' : 'Send'"></button>
             <button type="button" x-on:click="resetComposer" x-bind:disabled="sending">Close</button>
+            <template x-if="attachmentLimits">
+              <div role="group" aria-label="Message attachments" x-on:dragover.prevent x-on:drop.prevent="dropFiles">
+                <label>Attach files <input type="file" multiple x-on:change="chooseFiles" x-bind:disabled="sendKey !== null"></label>
+                <p>Drop files here to attach them. Unused uploads expire after an hour.</p>
+                <button id="undo-file-removal" type="button" x-on:click="undoFileRemoval" x-bind:disabled="!removedFiles.length || sendKey !== null || composeFiles.length >= attachmentLimits.maxFiles">Undo remove (Ctrl+Z)</button>
+                <p role="status" x-text="attachmentStatus"></p>
+                <ul>
+                  <template x-for="entry in composeFiles" x-bind:key="entry.id">
+                    <li>
+                      <span x-text="entry.file.name"></span>
+                      <span role="status" x-text="entry.detail"></span>
+                      <button type="button" x-show="entry.state === 'failed'" x-on:click="uploadFile(entry.id)" x-bind:disabled="sendKey !== null">Retry upload</button>
+                      <button type="button" x-bind:id="'remove-file-' + entry.id" x-on:click="removeFile(entry.id)" x-bind:disabled="sendKey !== null">Remove</button>
+                    </li>
+                  </template>
+                </ul>
+              </div>
+            </template>
           </form>
         </section>
       </template>
@@ -106,6 +124,7 @@
                 <button x-on:click="loadSent(sentNext)" x-bind:disabled="loadingSent || !sentNext">Older messages</button>
               </nav>
               <template x-if="sentBody !== null"><pre aria-label="Sent message body" x-text="sentBody"></pre></template>
+              <ul><template x-for="attachment in sentAttachments" x-bind:key="attachment.id"><li><a x-bind:href="attachment.downloadUrl" download x-text="attachment.name || 'Download attachment'"></a></li></template></ul>
             </section>
           </template>
           <div class="mail" x-show="!showSent">

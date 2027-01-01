@@ -1,18 +1,18 @@
 //! Internal storage boundary. Mailbox identities must come from trusted authentication.
-//! Raw messages include attachments; MIME parsing belongs to the later API layer.
+//! Attachment-bearing messages keep their exact wire bytes when archived to S3.
 
 use postgres::{Client, Transaction};
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
-pub const MAX_MESSAGE_BYTES: usize = 10 * 1024 * 1024;
+pub const MAX_MESSAGE_BYTES: usize = 35_000_000;
 pub const MAX_RECIPIENTS: usize = 100;
-pub const MAX_DELIVERY_BYTES: usize = 20 * 1024 * 1024;
+pub const MAX_DELIVERY_BYTES: usize = 70_000_000;
 pub(crate) const MAX_MAILBOX_ADDRESS_BYTES: usize = 254;
 
 #[derive(Clone, Copy)]
 pub struct Mailbox {
-    tenant: i64,
-    account: i64,
+    pub(crate) tenant: i64,
+    pub(crate) account: i64,
 }
 
 impl Mailbox {
@@ -92,6 +92,7 @@ impl Store {
     /// Returns only after all recipients' copies commit. Retrying can create duplicates.
     pub fn accept(&mut self, recipients: &[String], bytes: &[u8]) -> Result<Vec<i64>, Error> {
         let recipients = validate(recipients, bytes)?;
+        let archive = crate::attachments::archive_candidate(bytes);
         let mut transaction = self.client.transaction()?;
         transaction.batch_execute("SET LOCAL synchronous_commit = on")?;
         let mut ids = Vec::new();
@@ -99,9 +100,9 @@ impl Store {
             let mailbox = recipient(&mut transaction, address)?;
             scoped(&mut transaction, mailbox)?;
             let row = transaction.query_one(
-                "INSERT INTO justobox.messages (tenant_id, account_id, raw_message) \
-                 VALUES ($1, $2, $3) RETURNING id",
-                &[&mailbox.tenant, &mailbox.account, &bytes],
+                "INSERT INTO justobox.messages (tenant_id, account_id, raw_message, archive_pending) \
+                 VALUES ($1, $2, $3, $4) RETURNING id",
+                &[&mailbox.tenant, &mailbox.account, &bytes, &archive],
             )?;
             ids.push(row.get(0));
         }
@@ -117,7 +118,7 @@ impl Store {
         let mut transaction = self.client.transaction()?;
         scoped(&mut transaction, mailbox)?;
         let rows = transaction.query(
-            "SELECT id, octet_length(raw_message) FROM justobox.messages \
+            "SELECT id, coalesce(object_size, octet_length(raw_message)) FROM justobox.messages \
              WHERE tenant_id = $1 AND account_id = $2 AND ($3::bigint IS NULL OR id < $3) \
              ORDER BY id DESC LIMIT 100",
             &[&mailbox.tenant, &mailbox.account, &before],
@@ -150,10 +151,28 @@ impl Store {
         let mut transaction = self.client.transaction()?;
         scoped(&mut transaction, mailbox)?;
         let row = transaction.query_opt(
-            "SELECT substring(raw_message FROM 1 FOR $4) FROM justobox.messages WHERE tenant_id = $1 AND account_id = $2 AND id = $3",
+            "SELECT substring(raw_message FROM 1 FOR $4), object_size, object_digest
+             FROM justobox.messages WHERE tenant_id = $1 AND account_id = $2 AND id = $3",
             &[&mailbox.tenant, &mailbox.account, &id, &length],
         )?;
         transaction.commit()?;
-        Ok(row.map(|row| row.get(0)))
+        row.map(|row| archived_or_inline(row, mailbox, id, length as usize))
+            .transpose()
     }
+}
+
+fn archived_or_inline(
+    row: postgres::Row,
+    mailbox: Mailbox,
+    id: i64,
+    length: usize,
+) -> Result<Vec<u8>, Error> {
+    if let Some(raw) = row.get(0) {
+        return Ok(raw);
+    }
+    let size: i32 = row.get(1);
+    let digest: Vec<u8> = row.get(2);
+    let mut raw = crate::attachments::read_archive(mailbox, id, size as u64, &digest)?;
+    raw.truncate(length);
+    Ok(raw)
 }

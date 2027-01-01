@@ -9,7 +9,9 @@ use rustfs_support::RustFs;
 #[test]
 #[ignore = "requires Docker Compose and the pinned RustFS image"]
 fn scoped_credentials_can_create_read_replace_and_delete_objects() {
-    let fixture = RustFs::start();
+    let token = justobox_server::browser_auth::random_token().unwrap();
+    let mut fixture = RustFs::new(&format!("justobox-rustfs-{}", &token[..32]));
+    fixture.start_and_provision();
     assert!(fixture.check_bucket("attachments").status.success());
 
     let runtime = tokio::runtime::Builder::new_current_thread()

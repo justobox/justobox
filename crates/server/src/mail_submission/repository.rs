@@ -1,5 +1,5 @@
 use super::{BrowserError, Composition, OutboundScope, Outcome, UndoWindow};
-use crate::{database, mailbox::Error};
+use crate::{attachments, database, mailbox::Error};
 use postgres::Transaction;
 
 const MAX_RETAINED_SEND_KEYS: i64 = 10_000;
@@ -12,20 +12,92 @@ pub(super) fn send(
     fingerprint: &[u8],
     outbound: &OutboundScope<'_>,
 ) -> Result<Outcome, BrowserError> {
+    let files = if composition.attachment_ids.is_empty() {
+        Vec::new()
+    } else {
+        match prepare_files(composition, session, key, fingerprint)? {
+            Prepared::Replay(outcome) => return Ok(outcome),
+            Prepared::Files(files) => files,
+        }
+    };
+    accept(composition, session, key, fingerprint, outbound, &files)
+}
+
+enum Prepared {
+    Replay(Outcome),
+    Files(Vec<attachments::File>),
+}
+
+fn prepare_files(
+    composition: &Composition,
+    session: &str,
+    key: &str,
+    fingerprint: &[u8],
+) -> Result<Prepared, BrowserError> {
     let mut db = database::connect(database::Role::Runtime, database::Application::BrowserSend)?;
     let mut tx = db.transaction()?;
-    configure(&mut tx)?;
-    let sender = browser_sender(&mut tx, session)?;
+    let sender = authorized_sender(&mut tx, composition, session)?;
+    if let Some(mut outcome) = replay(&mut tx, key, fingerprint)? {
+        finish_replay(tx, &mut outcome)?;
+        return Ok(Prepared::Replay(outcome));
+    }
+    let references = attachments::references(&mut tx, &composition.attachment_ids)?;
+    tx.commit()?;
+    if references.len() != composition.attachment_ids.len() {
+        return Err(BrowserError::AttachmentUnavailable);
+    }
+    attachments::load(sender.tenant, sender.account, references)
+        .map(Prepared::Files)
+        .map_err(|error| match error {
+            attachments::UploadError::Invalid => BrowserError::MessageTooLarge,
+            attachments::UploadError::Conflict => BrowserError::AttachmentUnavailable,
+            _ => BrowserError::Unavailable,
+        })
+}
+
+fn authorized_sender(
+    tx: &mut Transaction<'_>,
+    composition: &Composition,
+    session: &str,
+) -> Result<BrowserSender, BrowserError> {
+    configure(tx)?;
+    let sender = browser_sender(tx, session)?;
     if !composition.matches_account(sender.tenant, sender.account) {
         return Err(BrowserError::AccountChanged);
     }
-    scope(&mut tx, sender.tenant, sender.account)?;
+    scope(tx, sender.tenant, sender.account)?;
+    Ok(sender)
+}
+
+fn finish_replay(mut tx: Transaction<'_>, outcome: &mut Outcome) -> Result<(), BrowserError> {
+    if let Some(id) = outcome.send_id.as_deref().and_then(|id| id.parse().ok()) {
+        add_undo_window(&mut tx, id, outcome)?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+fn accept(
+    composition: &Composition,
+    session: &str,
+    key: &str,
+    fingerprint: &[u8],
+    outbound: &OutboundScope<'_>,
+    files: &[attachments::File],
+) -> Result<Outcome, BrowserError> {
+    let mut db = database::connect(database::Role::Runtime, database::Application::BrowserSend)?;
+    let mut tx = db.transaction()?;
+    let sender = authorized_sender(&mut tx, composition, session)?;
     if let Some(mut outcome) = replay(&mut tx, key, fingerprint)? {
-        if let Some(id) = outcome.send_id.as_deref().and_then(|id| id.parse().ok()) {
-            add_undo_window(&mut tx, id, &mut outcome)?;
-        }
-        tx.commit()?;
+        finish_replay(tx, &mut outcome)?;
         return Ok(outcome);
+    }
+    if !files.is_empty()
+        && attachments::references(&mut tx, &composition.attachment_ids)?
+            .iter()
+            .ne(files.iter().map(|file| &file.reference))
+    {
+        return Err(BrowserError::AttachmentUnavailable);
     }
     super::sent::purge_expired(&mut tx)?;
     let retained = tx
@@ -34,7 +106,8 @@ pub(super) fn send(
     if retained >= MAX_RETAINED_SEND_KEYS {
         return Err(BrowserError::Unavailable);
     }
-    let (mut outcome, send_id) = submit_composition(&mut tx, &sender, composition, outbound)?;
+    let (mut outcome, send_id) =
+        submit_composition(&mut tx, &sender, composition, outbound, files)?;
     tx.execute(
         "INSERT INTO justobox.browser_send_keys (tenant_id, account_id, key, fingerprint, local_count, queued_count, send_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7)",
@@ -214,11 +287,20 @@ fn submit_composition(
     sender: &BrowserSender,
     composition: &Composition,
     outbound: &OutboundScope<'_>,
+    files: &[attachments::File],
 ) -> Result<(Outcome, i64), BrowserError> {
     let message = composition
-        .render_message(&sender.address)
+        .render_with_files(&sender.address, files)
         .map_err(|_| BrowserError::Unavailable)?;
-    let (local, remote) = deliver_local(tx, composition.envelope().collect(), message.as_bytes())?;
+    if !files.is_empty() && crate::mime::Content::parse(message.as_bytes()).is_err() {
+        return Err(BrowserError::MessageTooLarge);
+    }
+    let (local, remote) = deliver_local(
+        tx,
+        composition.envelope().collect(),
+        message.as_bytes(),
+        !files.is_empty(),
+    )?;
     scope(tx, sender.tenant, sender.account)?;
     let queue_id = queue_browser_send(tx, sender, &remote, message.as_bytes(), outbound)?;
     let send_id = save_sent(
@@ -229,6 +311,12 @@ fn submit_composition(
         message.as_bytes(),
         &remote,
     )?;
+    if !files.is_empty() {
+        attachments::pin(tx, send_id, &composition.attachment_ids)?;
+    }
+    if !composition.discard_attachment_ids.is_empty() {
+        attachments::discard(tx, &composition.discard_attachment_ids)?;
+    }
     Ok((
         Outcome {
             send_id: Some(send_id.to_string()),
@@ -359,6 +447,7 @@ pub(crate) fn accept_smtp(
     recipients: &[String],
     bytes: &[u8],
 ) -> Result<(), Error> {
+    let archive = attachments::archive_candidate(bytes);
     let mut db = database::connect(database::Role::Runtime, database::Application::Submission)?;
     let mut tx = db.transaction()?;
     configure(&mut tx)?;
@@ -376,7 +465,7 @@ pub(crate) fn accept_smtp(
         .into_iter()
         .collect();
     let (_, remote) =
-        deliver_local(&mut tx, recipients, bytes).map_err(|_| "local delivery failed")?;
+        deliver_local(&mut tx, recipients, bytes, archive).map_err(|_| "local delivery failed")?;
     if !remote.is_empty() {
         enqueue(&mut tx, tenant, account, &credential.0, &remote, bytes)?
             .ok_or("outbound queue full")?;
@@ -389,6 +478,7 @@ fn deliver_local(
     tx: &mut postgres::Transaction<'_>,
     recipients: Vec<&String>,
     bytes: &[u8],
+    archive: bool,
 ) -> Result<(i32, Vec<String>), BrowserError> {
     let mut count = 0;
     let mut remote = Vec::new();
@@ -405,8 +495,9 @@ fn deliver_local(
             let target_account: i64 = local.get(1);
             scope(tx, target_tenant, target_account)?;
             tx.execute(
-                "INSERT INTO justobox.messages (tenant_id, account_id, raw_message) VALUES ($1, $2, $3)",
-                &[&target_tenant, &target_account, &bytes],
+                "INSERT INTO justobox.messages (tenant_id, account_id, raw_message, archive_pending)
+                 VALUES ($1, $2, $3, $4)",
+                &[&target_tenant, &target_account, &bytes, &archive],
             )?;
             count += 1;
         } else {

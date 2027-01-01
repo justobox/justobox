@@ -13,6 +13,7 @@ pub struct Stack {
     http_port: String,
     browser_origin: String,
     submission: bool,
+    storage: Option<crate::rustfs_support::RustFs>,
 }
 
 impl Stack {
@@ -22,7 +23,25 @@ impl Stack {
 
     pub fn start_with_delay(delay: u64) -> Self {
         let stack = Self::prepare_project(delay);
-        stack.compose(&[
+        stack.start_services();
+        stack
+    }
+
+    pub fn start_with_storage() -> Self {
+        let mut stack = Self::prepare_project(0);
+        let mut storage = crate::rustfs_support::RustFs::new(&stack.project);
+        storage.start_and_provision();
+        stack.storage = Some(storage);
+        stack.start_services();
+        stack
+    }
+
+    pub fn storage(&self) -> &crate::rustfs_support::RustFs {
+        self.storage.as_ref().expect("stack configured with RustFS")
+    }
+
+    fn start_services(&self) {
+        self.compose(&[
             "up",
             "--build",
             "--detach",
@@ -30,7 +49,6 @@ impl Stack {
             "--wait-timeout",
             "90",
         ]);
-        stack
     }
 
     pub fn start_mailbox() -> Self {
@@ -87,6 +105,7 @@ impl Stack {
             http_port: "0".into(),
             browser_origin: "http://127.0.0.1:8080".into(),
             submission: false,
+            storage: None,
         };
         stack.prepare();
         stack
@@ -139,6 +158,10 @@ impl Stack {
             .env("JUSTOBOX_SMTP_PORT", "0");
         if self.submission {
             command.args(["--profile", "submission"]);
+        }
+        if let Some(storage) = &self.storage {
+            storage.environment(&mut command);
+            command.args(["--file", "compose.storage.yaml"]);
         }
         if std::env::var_os("JUSTOBOX_TEST_CACHE_FROM").is_some_and(|cache| !cache.is_empty()) {
             command.args(["--file", "compose.test-cache.yaml"]);

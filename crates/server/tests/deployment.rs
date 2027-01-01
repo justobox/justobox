@@ -32,3 +32,9 @@ mod compose;
 
 #[path = "deployment_cases/sent.rs"]
 mod sent;
+
+#[path = "rustfs_support/mod.rs"]
+mod rustfs_support;
+
+#[path = "deployment_cases/attachments.rs"]
+mod attachments;

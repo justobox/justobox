@@ -88,3 +88,16 @@ fn when_reading_encoded_mail_the_body_includes_its_decoded_subject() {
 
     assert_eq!(message["subject"], "Frohes Neues Jahr, Alex");
 }
+
+#[test]
+fn a_large_base64_attachment_remains_downloadable() {
+    let line = format!("{}\r\n", "A".repeat(76));
+    let mut payload = line.repeat(438_596);
+    payload.push_str(&"A".repeat(36));
+    payload.push_str("AA==\r\n");
+    let raw = format!("Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=large.bin\r\nContent-Transfer-Encoding: base64\r\n\r\n{payload}");
+
+    let content = Content::parse(raw.as_bytes()).unwrap();
+
+    assert_eq!(content.attachment(0).unwrap().len(), 25_000_000);
+}

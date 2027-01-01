@@ -48,7 +48,7 @@ fn when_oversized_mail_is_declared_it_is_rejected_before_upload() {
     let mut connection = mailbox.conversation();
     connection.command(b"EHLO client.test");
     assert!(connection
-        .command(b"MAIL FROM:<> SIZE=10485761")
+        .command(b"MAIL FROM:<> SIZE=35000001")
         .starts_with(b"552"));
     assert!(connection.command(b"DATA").starts_with(b"503"));
 }

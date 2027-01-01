@@ -1,3 +1,4 @@
+mod attached_mime;
 mod repository;
 pub mod sent;
 
@@ -15,6 +16,10 @@ pub struct Composition {
     cc: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     bcc: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    attachment_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    discard_attachment_ids: Vec<String>,
     subject: String,
     message: String,
 }
@@ -90,6 +95,8 @@ pub enum BrowserError {
     OutboundDisabled,
     RecipientUnavailable,
     QueueFull,
+    AttachmentUnavailable,
+    MessageTooLarge,
     Unavailable,
 }
 
@@ -130,6 +137,8 @@ impl Composition {
             recipients: vec![recipient],
             cc: Vec::new(),
             bcc: Vec::new(),
+            attachment_ids: Vec::new(),
+            discard_attachment_ids: Vec::new(),
             subject,
             message,
         }
@@ -147,6 +156,11 @@ impl Composition {
             || self.subject.chars().any(char::is_control)
             || self.message.len() > 65_536
             || self.message.contains('\0')
+            || !crate::attachments::valid_selection(&self.attachment_ids)
+            || !crate::attachments::valid_discard(
+                &self.attachment_ids,
+                &self.discard_attachment_ids,
+            )
         {
             return None;
         }
@@ -190,6 +204,14 @@ impl Composition {
     }
 
     pub(crate) fn render_message(&self, sender: &str) -> Result<String, &'static str> {
+        self.render_with_files(sender, &[])
+    }
+
+    fn render_with_files(
+        &self,
+        sender: &str,
+        files: &[crate::attachments::File],
+    ) -> Result<String, &'static str> {
         let seconds = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(|_| "Check the system clock.")?
@@ -199,10 +221,21 @@ impl Composition {
         getrandom::fill(&mut random).map_err(|_| "Message ID randomness unavailable.")?;
         let date = mail_parser::DateTime::from_timestamp(timestamp).to_rfc822();
         let message_id = format!("{:032x}", u128::from_be_bytes(random));
-        Ok(self.mime(sender, &date, &message_id))
+        if files.is_empty() {
+            return Ok(self.mime(sender, &date, &message_id));
+        }
+        let mut message = self.headers(sender, &date, &message_id);
+        attached_mime::append(&mut message, &message_id, &self.message, files);
+        Ok(message)
     }
 
     pub(crate) fn mime(&self, sender: &str, date: &str, message_id: &str) -> String {
+        let mut message = self.headers(sender, date, message_id);
+        attached_mime::text(&mut message, &self.message);
+        message
+    }
+
+    fn headers(&self, sender: &str, date: &str, message_id: &str) -> String {
         let domain = sender.split_once('@').expect("validated sender").1;
         let mut message =
             format!("From: {sender}\r\nDate: {date}\r\nMessage-ID: <{message_id}@{domain}>\r\n");
@@ -221,16 +254,7 @@ impl Composition {
             }
             let _ = write!(message, " =?UTF-8?B?{word}?=");
         }
-        message.push_str("\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n");
-        let body = self
-            .message
-            .replace("\r\n", "\n")
-            .replace('\r', "\n")
-            .replace('\n', "\r\n");
-        for line in body.as_bytes().chunks(57) {
-            message.push_str(&STANDARD.encode(line));
-            message.push_str("\r\n");
-        }
+        message.push_str("\r\nMIME-Version: 1.0\r\n");
         message
     }
 }
@@ -261,6 +285,8 @@ pub struct Readiness {
     account_id: String,
     pub external_queue_enabled: bool,
     max_recipients: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attachments: Option<crate::attachments::Limits>,
     queue: QueueStatus,
 }
 
@@ -306,6 +332,7 @@ fn readiness(
         account_id: account.to_string(),
         external_queue_enabled: outbound.allows(address),
         max_recipients: MAX_COMPOSE_RECIPIENTS,
+        attachments: crate::attachments::limits(),
         queue: QueueStatus {
             usage: queue.0,
             activity: queue.1,
@@ -345,6 +372,17 @@ mod tests {
         );
         assert!(mime.contains("\r\nTo: undisclosed-recipients:;\r\n"));
         assert!(!mime.contains("blind@example.test"));
+    }
+
+    #[test]
+    fn changing_attachment_order_changes_the_canonical_send_intent() {
+        let request = br#"{"tenantId":"1","accountId":"2","recipients":["recipient@example.test"],"subject":"Hello","message":"Hello","attachmentIds":["11111111111111111111111111111111","22222222222222222222222222222222"]}"#;
+        let reversed = br#"{"tenantId":"1","accountId":"2","recipients":["recipient@example.test"],"subject":"Hello","message":"Hello","attachmentIds":["22222222222222222222222222222222","11111111111111111111111111111111"]}"#;
+
+        let first = serde_json::to_vec(&Composition::parse(request).unwrap()).unwrap();
+        let second = serde_json::to_vec(&Composition::parse(reversed).unwrap()).unwrap();
+
+        assert_ne!(first, second);
     }
 
     #[test]

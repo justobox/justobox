@@ -175,9 +175,9 @@ impl Session {
                 self.greeted = true;
                 if verb == "EHLO" {
                     if self.submission {
-                        "250-justobox.local\r\n250-AUTH PLAIN\r\n250 SIZE 10485760\r\n"
+                        "250-justobox.local\r\n250-AUTH PLAIN\r\n250 SIZE 35000000\r\n"
                     } else {
-                        "250-justobox.local\r\n250 SIZE 10485760\r\n"
+                        "250-justobox.local\r\n250 SIZE 35000000\r\n"
                     }
                 } else {
                     "250 justobox.local\r\n"

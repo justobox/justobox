@@ -21,6 +21,7 @@ impl Role {
 }
 
 pub enum Application {
+    AttachmentUpload,
     AccountInvites,
     Auth,
     BrowserAuth,
@@ -48,6 +49,7 @@ pub enum Application {
 impl Application {
     fn as_str(&self) -> &'static str {
         match self {
+            Self::AttachmentUpload => "justobox-attachment-upload",
             Self::AccountInvites => "justobox-account-invites",
             Self::Auth => "justobox-auth",
             Self::BrowserAuth => "justobox-browser-auth",

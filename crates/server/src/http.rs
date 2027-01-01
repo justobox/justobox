@@ -92,7 +92,12 @@ impl Response {
     }
 
     pub(crate) fn write(self, stream: &mut Connection) {
-        stream.set_write_deadline(Instant::now() + Duration::from_secs(2));
+        let timeout = if self.attachment {
+            Duration::from_secs(120)
+        } else {
+            Duration::from_secs(2)
+        };
+        stream.set_write_deadline(Instant::now() + timeout);
         let challenge = if self.status == "401 Unauthorized" {
             "WWW-Authenticate: Bearer\r\n"
         } else {
@@ -190,8 +195,10 @@ pub(crate) fn parse(headers: &str) -> Result<Request, Error> {
     parse_fields(&mut request, lines)?;
     if request.length > 0
         && !(request.method == "POST"
-            && (matches!(request.path.as_str(), "/jmap" | "/compose")
-                || crate::browser::accepts_post(&request.path)))
+            && (matches!(
+                request.path.as_str(),
+                "/jmap" | "/compose" | "/compose/attachments"
+            ) || crate::browser::accepts_post(&request.path)))
     {
         return Err("unexpected body".into());
     }
@@ -307,6 +314,24 @@ fn sent_message(request: &Request, id: &str) -> Response {
         Ok(identity) => identity,
         Err(response) => return response,
     };
+    if let Some((id, part)) = id.split_once("/attachments/") {
+        let (Ok(id), Ok(part)) = (id.parse::<i64>(), part.parse::<u32>()) else {
+            return Response::text("404 Not Found", "Sent attachment unavailable.\n");
+        };
+        return match justobox_server::mail_submission::sent::attachment(
+            identity.tenant,
+            identity.account,
+            id,
+            part,
+        ) {
+            Ok(Some(bytes)) => Response::download(bytes),
+            Ok(None) => Response::text("404 Not Found", "Sent attachment unavailable.\n"),
+            Err(_) => Response::text(
+                "503 Service Unavailable",
+                "Unable to load attachment. Please retry.\n",
+            ),
+        };
+    }
     let Ok(id) = id.parse::<i64>() else {
         return Response::text("404 Not Found", "Sent message unavailable.\n");
     };
@@ -406,7 +431,15 @@ pub(crate) fn read_body(
     stream: &mut Connection,
     length: usize,
 ) -> Result<Vec<u8>, crate::jmap::Failure> {
-    let deadline = Instant::now() + Duration::from_secs(2);
+    read_body_with_timeout(stream, length, Duration::from_secs(2))
+}
+
+pub(crate) fn read_body_with_timeout(
+    stream: &mut Connection,
+    length: usize,
+    timeout: Duration,
+) -> Result<Vec<u8>, crate::jmap::Failure> {
+    let deadline = Instant::now() + timeout;
     let mut body = vec![0; length];
     let mut received = 0;
     while received < length {
@@ -430,6 +463,9 @@ pub fn handle(
     let response = match read_headers(&mut stream).and_then(|headers| parse(&headers)) {
         Ok(request) if request.method == "POST" && request.path == "/compose" => {
             crate::compose::send(&mut stream, &request, origin)
+        }
+        Ok(request) if request.method == "POST" && request.path == "/compose/attachments" => {
+            crate::attachment_upload::handle(&mut stream, &request, origin)
         }
         Ok(request) if request.method == "POST" && request.path.starts_with("/compose/undo/") => {
             crate::compose::undo(&request, origin)

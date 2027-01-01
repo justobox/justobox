@@ -383,11 +383,65 @@ async function clearsPrivateStateWhenAnotherTabChangesAccount(): Promise<void> {
   }
 }
 
-async function mockComposerReady() {
+async function mockComposerReady(attachments?: {
+  maxFileBytes: number;
+  maxFiles: number;
+  maxStagedFiles: number;
+  uploadLifetimeSeconds: number;
+}) {
   const identity = await page.evaluate(async () => (await fetch('/account')).json());
   await page.route('**/compose/readiness', route => route.fulfill({ json: {
-    tenantId: identity.tenantId, accountId: identity.accountId, externalQueueEnabled: true, maxRecipients: 40,
+    tenantId: identity.tenantId, accountId: identity.accountId, externalQueueEnabled: true, maxRecipients: 40, attachments,
   } }));
+}
+
+async function dropsFilesAndUndoesRemovalBeforeSending() {
+  await mockComposerReady({ maxFileBytes: 1024, maxFiles: 10, maxStagedFiles: 20, uploadLifetimeSeconds: 3600 });
+  const uploaded = new Map<string, string>();
+  const sends: Array<{ attachmentIds: string[]; discardAttachmentIds: string[] }> = [];
+  await page.route('**/compose/attachments', route => {
+    const body = route.request().postDataJSON() as { filename: string; data: string };
+    const id = route.request().headers()['idempotency-key'] ?? '';
+    uploaded.set(body.filename, id);
+    return route.fulfill({ json: { id, sizeBytes: Buffer.from(body.data, 'base64').length } });
+  });
+  await page.route('**/compose', route => {
+    sends.push(route.request().postDataJSON());
+    return route.fulfill({ json: { local: 1, queued: 0 } });
+  });
+  try {
+    await page.getByRole('button', { name: 'Compose', exact: true }).click();
+    const area = page.getByRole('group', { name: 'Message attachments' });
+    await area.waitFor();
+    await dropAttachmentFiles(area);
+    await area.getByText('Attached', { exact: true }).last().waitFor();
+    const first = area.getByRole('listitem').filter({ hasText: 'keep.txt' });
+    const second = area.getByRole('listitem').filter({ hasText: 'discard.txt' });
+    await first.getByRole('button', { name: 'Remove', exact: true }).click();
+    await first.waitFor({ state: 'detached' });
+    await page.keyboard.press('Control+z');
+    await first.waitFor();
+    await second.getByRole('button', { name: 'Remove', exact: true }).click();
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await area.waitFor({ state: 'detached' });
+    assert.deepEqual(sends.map(send => [send.attachmentIds, send.discardAttachmentIds]),
+      [[[uploaded.get('keep.txt')], [uploaded.get('discard.txt')]]]);
+  } finally {
+    for (const path of ['readiness', 'attachments', '']) {
+      await page.unroute(path ? '**/compose/' + path : '**/compose');
+    }
+  }
+}
+
+async function dropAttachmentFiles(area: import('playwright').Locator): Promise<void> {
+  const dataTransfer = await page.evaluateHandle(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['keep'], 'keep.txt'));
+    transfer.items.add(new File(['discard'], 'discard.txt'));
+    return transfer;
+  });
+  await area.dispatchEvent('drop', { dataTransfer });
+  await dataTransfer.dispose();
 }
 
 async function reportsTheRecipientLimitAfterSend() {
@@ -706,7 +760,7 @@ try {
     ['malformed server data', rejectsMalformedServerData], ['serialized sign-out', preventsDuplicateSignOut],
     ['other account devices', ignoresDeviceDataForAnotherAccount], ['reconnect', reconnectsAndReceivesMail], ['device revocation', revokesOtherDevices],
     ['account switch', clearsPrivateStateWhenAnotherTabChangesAccount], ['late response', discardsLateMailAfterSignOut], ['recipient limit after send', reportsTheRecipientLimitAfterSend], ['queue readiness', showsQueuedMailWhenTheWorkerHasNotPolledRecently], ['other account queue status', ignoresQueueStatusForAnAccountInAnotherTab], ['queue full', keepsTheDraftEditableWhenTheQueueIsFull], ['compose retry', composesAndRetriesAfterLostReply],
-    ['undo outcome', reportsTheActualUndoOutcome], ['retry selected', preparesANewSendForSelectedFailedRecipients], ['sent copy', readsTheSentCopy], ['foreign sent response', ignoresSentDataForAnotherAccount],
+    ['undo outcome', reportsTheActualUndoOutcome], ['attachment removal undo', dropsFilesAndUndoesRemovalBeforeSending], ['retry selected', preparesANewSendForSelectedFailedRecipients], ['sent copy', readsTheSentCopy], ['foreign sent response', ignoresSentDataForAnotherAccount],
     ['message bookmarks across moves', archivedCopiesKeepTheirBookmarks],
     ['inaccessible bookmark', inaccessibleBookmarksDoNotExposeOrMoveMail],
   ];

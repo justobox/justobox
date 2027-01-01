@@ -121,6 +121,34 @@ fn https_fixture() -> (Files, Listener, Arc<rustls::ClientConfig>) {
 }
 
 #[test]
+fn attachment_upload_requires_a_browser_session_and_same_origin() {
+    let (_files, listener, config) = https_fixture();
+    let upload = |headers: &str| {
+        let tls =
+            rustls::ClientConnection::new(Arc::clone(&config), "localhost".try_into().unwrap())
+                .unwrap();
+        let mut connection = rustls::StreamOwned::new(tls, listener.connect());
+        write!(
+            connection,
+            "POST /compose/attachments HTTP/1.1\r\nHost: localhost\r\n{headers}Content-Length: 1\r\n\r\nx"
+        )
+        .unwrap();
+        let mut response = String::new();
+        connection.read_to_string(&mut response).unwrap();
+        response
+    };
+
+    let anonymous = upload("Origin: https://localhost\r\n");
+    let cookie = "a".repeat(64);
+    let foreign = upload(&format!(
+        "Origin: https://foreign.test\r\nCookie: justobox_session={cookie}\r\n"
+    ));
+
+    assert!(anonymous.starts_with("HTTP/1.1 401"), "{anonymous}");
+    assert!(foreign.starts_with("HTTP/1.1 403"), "{foreign}");
+}
+
+#[test]
 fn rust_https_serves_web_assets_with_the_browser_security_headers() {
     let (_files, listener, config) = https_fixture();
     let fetch = |method| {

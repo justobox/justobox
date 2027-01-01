@@ -5,6 +5,7 @@ use std::env;
 use std::net::TcpListener;
 mod account_invites;
 mod acme;
+mod attachment_upload;
 mod browser;
 mod compose;
 mod content;
@@ -15,7 +16,7 @@ mod mail_folders;
 mod setup;
 mod web_connection;
 
-const SCHEMA_VERSION: i32 = 20;
+const SCHEMA_VERSION: i32 = 22;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -70,6 +71,10 @@ fn apply_schema(transaction: &mut postgres::Transaction<'_>) -> Result<(), Error
         "../../../migrations/019_shared_outbound_worker.sql"
     ))?;
     transaction.batch_execute(include_str!("../../../migrations/020_account_invites.sql"))?;
+    transaction.batch_execute(include_str!(
+        "../../../migrations/021_attachment_uploads.sql"
+    ))?;
+    transaction.batch_execute(include_str!("../../../migrations/022_message_objects.sql"))?;
     Ok(())
 }
 
@@ -169,6 +174,7 @@ fn serve_http() -> Result<(), Error> {
     let listener = TcpListener::bind(&settings.bind)?;
     announce_startup(&settings);
     events::initialize();
+    justobox_server::attachments::start_maintenance()?;
     workers::serve(listener, move |stream| {
         let connection = match &certificates {
             Some(source) => source

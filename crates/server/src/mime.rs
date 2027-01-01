@@ -7,7 +7,7 @@ use mail_parser::{
 };
 use serde::Serialize;
 
-pub const MAX_RAW_BYTES: usize = 1024 * 1024;
+pub const MAX_RAW_BYTES: usize = crate::mailbox::MAX_MESSAGE_BYTES;
 pub const MAX_TEXT_BYTES: usize = 128 * 1024;
 
 #[derive(Debug)]
@@ -23,7 +23,7 @@ pub struct MessageBody {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Attachment {
+pub struct Attachment {
     id: String,
     name: Option<String>,
     size: usize,
@@ -38,7 +38,7 @@ impl<'a> Content<'a> {
     pub fn parse(raw: &'a [u8]) -> Result<Self, Unsupported> {
         // Bound allocations and possible nesting before entering the best-effort parser.
         if raw.len() > MAX_RAW_BYTES
-            || raw.split(|b| *b == b'\n').count() > 4096
+            || raw.split(|b| *b == b'\n').count() > MAX_RAW_BYTES.div_ceil(76) + 4096
             || raw.iter().filter(|byte| **byte == b':').count() > 256
         {
             return Err(Unsupported);
@@ -51,8 +51,17 @@ impl<'a> Content<'a> {
 
     pub fn body(&self, id: i64) -> Result<MessageBody, Unsupported> {
         let text = self.text()?;
-        let attachments = self
-            .message
+        let attachments = self.attachments("/messages", id)?;
+        Ok(MessageBody {
+            subject: self.message.subject().map(str::to_owned),
+            html: escaped_html(&text),
+            text,
+            attachments,
+        })
+    }
+
+    pub fn attachments(&self, directory: &str, id: i64) -> Result<Vec<Attachment>, Unsupported> {
+        self.message
             .attachments
             .iter()
             .map(|part| {
@@ -69,16 +78,14 @@ impl<'a> Content<'a> {
                     id: part.to_string(),
                     name,
                     size: data.len(),
-                    download_url: format!("/messages/{id}/attachments/{part}"),
+                    download_url: format!("{directory}/{id}/attachments/{part}"),
                 })
             })
-            .collect::<Result<Vec<_>, Unsupported>>()?;
-        Ok(MessageBody {
-            subject: self.message.subject().map(str::to_owned),
-            html: escaped_html(&text),
-            text,
-            attachments,
-        })
+            .collect()
+    }
+
+    pub(crate) fn has_files(&self) -> bool {
+        !self.message.attachments.is_empty()
     }
 
     fn text(&self) -> Result<String, Unsupported> {
