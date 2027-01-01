@@ -74,6 +74,7 @@ services:
     <<: *runtime-service
     command: [smtp]
     environment:
+      JUSTOBOX_RSPAMD_ORIGIN: ${JUSTOBOX_RSPAMD_ORIGIN:-}
       JUSTOBOX_DB_PASSWORD_FILE: /run/secrets/runtime
     ports: ["127.0.0.1:${JUSTOBOX_SMTP_PORT:-2525}:2525"]
     healthcheck:

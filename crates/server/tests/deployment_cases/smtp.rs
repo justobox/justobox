@@ -1,6 +1,83 @@
-use crate::fixture::SmtpMailbox;
+use crate::fixture::{SmtpMailbox, Stack};
 use std::io::Write;
+use std::io::{BufRead, BufReader, Read};
 use std::net::Shutdown;
+use std::net::{TcpListener, TcpStream};
+use std::time::{Duration, Instant};
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
+fn inline_spam_check_records_the_verdict_and_delivers_unchecked_on_outage() {
+    let listener = TcpListener::bind("0.0.0.0:0").unwrap();
+    let host = if cfg!(target_os = "linux") {
+        "justobox-test-host"
+    } else {
+        "host.docker.internal"
+    };
+    let origin = format!("http://{host}:{}", listener.local_addr().unwrap().port());
+    let mailbox = SmtpMailbox::with_stack(Stack::start_with_rspamd(origin));
+    let scanner = std::thread::spawn(move || reply_to_scan(listener));
+
+    mailbox.delivered();
+    assert_eq!(scanner.join().unwrap(), mailbox.message);
+    mailbox.delivered();
+
+    let results = mailbox.stack.sql(
+        "SELECT result->>'status', result->>'action'
+         FROM justobox.inbound_spam_results ORDER BY message_id",
+    );
+    assert_eq!(
+        results.lines().collect::<Vec<_>>(),
+        ["checked|reject", "unchecked|"]
+    );
+    assert_eq!(mailbox.copies(3, 1), 2);
+}
+
+fn reply_to_scan(listener: TcpListener) -> Vec<u8> {
+    listener.set_nonblocking(true).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let mut socket = loop {
+        match listener.accept() {
+            Ok((socket, _)) => break socket,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(Instant::now() < deadline, "scanner received no request");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => panic!("scanner listener failed: {error}"),
+        }
+    };
+    socket.set_nonblocking(false).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let bytes = scan_body(&mut socket);
+    let response = r#"{"score":12,"action":"reject","symbols":{}}"#;
+    write!(
+        socket,
+        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{response}",
+        response.len()
+    )
+    .unwrap();
+    bytes
+}
+
+fn scan_body(socket: &mut TcpStream) -> Vec<u8> {
+    let mut reader = BufReader::new(socket);
+    let mut length = None;
+    loop {
+        let mut line = String::new();
+        assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+        if line == "\r\n" {
+            break;
+        }
+        if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            length = Some(value.trim().parse().unwrap());
+        }
+    }
+    let mut bytes = vec![0; length.expect("scanner request content length")];
+    reader.read_exact(&mut bytes).unwrap();
+    bytes
+}
 
 #[test]
 #[ignore = "owns an isolated disposable Compose project"]

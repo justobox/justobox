@@ -91,6 +91,16 @@ impl Store {
 
     /// Returns only after all recipients' copies commit. Retrying can create duplicates.
     pub fn accept(&mut self, recipients: &[String], bytes: &[u8]) -> Result<Vec<i64>, Error> {
+        self.accept_scanned(recipients, bytes, None)
+    }
+
+    pub(crate) fn accept_scanned(
+        &mut self,
+        recipients: &[String],
+        bytes: &[u8],
+        scan: Option<&crate::smtp::spam::Scan>,
+    ) -> Result<Vec<i64>, Error> {
+        let scan = scan.map(serde_json::to_string).transpose()?;
         let recipients = validate(recipients, bytes)?;
         let archive = crate::attachments::archive_candidate(bytes);
         let mut transaction = self.client.transaction()?;
@@ -104,7 +114,14 @@ impl Store {
                  VALUES ($1, $2, $3, $4) RETURNING id",
                 &[&mailbox.tenant, &mailbox.account, &bytes, &archive],
             )?;
-            ids.push(row.get(0));
+            let id: i64 = row.get(0);
+            if let Some(scan) = &scan {
+                transaction.execute(
+                    "INSERT INTO justobox.inbound_spam_results (message_id, result) VALUES ($1, $2::text::jsonb)",
+                    &[&id, scan],
+                )?;
+            }
+            ids.push(id);
         }
         transaction.commit()?;
         Ok(ids)

@@ -1,6 +1,7 @@
 mod command;
 pub mod mx;
 pub mod relay;
+pub(crate) mod spam;
 mod submission;
 mod wire;
 pub use command::address as normalize_address;
@@ -19,6 +20,10 @@ use wire::Wire;
 struct Session {
     wire: Wire,
     greeted: bool,
+    helo: String,
+    reverse_path: String,
+    peer_ip: Option<std::net::IpAddr>,
+    scanner: Option<spam::Scanner>,
     sender: bool,
     recipients: Vec<String>,
     submission: bool,
@@ -43,6 +48,7 @@ fn data_read_error(error: io::Error) -> &'static str {
 impl Session {
     fn reset(&mut self) {
         self.sender = false;
+        self.reverse_path.clear();
         self.recipients.clear();
     }
 
@@ -71,6 +77,10 @@ impl Session {
         match command::mail(argument) {
             Ok(()) => {
                 self.sender = true;
+                self.reverse_path = command::path(argument, "FROM:")
+                    .expect("validated sender")
+                    .0
+                    .to_owned();
                 "250 Sender accepted\r\n"
             }
             Err(reply) => reply,
@@ -119,8 +129,7 @@ impl Session {
                         &message,
                     )
                 } else {
-                    store()
-                        .and_then(|mut store| store.accept(&self.recipients, &message).map(|_| ()))
+                    self.accept_inbound(message)
                 };
                 match result {
                     Ok(_) => "250 Message committed\r\n",
@@ -135,6 +144,23 @@ impl Session {
         self.reset();
         self.wire.reply(reply)?;
         Ok(true)
+    }
+
+    fn accept_inbound(&self, message: Vec<u8>) -> Result<(), Error> {
+        let message = bytes::Bytes::from(message);
+        let scan = self.scanner.as_ref().map(|scanner| {
+            scanner.scan(
+                message.clone(),
+                spam::Envelope {
+                    ip: self.peer_ip,
+                    helo: &self.helo,
+                    sender: &self.reverse_path,
+                    recipients: &self.recipients,
+                },
+            )
+        });
+        store()?.accept_scanned(&self.recipients, &message, scan.as_ref())?;
+        Ok(())
     }
 
     fn message(&mut self) -> Result<Vec<u8>, &'static str> {
@@ -173,6 +199,7 @@ impl Session {
             "EHLO" | "HELO" if !argument.is_empty() => {
                 self.reset();
                 self.greeted = true;
+                self.helo = argument.to_owned();
                 if verb == "EHLO" {
                     if self.submission {
                         "250-justobox.local\r\n250-AUTH PLAIN\r\n250 SIZE 35000000\r\n"
@@ -226,11 +253,16 @@ impl Session {
     }
 }
 
-fn handle(stream: TcpStream) {
+fn handle(stream: TcpStream, scanner: Option<spam::Scanner>) {
+    let peer_ip = stream.peer_addr().ok().map(|peer| peer.ip());
     if let Ok(wire) = Wire::new(stream) {
         let _ = Session {
             wire,
             greeted: false,
+            helo: String::new(),
+            reverse_path: String::new(),
+            peer_ip,
+            scanner,
             sender: false,
             recipients: Vec::new(),
             submission: false,
@@ -245,7 +277,10 @@ pub fn run() -> Result<(), Error> {
     use crate::configuration;
     configuration::Database::load()?.password()?;
     let listener = TcpListener::bind(configuration::smtp_bind()?)?;
-    workers::serve(listener, handle)?;
+    let scanner = configuration::rspamd_origin()?
+        .map(|origin| spam::Scanner::new(&origin).ok_or("invalid JUSTOBOX_RSPAMD_ORIGIN"))
+        .transpose()?;
+    workers::serve(listener, move |stream| handle(stream, scanner.clone()))?;
     Ok(())
 }
 

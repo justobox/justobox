@@ -14,6 +14,10 @@ pub fn run() -> Result<(), Error> {
             let _ = Session {
                 wire,
                 greeted: false,
+                helo: String::new(),
+                reverse_path: String::new(),
+                peer_ip: None,
+                scanner: None,
                 sender: false,
                 recipients: Vec::new(),
                 submission: true,

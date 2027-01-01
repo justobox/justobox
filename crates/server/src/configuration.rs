@@ -21,6 +21,10 @@ fn optional(name: &str) -> Result<Option<String>, Error> {
     }
 }
 
+pub(crate) fn rspamd_origin() -> Result<Option<String>, Error> {
+    Ok(optional("JUSTOBOX_RSPAMD_ORIGIN")?.filter(|value| !value.is_empty()))
+}
+
 fn required(name: &str) -> Result<String, Error> {
     optional(name)?
         .filter(|value| !value.is_empty())

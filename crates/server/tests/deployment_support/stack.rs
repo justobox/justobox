@@ -13,6 +13,7 @@ pub struct Stack {
     http_port: String,
     browser_origin: String,
     submission: bool,
+    rspamd_origin: String,
     storage: Option<crate::rustfs_support::RustFs>,
 }
 
@@ -23,6 +24,13 @@ impl Stack {
 
     pub fn start_with_delay(delay: u64) -> Self {
         let stack = Self::prepare_project(delay);
+        stack.start_services();
+        stack
+    }
+
+    pub fn start_with_rspamd(origin: String) -> Self {
+        let mut stack = Self::prepare_project(0);
+        stack.rspamd_origin = origin;
         stack.start_services();
         stack
     }
@@ -105,6 +113,7 @@ impl Stack {
             http_port: "0".into(),
             browser_origin: "http://127.0.0.1:8080".into(),
             submission: false,
+            rspamd_origin: String::new(),
             storage: None,
         };
         stack.prepare();
@@ -155,7 +164,8 @@ impl Stack {
             )
             .env("JUSTOBOX_HTTP_PORT", &self.http_port)
             .env("JUSTOBOX_BROWSER_ORIGIN", &self.browser_origin)
-            .env("JUSTOBOX_SMTP_PORT", "0");
+            .env("JUSTOBOX_SMTP_PORT", "0")
+            .env("JUSTOBOX_RSPAMD_ORIGIN", &self.rspamd_origin);
         if self.submission {
             command.args(["--profile", "submission"]);
         }
@@ -377,6 +387,7 @@ impl Stack {
             "--data-only",
             "--table=justobox.accounts",
             "--table=justobox.messages",
+            "--table=justobox.inbound_spam_results",
             "--table=justobox.messages_id_seq",
         ])
     }

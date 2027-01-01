@@ -40,6 +40,8 @@ The parser's 1.x series requires a newer Rust toolchain than this repository's p
 
 Regenerate and review with `python3 scripts/review_dependencies.py` (requires Cargo). This gate recognizes only expressions already reviewed and verifies notice evidence. It supports review; it does not replace checking changed license texts, nested notices, provenance, and the exact new revision. Remove stale notice directories under the ignored build directory when dependencies leave the graph, after verifying the targets.
 
+Inline inbound spam checks use the already locked [bytes 1.12.2](https://crates.io/crates/bytes/1.12.2) and [reqwest 0.12.28](https://crates.io/crates/reqwest/0.12.28) as direct dependencies. Their packaged license files confirm MIT for bytes and MIT OR Apache-2.0 for reqwest. Select MIT and retain both crates' MIT notices. This change adds no crate versions or scanner binaries to the distribution.
+
 ## Deployment and toolchain components
 
 | Component | Exact source | Terms / obligations |
