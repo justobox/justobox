@@ -4,6 +4,8 @@ use crate::http::{account_response, Request, Response};
 use justobox_server::payload::Object;
 use serde::{Deserialize, Serialize};
 
+pub const MESSAGES: &str = "/api/v1/mail/messages";
+
 const FOLDER_PAGE_SIZE: i64 = 25;
 const MAX_FOLDER_POSITION: i64 = 10_000;
 
@@ -111,8 +113,46 @@ pub fn get(request: &Request) -> Response {
     let Some((folder, position)) = page_request(&request.path) else {
         return not_found();
     };
-    match repository::page(&identity, folder, position) {
-        Ok(page) => account_response(&identity, page),
+    page(&identity, folder, position)
+}
+
+pub fn get_messages(request: &Request) -> Response {
+    let identity = match request.identity() {
+        Ok(identity) => identity,
+        Err(response) => return response,
+    };
+    let Some(suffix) = request.path.strip_prefix(MESSAGES) else {
+        return not_found();
+    };
+    if suffix.is_empty() || suffix.starts_with('?') {
+        return match inbox_position(suffix) {
+            Some(position) => page(&identity, Folder::Inbox, position),
+            None => Response::text("400 Bad Request", "Invalid inbox position.\n"),
+        };
+    }
+    let id = suffix
+        .strip_prefix('/')
+        .and_then(|path| path.strip_suffix("/body"))
+        .and_then(MessageId::parse)
+        .filter(|id| id.origin == Folder::Inbox);
+    match id {
+        Some(id) => crate::content::read_body(id.local, &identity),
+        None => not_found(),
+    }
+}
+
+fn inbox_position(suffix: &str) -> Option<i64> {
+    if matches!(suffix, "" | "?position=0") {
+        return Some(0);
+    }
+    let position = positive_decimal(suffix.strip_prefix("?position=")?)?;
+    let position = i64::try_from(position).ok()?;
+    (position <= MAX_FOLDER_POSITION).then_some(position)
+}
+
+fn page(identity: &justobox_server::auth::Identity, folder: Folder, position: i64) -> Response {
+    match repository::page(identity, folder, position) {
+        Ok(page) => account_response(identity, page),
         Err(_) => unavailable(),
     }
 }

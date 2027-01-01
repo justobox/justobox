@@ -190,6 +190,14 @@ function rejectedOrReset(response) {
 const bearer = 'a'.repeat(64);
 const cases = [
     {
+        name: 'when_reading_inbox_api_resources_without_credentials_the_request_is_denied',
+        run: async (service) => {
+            for (const path of ['/api/v1/mail/messages', '/api/v1/mail/messages?position=25', '/api/v1/mail/messages/1/body']) {
+                assert.match(await service.request('GET', path), /^HTTP\/1\.1 401/, path);
+            }
+        },
+    },
+    {
         name: 'when_database_is_down_liveness_still_succeeds',
         run: async (service) => {
             assert.ok((await service.request('GET', '/live')).startsWith('HTTP/1.1 200'));

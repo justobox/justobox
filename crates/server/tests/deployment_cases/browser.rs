@@ -55,6 +55,46 @@ fn when_a_user_signs_in_the_persistent_cookie_authorizes_only_their_mailbox() {
 
 #[test]
 #[ignore = "owns an isolated disposable Compose project"]
+fn when_reading_the_versioned_inbox_only_the_authenticated_account_sees_its_mail() {
+    let accounts = Accounts::given();
+    let local_id = accounts.store_message(b"Subject: API\r\n\r\nhello inbox");
+    let owner = accounts.token(1, 1);
+    let list = "/api/v1/mail/messages";
+    let page = accounts.content(list, Some(&owner)).json();
+    let message = &page["messages"][0];
+    assert_eq!(message["localId"], local_id);
+    assert_eq!(message["folder"], "inbox");
+
+    let body = format!("{list}/{}/body", message["id"].as_str().unwrap());
+    assert_eq!(
+        accounts.content(&body, Some(&owner)).json()["text"],
+        "hello inbox"
+    );
+    assert_eq!(
+        accounts
+            .content(&format!("{list}?position=25"), Some(&owner))
+            .json()["messages"],
+        json!([])
+    );
+    assert_eq!(
+        accounts
+            .content(&format!("{list}?position=10001"), Some(&owner))
+            .status,
+        400
+    );
+
+    for (tenant, account) in [(1, 2), (2, 1)] {
+        let other = accounts.token(tenant, account);
+        assert_eq!(
+            accounts.content(list, Some(&other)).json()["messages"],
+            json!([])
+        );
+        assert_eq!(accounts.content(&body, Some(&other)).status, 404);
+    }
+}
+
+#[test]
+#[ignore = "owns an isolated disposable Compose project"]
 fn when_password_is_wrong_unknown_or_disabled_login_fails_generically() {
     let browser = Browser::given();
     let wrong = random_password();

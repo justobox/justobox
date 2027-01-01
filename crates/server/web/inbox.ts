@@ -326,7 +326,8 @@ function isFolderPage(value: unknown, account: Account | null, folder: Folder):
 }
 
 function folderDataPath(folder: 'inbox' | 'archive', position: number): string {
-  return '/mail-data/' + folder + (position ? '/' + position : '');
+  if (folder === 'inbox') return '/api/v1/mail/messages' + (position ? '?position=' + position : '');
+  return '/mail-data/archive' + (position ? '/' + position : '');
 }
 
 interface InboxState {
@@ -1075,7 +1076,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
       this.currentMessage = null;
       this.selected = id; this.text = ''; this.messageSubject = null; this.attachments = []; this.status = '';
       try {
-        const body = parseMessageBody(await this.api(`/messages/${id}/body`, undefined, epoch));
+        const body = parseMessageBody(await this.api(`/api/v1/mail/messages/${placement.id}/body`, undefined, epoch));
         if (body === null) throw new Error('Unable to read this message. Please retry.');
         if (epoch !== this.epoch || selection !== this.selection) return;
         this.text = body.text; this.messageSubject = body.subject; this.attachments = body.attachments; this.status = '';

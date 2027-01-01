@@ -390,6 +390,12 @@ fn route(request: &Request, assets: &justobox_server::web_assets::Assets) -> Res
 fn mail_resource(request: &Request) -> Response {
     match request.path.as_str() {
         path if path.starts_with("/mail-data/") => crate::mail_folders::get(request),
+        path if path
+            .strip_prefix(crate::mail_folders::MESSAGES)
+            .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with(['?', '/'])) =>
+        {
+            crate::mail_folders::get_messages(request)
+        }
         path if path.starts_with("/sent/message/") => {
             sent_message(request, &path["/sent/message/".len()..])
         }

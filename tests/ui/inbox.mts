@@ -173,24 +173,24 @@ async function keepsTheOpenMessageDuringRefresh(): Promise<void> {
 }
 
 async function rejectsMalformedServerData(): Promise<void> {
-  await page.route('**/mail-data/inbox', async route => {
+  await page.route('**/api/v1/mail/messages', async route => {
     await route.fulfill({ status: 200, contentType: 'application/json',
       body: JSON.stringify({ messages: { unexpected: true }, hasMore: false }) });
   });
   await page.getByRole('button', { name: 'Refresh mail', exact: true }).click();
   await page.getByRole('status').filter({ hasText: 'Unable to read inbox. Please retry.' }).waitFor();
-  await page.unroute('**/mail-data/inbox');
+  await page.unroute('**/api/v1/mail/messages');
   await page.getByRole('button', { name: 'Refresh mail', exact: true }).click();
   await page.getByRole('status').filter({ hasText: 'Unable to read inbox. Please retry.' }).waitFor({ state: 'hidden' });
   await page.locator('.message').first().waitFor();
-  await page.route('**/messages/*/body', async route => {
+  await page.route('**/api/v1/mail/messages/*/body', async route => {
     await route.fulfill({ status: 200, contentType: 'application/json',
       body: JSON.stringify({ text: 123, attachments: 'not-a-list' }) });
   });
   await page.locator('.message').first().click();
   await page.getByRole('status').filter({ hasText: 'Unable to read this message. Please retry.' }).waitFor();
   assert.equal(await page.locator('article pre').textContent(), '');
-  await page.unroute('**/messages/*/body');
+  await page.unroute('**/api/v1/mail/messages/*/body');
   await page.route('**/sessions', async route => {
     await route.fulfill({ status: 200, contentType: 'application/json',
       body: JSON.stringify({ sessions: 'not-a-list' }) });
@@ -233,19 +233,29 @@ async function waitForMailboxSocket(): Promise<void> {
   });
 }
 
+async function deliverMail(): Promise<void> {
+  process.stdout.write('{"action":"deliver"}\n');
+  const delivery: FixtureReply = JSON.parse((await lines.next()).value ?? '');
+  assert(delivery.delivered);
+}
+
 async function reconnectsAndReceivesMail(): Promise<void> {
   await waitForMailboxSocket();
   assert.equal(await page.getByText('Live updates connected', { exact: true }).count(), 0);
   await context.setOffline(true);
-  // Reload while offline drops the old document/socket; reconnect must fetch current state.
-  process.stdout.write('{"action":"deliver"}\n');
-  const delivery: FixtureReply = JSON.parse((await lines.next()).value ?? '');
-  assert(delivery.delivered);
+  await deliverMail();
   await context.setOffline(false);
   await page.reload();
   await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
   await page.locator('.message').first().click();
   await page.locator('pre').filter({ hasText: 'Delivered during reconnect' }).waitFor();
+  await waitForMailboxSocket();
+  const messages = page.locator('.message');
+  const count = await messages.count();
+
+  await deliverMail();
+
+  await messages.nth(count).waitFor();
 }
 
 async function preventsDuplicateSignOut(): Promise<void> {
@@ -312,7 +322,7 @@ async function discardsLateMailAfterSignOut(): Promise<void> {
   }
   let release!: () => void; const ready = new Promise<void>(resolve => { release = resolve; });
   let fetched!: () => void; const pending = new Promise<void>(resolve => { fetched = resolve; });
-  await page.route('**/messages/*/body', async route => {
+  await page.route('**/api/v1/mail/messages/*/body', async route => {
     const response = await route.fetch(); fetched(); await ready;
     await route.fulfill({ response });
   });
@@ -741,7 +751,7 @@ async function holdNextInboxResponse(): Promise<HeldResponse> {
   let arrived!: () => void; const received = new Promise<void>(resolve => { arrived = resolve; });
   let finished!: () => void; const completed = new Promise<void>(resolve => { finished = resolve; });
   let held = false;
-  await page.route('**/mail-data/inbox', async route => {
+  await page.route('**/api/v1/mail/messages', async route => {
     if (held) { await route.continue(); return; }
     held = true;
     const response = await route.fetch(); arrived(); await ready;
