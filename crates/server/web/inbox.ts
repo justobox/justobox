@@ -251,6 +251,7 @@ interface SentItem {
   id: string;
   subject: string;
   sentAt: string;
+  read: boolean;
   recipients: SentRecipient[];
 }
 
@@ -263,7 +264,7 @@ function isSentRecipient(value: unknown): value is SentRecipient {
 
 function isSentItem(value: unknown): value is SentItem {
   return isObject(value) && isLocalMessageId(value.id)
-    && typeof value.subject === 'string' && typeof value.sentAt === 'string'
+    && typeof value.subject === 'string' && typeof value.sentAt === 'string' && typeof value.read === 'boolean'
     && Array.isArray(value.recipients) && value.recipients.every(isSentRecipient);
 }
 
@@ -274,8 +275,34 @@ function isCurrentAccountResponse(value: unknown, account: Account | null): valu
 
 const MAX_SIGN_IN_PASSWORD_BYTES = 1024;
 
-type Folder = 'inbox' | 'sent' | 'archive';
-type OriginFolder = Exclude<Folder, 'archive'>;
+type OriginFolder = 'inbox' | 'sent';
+type Folder = OriginFolder | 'archive' | 'spam' | 'trash' | `folder-${string}`;
+
+interface FolderOption { folder: Folder; name: string }
+interface MoveCommand { id: string; folder: Folder; revision?: string }
+interface MoveView {
+  folder: Folder;
+  position: number;
+  sentBefore?: string;
+  selected: string[];
+}
+interface MoveUndo extends MoveView { commands: MoveCommand[] }
+interface MoveResult { message: Placement; previous: Folder }
+type FolderAction = ({ action: 'create'; name: string } & AccountScope) | { action: 'delete'; folder: Folder } | { action: 'restore'; folder: Folder; deletion: string };
+
+function isFolder(value: unknown): value is Folder {
+  return value === 'inbox' || value === 'sent' || value === 'archive' || value === 'spam' || value === 'trash'
+    || (typeof value === 'string' && value.startsWith('folder-') && isLocalMessageId(value.slice(7)));
+}
+
+function isFolderOption(value: unknown): value is FolderOption {
+  return isObject(value) && isFolder(value.folder) && value.folder.startsWith('folder-')
+    && typeof value.name === 'string';
+}
+
+function isMoveResult(value: unknown): value is MoveResult {
+  return isObject(value) && isPlacement(value.message) && isFolder(value.previous);
+}
 
 function isLocalMessageId(value: unknown): value is string {
   return typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value)
@@ -287,6 +314,8 @@ interface Placement {
   localId: string;
   origin: OriginFolder;
   folder: Folder;
+  revision: string;
+  read: boolean;
 }
 
 function messageId(id: string, origin: OriginFolder): string {
@@ -295,6 +324,7 @@ function messageId(id: string, origin: OriginFolder): string {
 
 function isMailPath(path: string): boolean {
   if (['/mail', '/mail/inbox', '/mail/sent', '/mail/archive', '/mail/security'].includes(path)) return true;
+  if (path.startsWith('/mail/') && isFolder(path.slice(6))) return true;
   const id = /^\/mail\/message\/([1-9][0-9]{0,19})$/.exec(path)?.[1];
   return id !== undefined && BigInt(id) <= 18446744073709551614n;
 }
@@ -315,7 +345,8 @@ function resumeMail() {
 function isPlacement(value: unknown): value is Placement {
   return isObject(value) && typeof value.id === 'string' && isLocalMessageId(value.localId)
     && (value.origin === 'inbox' || value.origin === 'sent')
-    && (value.folder === 'archive' || value.folder === value.origin)
+    && isFolder(value.folder) && typeof value.read === 'boolean'
+    && (value.revision === '0' || isLocalMessageId(value.revision))
     && value.id === messageId(value.localId, value.origin);
 }
 
@@ -325,14 +356,55 @@ function isFolderPage(value: unknown, account: Account | null, folder: Folder):
     && Array.isArray(value.messages) && value.messages.every(item => isPlacement(item) && item.folder === folder);
 }
 
-function folderDataPath(folder: 'inbox' | 'archive', position: number): string {
+function folderDataPath(folder: Folder, position: number): string {
   if (folder === 'inbox') return '/api/v1/mail/messages' + (position ? '?position=' + position : '');
-  return '/mail-data/archive' + (position ? '/' + position : '');
+  return '/mail-data/' + folder + (position ? '/' + position : '');
 }
 
 interface InboxState {
   showArchive: boolean;
   archiveItems: Placement[];
+  folder: Folder;
+  customFolders: FolderOption[];
+  folderName: string;
+  savingFolder: boolean;
+  folderListVersion: number;
+  readonly canDeleteFolder: boolean;
+  readonly folderTitle: string;
+  readonly folderListLabel: string;
+  readonly destinations: FolderOption[];
+  inboxItems: Placement[];
+  checkedMessages: string[];
+  moveDestination: string;
+  moveUndo: MoveUndo | null;
+  sentBefore?: string;
+  deletedFolder: { folder: Folder; deletion: string } | null;
+  readonly selectionLabel: string;
+  undoFolderDeletion(): Promise<void>;
+  readonly changingRead: boolean;
+  pendingReads: string[];
+  rawSource: string | null;
+  rawTruncated: boolean;
+  readonly rawDownloadUrl: string;
+  loadingRaw: boolean;
+  loadFolders(): Promise<void>;
+  saveFolder(action: FolderAction): Promise<boolean>;
+  createFolder(): Promise<void>;
+  deleteFolder(): Promise<void>;
+  checkMessage(id: string, event: Event): void;
+  isChecked(id: string): boolean;
+  sentMessageId(id: string): string;
+  moveSelected(destination?: Folder): Promise<void>;
+  trashSelected(): Promise<void>;
+  applyMoves(commands: MoveCommand[], undo?: boolean): Promise<MoveResult[] | null>;
+  finishMove(message: Placement, navigation: number, status: string): Promise<void>;
+  undoMove(): Promise<void>;
+  undoMoveShortcut(event: KeyboardEvent): void;
+  markSpam(): Promise<void>;
+  changeRead(read: boolean): Promise<void>;
+  toggleRead(): Promise<void>;
+  toggleRaw(): Promise<void>;
+  updateMessageRows(message: Placement): void;
   archivePosition: number;
   archiveMore: boolean;
   archiveLoading: boolean;
@@ -342,8 +414,9 @@ interface InboxState {
   movingMessage: boolean;
   moveStatus: string;
   readonly moveLabel: string;
+  readonly readLabel: string;
   navigateFolder(folder: Folder | 'security', event: MouseEvent): Promise<void>;
-  showLocation(reloadFolder?: boolean): Promise<void>;
+  showLocation(reloadFolder?: boolean, view?: MoveView): Promise<void>;
   openMessage(id: string, origin: OriginFolder): Promise<void>;
   moveMessage(): Promise<void>;
   loadArchive(position?: number): Promise<void>;
@@ -398,7 +471,6 @@ interface InboxState {
   bcc: string;
   subject: string;
   message: string;
-  messages: string[];
   inboxMore: boolean;
   text: string;
   messageSubject: string | null;
@@ -456,9 +528,42 @@ document.addEventListener('alpine:init', () => {
 /** The factory runs once per component instance; each call returns fresh state. */
 function inboxState(): InboxState & ThisType<InboxState> {
   return {
+    folder: 'inbox', customFolders: [], folderName: '', savingFolder: false, folderListVersion: 0,
+    deletedFolder: null,
+    get selectionLabel() {
+      const count = this.checkedMessages.length;
+      return count === 1 ? '1 message selected' : `${count} messages selected`;
+    },
+    inboxItems: [], checkedMessages: [], moveDestination: '', moveUndo: null,
+    pendingReads: [], rawSource: null, rawTruncated: false, loadingRaw: false,
+    get changingRead() {
+      const id = this.currentMessage?.id;
+      return id !== undefined && this.pendingReads.includes(id);
+    },
+    get rawDownloadUrl() {
+      return this.currentMessage ? `/api/v1/mail/messages/${this.currentMessage.id}/raw-download` : '';
+    },
+    get canDeleteFolder() { return this.folder.startsWith('folder-'); },
+    get folderTitle() {
+      if (this.folder === 'archive') return 'Archive';
+      if (this.folder === 'spam') return 'Spam';
+      if (this.folder === 'trash') return 'Trash';
+      return this.customFolders.find(option => option.folder === this.folder)?.name ?? 'Folder';
+    },
+    get folderListLabel() {
+      return this.folder === 'archive' ? 'Archived messages' : this.folderTitle + ' messages';
+    },
+    get destinations() {
+      return [
+        { folder: 'archive', name: 'Archive' },
+        { folder: 'spam', name: 'Spam' },
+        ...this.customFolders,
+      ].filter(option => option.folder !== this.folder) as FolderOption[];
+    },
     showArchive: false, archiveItems: [], archivePosition: 0, archiveMore: false, archiveLoading: false,
     get canNextArchive() { return this.archiveMore && this.archivePosition + FOLDER_PAGE_SIZE <= MAX_FOLDER_POSITION; },
     navigation: 0, currentMessage: null, movingMessage: false, moveStatus: '',
+    get readLabel() { return this.currentMessage?.read ? 'Mark unread' : 'Mark read'; },
     get moveLabel() {
       const message = this.currentMessage;
       if (message?.folder !== 'archive') return 'Move to Archive';
@@ -474,7 +579,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
     attachmentLimits: null, composeFiles: [], removedFiles: [], removalTimer: null, restoringFiles: false, attachmentStatus: '',
     to: "", cc: "", bcc: "", subject: "", message: "",
     recipientFields: { cc: false, bcc: false },
-    messages: [], inboxMore: false, text: '', messageSubject: null, attachments: [], selected: null, position: 0,
+    inboxMore: false, text: '', messageSubject: null, attachments: [], selected: null, position: 0,
     devices: [], events: [], showSecurity: false, epoch: 0, selection: 0,
     socket: null, retry: null, retryDelay: INITIAL_RETRY_DELAY_MS, refreshing: false, refreshAgain: false, manualRefreshNavigation: null,
     requests: new AbortController(),
@@ -483,7 +588,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
       return this.messageSubject || (id ? `Message ${id}` : 'Select a message');
     },
     get messageText() { return this.showArchive ? this.sentBody ?? this.text : this.text; },
-    get empty() { return this.messages.length === 0; },
+    get empty() { return this.inboxItems.length === 0; },
     get canPrevious() { return this.position > 0; },
     get canNext() { return this.inboxMore && this.position + FOLDER_PAGE_SIZE <= MAX_FOLDER_POSITION; },
     async init() {
@@ -509,8 +614,13 @@ function inboxState(): InboxState & ThisType<InboxState> {
       this.showArchive = false; this.archiveItems = []; this.archivePosition = 0;
       this.archiveMore = false; this.archiveLoading = false; this.navigation++;
       this.currentMessage = null; this.movingMessage = false; this.moveStatus = '';
-      this.sentStatus = ''; this.sentBody = null; this.sentAttachments = []; this.sentSelection++; this.sentNext = null;
-      this.epoch++; this.selection++; this.account = null; this.messages = []; this.inboxMore = false;
+      this.folder = 'inbox'; this.customFolders = []; this.folderName = ''; this.savingFolder = false;
+      this.inboxItems = []; this.checkedMessages = []; this.moveDestination = ''; this.moveUndo = null;
+      this.deletedFolder = null;
+      this.folderListVersion++;
+      this.pendingReads = []; this.rawSource = null; this.rawTruncated = false; this.loadingRaw = false;
+      this.sentStatus = ''; this.sentBody = null; this.sentAttachments = []; this.sentSelection++; this.sentNext = null; this.sentBefore = undefined;
+      this.epoch++; this.selection++; this.account = null; this.inboxMore = false;
       this.refreshing = false; this.refreshAgain = false;
       this.text = ''; this.messageSubject = null; this.attachments = []; this.selected = null; this.position = 0;
       this.devices = []; this.events = []; this.showSecurity = false;
@@ -529,6 +639,9 @@ function inboxState(): InboxState & ThisType<InboxState> {
         if (response.status === 401 && generation === this.epoch && this.account) {
           this.clearAccount(); showSignIn(); this.status = 'Session ended. Sign in again.';
         }
+        if (path.startsWith('/mail-data/') && [400, 404, 409].includes(response.status)) {
+          throw new Error((await response.text()).trim());
+        }
         const message = response.status === 401 ? 'Sign-in required or credentials incorrect.' :
           response.status === 429 ? 'Too many sign-in attempts. Try again in five minutes.' :
           response.status === 422 ? 'This message format is not supported.' : 'Service unavailable. Please retry.';
@@ -543,17 +656,20 @@ function inboxState(): InboxState & ThisType<InboxState> {
       if (location.pathname !== path) history.pushState(null, '', path);
       await this.showLocation();
     },
-    async showLocation(reloadFolder = true) {
+    async showLocation(reloadFolder = true, view) {
       const navigation = ++this.navigation;
       this.selection++; this.sentSelection++;
       this.currentMessage = null; this.selected = null; this.text = ''; this.messageSubject = null; this.attachments = [];
       this.sentBody = null; this.sentAttachments = []; this.moveStatus = ''; this.status = '';
+      this.rawSource = null; this.rawTruncated = false; this.loadingRaw = false; this.checkedMessages = []; this.moveDestination = '';
       this.loadingSent = false; this.archiveLoading = false;
       const path = location.pathname;
       this.showSecurity = path === '/mail/security';
       if (this.showSecurity) { await this.security(); return; }
       const canonical = path.match(/^\/mail\/message\/([1-9][0-9]*)$/);
-      const previous = this.showArchive ? 'archive' : this.showSent ? 'sent' : 'inbox';
+      const previous = this.folder;
+      const target = path.slice(6);
+      if (reloadFolder) void this.loadFolders();
       if (path === '/' || path === '/mail') history.replaceState(null, '', '/mail/inbox');
       try {
         const placement = canonical
@@ -562,21 +678,28 @@ function inboxState(): InboxState & ThisType<InboxState> {
         if (navigation !== this.navigation) return;
         if (canonical && (!isCurrentAccountResponse(placement, this.account) || !isPlacement(placement)
             || placement.id !== canonical[1])) throw new Error('Message unavailable. Return to a mail folder.');
-        const folder = isPlacement(placement) ? placement.folder
-          : path === '/mail/sent' ? 'sent' : path === '/mail/archive' ? 'archive' : 'inbox';
+        const folder = isPlacement(placement) ? placement.folder : isFolder(target) ? target : 'inbox';
+        this.folder = folder;
         this.showSent = folder === 'sent';
-        this.showArchive = folder === 'archive';
+        this.showArchive = folder !== 'sent' && folder !== 'inbox';
+        if (folder !== previous) this.archiveItems = [];
         if (reloadFolder || folder !== previous) {
-          if (folder === 'sent') await this.loadSent();
-          else if (folder === 'archive') await this.loadArchive(0);
-          else await this.refresh();
+          if (folder === 'sent') await this.loadSent(view?.sentBefore);
+          else if (this.showArchive) await this.loadArchive(view?.position ?? 0);
+          else {
+            if (view) {
+              this.position = view.position;
+              this.checkedMessages = [...view.selected];
+            }
+            await this.refresh();
+          }
         }
         if (navigation !== this.navigation || !isPlacement(placement)) return;
         if (placement.origin === 'sent') await this.readSent(placement);
         else await this.open(placement);
       } catch {
         if (navigation !== this.navigation) return;
-        this.showSent = false; this.showArchive = false;
+        this.folder = 'inbox'; this.showSent = false; this.showArchive = false;
         await this.refresh();
         if (navigation === this.navigation) this.moveStatus = 'Message unavailable. Return to a mail folder.';
       }
@@ -586,53 +709,282 @@ function inboxState(): InboxState & ThisType<InboxState> {
       if (location.pathname !== path) history.pushState(null, '', path);
       await this.showLocation(false);
     },
-    async moveMessage() {
+    async loadFolders() {
+      if (this.savingFolder) return;
+      const epoch = this.epoch, version = ++this.folderListVersion;
+      try {
+        const reply = await this.api('/mail-data/folders', undefined, epoch);
+        if (epoch !== this.epoch || version !== this.folderListVersion) return;
+        if (!isCurrentAccountResponse(reply, this.account) || !Array.isArray(reply.folders)
+            || !reply.folders.every(isFolderOption)) throw new Error('Unable to load folders. Please retry.');
+        this.customFolders = reply.folders;
+      } catch {
+        if (epoch === this.epoch && version === this.folderListVersion) {
+          this.moveStatus = 'Unable to load folders. Refresh mail to retry.';
+        }
+      }
+    },
+    async saveFolder(action) {
+      if (this.savingFolder) return false;
+      const epoch = this.epoch;
+      this.savingFolder = true;
+      this.folderListVersion++;
+      try {
+        const reply = await this.api('/mail-data/folders', action, epoch);
+        if (epoch !== this.epoch) return false;
+        if (!isCurrentAccountResponse(reply, this.account) || !Array.isArray(reply.folders)
+            || !reply.folders.every(isFolderOption)) throw new Error('Could not confirm the folder change.');
+        if (action.action === 'delete') {
+          if (typeof reply.deletion !== 'string') throw new Error('Could not confirm folder deletion.');
+          this.deletedFolder = { folder: action.folder, deletion: reply.deletion };
+        }
+        this.customFolders = reply.folders;
+        return true;
+      } catch (error) {
+        if (epoch === this.epoch) this.moveStatus = failureMessage(error);
+        return false;
+      } finally {
+        if (epoch === this.epoch) this.savingFolder = false;
+      }
+    },
+    async createFolder() {
+      const { account } = this;
+      if (!account) return;
+      if (await this.saveFolder({
+        action: 'create', name: this.folderName, tenantId: account.tenantId, accountId: account.accountId,
+      })) {
+        this.folderName = '';
+        this.moveStatus = 'Folder created.';
+      }
+    },
+    async deleteFolder() {
+      const folder = this.folder;
+      if (this.movingMessage || !this.canDeleteFolder || !await this.saveFolder({ action: 'delete', folder })) return;
+      this.moveUndo = null;
+      if (this.folder === folder) {
+        history.replaceState(null, '', '/mail/inbox');
+        await this.showLocation();
+      }
+      this.moveStatus = 'Folder deleted.';
+    },
+    async undoFolderDeletion() {
+      const deleted = this.deletedFolder;
+      if (!deleted || this.movingMessage || !await this.saveFolder({ action: 'restore', ...deleted })) return;
+      this.deletedFolder = null;
+      this.moveStatus = 'Folder restored.';
+    },
+    checkMessage(id, event) {
+      if (!(event.target instanceof HTMLInputElement)) return;
+      if (event.target.checked) {
+        if (!this.isChecked(id)) this.checkedMessages.push(id);
+      } else {
+        this.checkedMessages = this.checkedMessages.filter(item => item !== id);
+      }
+    },
+    isChecked(id) { return this.checkedMessages.includes(id); },
+    sentMessageId(id) { return messageId(id, 'sent'); },
+    async trashSelected() { await this.moveSelected('trash'); },
+    async moveSelected(target) {
+      const destination = target ?? this.moveDestination;
+      if (!isFolder(destination) && destination !== 'original') return;
       const message = this.currentMessage;
-      if (!message || this.movingMessage) return;
-      const navigation = this.navigation, epoch = this.epoch;
-      const folder = message.folder === 'archive' ? message.origin : 'archive';
+      const ids = this.checkedMessages.length ? [...this.checkedMessages] : message ? [message.id] : [];
+      const displayed = [...this.inboxItems, ...this.archiveItems];
+      const commands = ids.map(id => {
+        const placement = message?.id === id ? message : displayed.find(item => item.id === id);
+        return {
+          id, revision: placement?.revision,
+          folder: destination === 'original' ? BigInt(id) % 2n === 0n ? 'sent' : 'inbox' : destination,
+        } satisfies MoveCommand;
+      });
+      const navigation = this.navigation;
+      const moved = await this.applyMoves(commands);
+      if (!moved || navigation !== this.navigation) return;
+      const current = moved.find(entry => entry.message.id === message?.id)?.message;
+      const status = moved.length === 1 ? 'Moved 1 message.' : `Moved ${moved.length} messages.`;
+      if (current) await this.finishMove(current, navigation, status);
+      else {
+        this.checkedMessages = [];
+        const reload = this.showLocation();
+        const generation = this.navigation;
+        await reload;
+        if (generation === this.navigation) this.moveStatus = status;
+      }
+    },
+    async applyMoves(commands, undo = false) {
+      if (!commands.length || this.movingMessage || this.savingFolder) return null;
+      const epoch = this.epoch;
+      const source: MoveView = {
+        folder: this.folder,
+        position: this.showArchive ? this.archivePosition : this.position,
+        sentBefore: this.sentBefore,
+        selected: this.checkedMessages.filter(id => commands.some(command => command.id === id)),
+      };
       this.movingMessage = true;
       try {
-        const reply = await this.api('/mail-data/move', { id: message.id, folder }, epoch);
-        if (navigation !== this.navigation || message.id !== this.currentMessage?.id) return;
-        if (!isCurrentAccountResponse(reply, this.account) || !isPlacement(reply)
-            || reply.id !== message.id || reply.folder !== folder) throw new Error('Invalid move response');
-        this.currentMessage = reply;
-        this.showSent = folder === 'sent';
-        this.showArchive = folder === 'archive';
-        if (folder === 'sent') await this.loadSent();
-        else if (folder === 'archive') await this.loadArchive(0);
-        else await this.refresh();
-        if (navigation === this.navigation && message.id === this.currentMessage?.id) {
-          this.moveStatus = folder === 'archive' ? 'Moved to Archive.' : 'Restored to the original folder.';
+        const reply = await this.api('/mail-data/moves', { moves: commands }, epoch);
+        if (epoch !== this.epoch) return null;
+        if (!isCurrentAccountResponse(reply, this.account) || !Array.isArray(reply.moved)
+            || !reply.moved.every(isMoveResult) || reply.moved.length !== commands.length) {
+          throw new Error('Could not confirm the move. Refresh mail before trying again.');
         }
-      } catch {
-        if (navigation === this.navigation && message.id === this.currentMessage?.id) {
-          this.moveStatus = 'Could not confirm the move. Try again.';
+        const moved = reply.moved;
+        if (!commands.every(command => moved.some(entry =>
+              entry.message.id === command.id && entry.message.folder === command.folder))) {
+          throw new Error('Could not confirm the move. Refresh mail before trying again.');
         }
+        const changes = moved.filter(entry => entry.previous !== entry.message.folder);
+        if (!undo && changes.length) this.deletedFolder = null;
+        if (undo) this.moveUndo = null;
+        else if (changes.length) this.moveUndo = {
+          ...source,
+          commands: changes.map(entry => ({
+            id: entry.message.id, folder: entry.previous, revision: entry.message.revision,
+          })),
+        };
+        return moved;
+      } catch (error) {
+        if (epoch === this.epoch) this.moveStatus = failureMessage(error);
+        return null;
       } finally {
         if (epoch === this.epoch) this.movingMessage = false;
+      }
+    },
+    async moveMessage() {
+      const message = this.currentMessage;
+      if (!message) return;
+      const navigation = this.navigation;
+      const folder = message.folder === 'archive' ? message.origin : 'archive';
+      const moved = await this.applyMoves([{ id: message.id, folder, revision: message.revision }]);
+      const updated = moved?.[0]?.message;
+      if (updated) await this.finishMove(updated, navigation,
+        folder === 'archive' ? 'Moved to Archive.' : 'Restored to the original folder.');
+    },
+    async finishMove(message, navigation, status) {
+      if (navigation !== this.navigation) return;
+      this.currentMessage = message;
+      this.folder = message.folder;
+      this.showSent = this.folder === 'sent';
+      this.showArchive = this.folder !== 'inbox' && !this.showSent;
+      this.checkedMessages = [];
+      this.moveDestination = '';
+      this.rawSource = null;
+      if (this.showSent) await this.loadSent();
+      else if (this.showArchive) await this.loadArchive(0);
+      else await this.refresh();
+      if (navigation === this.navigation) this.moveStatus = status;
+    },
+    async undoMove() {
+      const undo = this.moveUndo;
+      if (!undo) return;
+      const navigation = this.navigation;
+      const moved = await this.applyMoves(undo.commands, true);
+      if (!moved || navigation !== this.navigation) return;
+      const current = moved.find(entry => entry.message.id === this.currentMessage?.id)?.message;
+      const path = current && !undo.selected.length && current.folder === undo.folder
+        ? '/mail/message/' + current.id : '/mail/' + undo.folder;
+      if (location.pathname !== path) history.pushState(null, '', path);
+      const reload = this.showLocation(true, undo);
+      const generation = this.navigation;
+      await reload;
+      if (generation !== this.navigation) return;
+      const visible = this.showSent ? this.sentItems.map(item => this.sentMessageId(item.id))
+        : (this.showArchive ? this.archiveItems : this.inboxItems).map(item => item.id);
+      if (this.folder !== 'inbox' && !this.status && (!this.showSent || !this.sentStatus)) {
+        this.checkedMessages = undo.selected.filter(id => visible.includes(id));
+      }
+      this.moveStatus = 'Move undone.';
+    },
+    undoMoveShortcut(event) {
+      if (this.composing || event.defaultPrevented || event.repeat || event.shiftKey || event.altKey
+          || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z'
+          || (!this.moveUndo && !this.deletedFolder)
+          || this.movingMessage || this.savingFolder || this.showSecurity) return;
+      if (event.target instanceof HTMLElement
+          && event.target.closest('input:not([type=checkbox]), textarea, select, [contenteditable]')) return;
+      event.preventDefault();
+      if (this.deletedFolder) void this.undoFolderDeletion();
+      else void this.undoMove();
+    },
+    async markSpam() {
+      const message = this.currentMessage;
+      if (!message) return;
+      const navigation = this.navigation;
+      const folder = message.folder === 'spam' ? message.origin : 'spam';
+      const moved = await this.applyMoves([{ id: message.id, folder, revision: message.revision }]);
+      const updated = moved?.[0]?.message;
+      if (updated) await this.finishMove(updated, navigation, folder === 'spam' ? 'Marked as spam.' : 'Removed from Spam.');
+    },
+    async toggleRead() {
+      if (this.currentMessage) await this.changeRead(!this.currentMessage.read);
+    },
+    async changeRead(read) {
+      const message = this.currentMessage;
+      if (!message || this.changingRead) return;
+      const epoch = this.epoch, navigation = this.navigation;
+      this.pendingReads.push(message.id);
+      try {
+        const reply = await this.api('/mail-data/read', { id: message.id, read }, epoch);
+        if (epoch !== this.epoch) return;
+        if (!isCurrentAccountResponse(reply, this.account) || !isPlacement(reply)
+            || reply.id !== message.id || reply.read !== read) throw new Error('Could not confirm the read status.');
+        if (this.currentMessage?.id === message.id) this.currentMessage = { ...this.currentMessage, read };
+        this.updateMessageRows(reply);
+      } catch (error) {
+        if (epoch === this.epoch && navigation === this.navigation) this.moveStatus = failureMessage(error);
+      } finally {
+        if (epoch === this.epoch) this.pendingReads = this.pendingReads.filter(id => id !== message.id);
+      }
+    },
+    updateMessageRows(message) {
+      const update = (item: Placement) => item.id === message.id ? { ...item, read: message.read } : item;
+      this.inboxItems = this.inboxItems.map(update);
+      this.archiveItems = this.archiveItems.map(update);
+      if (message.origin === 'sent') {
+        this.sentItems = this.sentItems.map(item => item.id === message.localId ? { ...item, read: message.read } : item);
+      }
+    },
+    async toggleRaw() {
+      if (this.rawSource !== null) { this.rawSource = null; return; }
+      const message = this.currentMessage;
+      if (!message || this.loadingRaw) return;
+      const navigation = this.navigation, epoch = this.epoch;
+      this.loadingRaw = true;
+      try {
+        const reply = await this.api(`/api/v1/mail/messages/${message.id}/raw`, undefined, epoch);
+        if (navigation !== this.navigation || epoch !== this.epoch) return;
+        if (!isCurrentAccountResponse(reply, this.account) || typeof reply.source !== 'string' || typeof reply.truncated !== 'boolean') {
+          throw new Error('Could not load the original message.');
+        }
+        this.rawSource = reply.source;
+        this.rawTruncated = reply.truncated;
+      } catch (error) {
+        if (navigation === this.navigation && epoch === this.epoch) this.moveStatus = failureMessage(error);
+      } finally {
+        if (navigation === this.navigation && epoch === this.epoch) this.loadingRaw = false;
       }
     },
     async loadArchive(target) {
       const position = target ?? this.archivePosition;
       if (this.archiveLoading || position < 0 || position > MAX_FOLDER_POSITION) return;
-      const navigation = this.navigation, epoch = this.epoch;
+      const navigation = this.navigation, epoch = this.epoch, folder = this.folder;
       this.archiveLoading = true;
       try {
-        const page = await this.api(folderDataPath('archive', position), undefined, epoch);
-        if (navigation !== this.navigation) return;
-        if (!isFolderPage(page, this.account, 'archive')) throw new Error('Invalid Archive page');
+        const page = await this.api(folderDataPath(folder, position), undefined, epoch);
+        if (navigation !== this.navigation || folder !== this.folder) return;
+        if (!isFolderPage(page, this.account, folder)) throw new Error('Invalid folder page');
         this.archiveItems = page.messages;
+        this.checkedMessages = this.checkedMessages.filter(id => page.messages.some(item => item.id === id));
         this.archivePosition = position;
         this.archiveMore = page.hasMore;
       } catch {
-        if (navigation === this.navigation) this.status = 'Unable to load Archive. Please retry.';
+        if (navigation === this.navigation) this.status = 'Unable to load this folder. Refresh or choose another folder.';
       } finally {
         if (navigation === this.navigation) this.archiveLoading = false;
       }
     },
     async pageArchive(direction) {
+      this.checkedMessages = [];
       await this.loadArchive(this.archivePosition + direction * FOLDER_PAGE_SIZE);
     },
     async loadSent(before) {
@@ -645,7 +997,9 @@ function inboxState(): InboxState & ThisType<InboxState> {
         if (!isCurrentAccountResponse(page, this.account) || !Array.isArray(page.sends) || !page.sends.every(isSentItem)) {
           throw new Error('Invalid Sent response');
         }
+        this.sentBefore = before;
         this.sentItems = page.sends;
+        this.checkedMessages = this.checkedMessages.filter(id => this.sentItems.some(item => this.sentMessageId(item.id) === id));
         this.sentNext = page.sends.length === SENT_PAGE_SIZE ? page.sends.at(-1)?.id ?? null : null;
         this.sentStatus = page.sends.length ? '' : 'No sent messages on this page.';
       } catch {
@@ -668,6 +1022,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
         this.sentBody = body.text; this.sentAttachments = attachments; this.sentStatus = '';
         if (this.showArchive) this.attachments = attachments;
         this.currentMessage = placement;
+        if (!placement.read) await this.changeRead(true);
       } catch {
         if (epoch === this.epoch && selection === this.sentSelection && this.showArchive) {
           this.status = 'Unable to load this archived message. Please retry.';
@@ -1039,6 +1394,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
       this.manualRefreshNavigation = navigation;
       const minimum = new Promise<void>(resolve => setTimeout(resolve, MIN_REFRESH_FEEDBACK_MS));
       try {
+        void this.loadFolders();
         if (this.showSent) await this.loadSent();
         else if (this.showArchive) await this.loadArchive();
         else await this.refresh();
@@ -1050,16 +1406,19 @@ function inboxState(): InboxState & ThisType<InboxState> {
     async refresh() {
       if (!this.account || this.showSecurity) return;
       if (this.refreshing) { this.refreshAgain = true; return; }
-      this.refreshing = true; const epoch = this.epoch, position = this.position;
+      this.refreshing = true; const epoch = this.epoch, position = this.position, navigation = this.navigation;
       try {
         const reply = await this.api(folderDataPath('inbox', position), undefined, epoch);
-        if (epoch !== this.epoch || position !== this.position) return;
+        if (epoch !== this.epoch || position !== this.position || navigation !== this.navigation) return;
         if (!isFolderPage(reply, this.account, 'inbox')) throw new Error('Unable to read inbox. Please retry.');
-        this.messages = reply.messages.map(message => message.localId);
+        this.inboxItems = reply.messages;
+        if (this.folder === 'inbox') {
+          this.checkedMessages = this.checkedMessages.filter(id => reply.messages.some(item => item.id === id));
+        }
         this.inboxMore = reply.hasMore;
         if (!this.showSecurity) this.status = '';
       } catch (error) {
-        if (epoch === this.epoch && !this.showSecurity) this.status = failureMessage(error);
+        if (epoch === this.epoch && navigation === this.navigation && !this.showSecurity) this.status = failureMessage(error);
       }
       finally {
         if (epoch === this.epoch) {
@@ -1068,8 +1427,8 @@ function inboxState(): InboxState & ThisType<InboxState> {
         }
       }
     },
-    previous() { if (this.canPrevious) { this.position -= FOLDER_PAGE_SIZE; this.refresh(); } },
-    next() { if (this.canNext) { this.position += FOLDER_PAGE_SIZE; this.refresh(); } },
+    previous() { if (this.canPrevious) { this.checkedMessages = []; this.position -= FOLDER_PAGE_SIZE; this.refresh(); } },
+    next() { if (this.canNext) { this.checkedMessages = []; this.position += FOLDER_PAGE_SIZE; this.refresh(); } },
     async open(placement) {
       const id = placement.localId;
       const epoch = this.epoch, selection = ++this.selection;
@@ -1081,6 +1440,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
         if (epoch !== this.epoch || selection !== this.selection) return;
         this.text = body.text; this.messageSubject = body.subject; this.attachments = body.attachments; this.status = '';
         this.currentMessage = placement;
+        if (!placement.read) await this.changeRead(true);
       } catch (error) { if (epoch === this.epoch && selection === this.selection) this.status = failureMessage(error); }
     },
     async security() {

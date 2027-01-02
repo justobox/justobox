@@ -192,7 +192,7 @@ const cases = [
     {
         name: 'when_reading_inbox_api_resources_without_credentials_the_request_is_denied',
         run: async (service) => {
-            for (const path of ['/api/v1/mail/messages', '/api/v1/mail/messages?position=25', '/api/v1/mail/messages/1/body']) {
+            for (const path of ['/api/v1/mail/messages', '/api/v1/mail/messages?position=25', '/api/v1/mail/messages/1/body', '/api/v1/mail/messages/1/raw', '/mail-data/folders']) {
                 assert.match(await service.request('GET', path), /^HTTP\/1\.1 401/, path);
             }
         },
@@ -403,7 +403,7 @@ const cases = [
     {
         name: 'when_opening_a_bookmarked_mail_message_the_mail_page_loads',
         run: async (service) => {
-            for (const path of ['/sign-in', '/mail', '/mail/inbox', '/mail/sent', '/mail/archive', '/mail/message/42']) {
+            for (const path of ['/sign-in', '/mail', '/mail/inbox', '/mail/sent', '/mail/archive', '/mail/spam', '/mail/folder-42', '/mail/message/42']) {
                 const response = await service.request('GET', path);
                 assert.ok(response.startsWith('HTTP/1.1 200'), response);
                 assert.ok(response.includes('/assets/inbox.js'));

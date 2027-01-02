@@ -45,7 +45,7 @@ fn read_target(target: Target, identity: &auth::Identity) -> Response {
     let id = match target {
         Target::Body(id) | Target::Attachment(id, _) => id,
     };
-    let bytes = match load(identity, id) {
+    let bytes = match load_bounded(identity, id, MAX_RAW_BYTES) {
         Ok(Some(bytes)) => bytes,
         Ok(None) => return not_found(),
         Err(_) => return unavailable(),
@@ -66,16 +66,13 @@ fn read_target(target: Target, identity: &auth::Identity) -> Response {
     }
 }
 
-fn load(
+pub(crate) fn load_bounded(
     identity: &auth::Identity,
     id: i64,
+    limit: usize,
 ) -> Result<Option<Vec<u8>>, justobox_server::mailbox::Error> {
     let client = database::connect(database::Role::Runtime, database::Application::Content)?;
-    Store::new(client).read_bounded(
-        Mailbox::new(identity.tenant, identity.account),
-        id,
-        MAX_RAW_BYTES,
-    )
+    Store::new(client).read_bounded(Mailbox::new(identity.tenant, identity.account), id, limit)
 }
 
 fn unavailable() -> Response {

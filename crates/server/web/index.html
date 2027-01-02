@@ -9,7 +9,7 @@
   <script defer src="/assets/alpine.js"></script>
 </head>
 <body>
-<main x-data="inbox">
+<main x-data="inbox" x-on:keydown.window="undoMoveShortcut">
   <header><h1>Justobox</h1></header>
   <p role="status" aria-live="polite" x-text="status"></p>
   <template x-if="!account">
@@ -90,20 +90,64 @@
               </button>
             </li>
             <li><a href="/mail/sent" x-on:click="navigateFolder('sent', $event)" x-bind:aria-current="!showSecurity && (showSent) ? 'page' : null">Sent</a></li>
-            <li><a href="/mail/archive" x-on:click="navigateFolder('archive', $event)" x-bind:aria-current="!showSecurity && (showArchive) ? 'page' : null">Archive</a></li>
+            <li><a href="/mail/archive" x-on:click="navigateFolder('archive', $event)" x-bind:aria-current="!showSecurity && folder === 'archive' ? 'page' : null">Archive</a></li>
+            <li><a href="/mail/spam" x-on:click="navigateFolder('spam', $event)" x-bind:aria-current="folder === 'spam' ? 'page' : null">Spam</a></li>
+            <li><a href="/mail/trash" x-on:click="navigateFolder('trash', $event)" x-bind:aria-current="folder === 'trash' ? 'page' : null">Trash</a></li>
+            <template x-for="option in customFolders" x-bind:key="option.folder">
+              <li><a x-bind:href="'/mail/' + option.folder" x-on:click="navigateFolder(option.folder, $event)" x-bind:aria-current="folder === option.folder ? 'page' : null" x-text="option.name"></a></li>
+            </template>
           </ul>
+          <form x-on:submit.prevent="createFolder">
+            <label for="folder-name">Folder name</label>
+            <input id="folder-name" x-model="folderName" required maxlength="80">
+            <button type="submit" x-bind:disabled="savingFolder">Create folder</button>
+          </form>
+          <button type="button" x-show="canDeleteFolder" x-on:click="deleteFolder" x-bind:disabled="savingFolder">Delete folder</button>
         </nav>
         <div x-show="!showSecurity">
-            <button x-show="currentMessage" x-on:click="moveMessage" x-bind:disabled="movingMessage" x-text="moveLabel"></button>
+          <div class="mail-feedback">
+            <p class="move-feedback" role="status" x-text="moveStatus"></p>
+            <span role="status" x-text="selectionLabel"></span>
+            <button type="button" aria-keyshortcuts="Control+Z Meta+Z" x-show="moveUndo" x-on:click="undoMove" x-bind:disabled="movingMessage">Undo move</button>
+            <button type="button" aria-keyshortcuts="Control+Z Meta+Z" x-show="deletedFolder" x-on:click="undoFolderDeletion" x-bind:disabled="savingFolder">Undo folder deletion</button>
+          </div>
+          <div class="message-actions">
+            <button type="button" x-show="currentMessage" x-on:click="moveMessage" x-bind:disabled="movingMessage" x-text="moveLabel"></button>
+            <button type="button" x-show="currentMessage" x-on:click="toggleRead" x-bind:disabled="changingRead" x-text="readLabel"></button>
+            <button type="button" x-show="currentMessage" x-on:click="markSpam" x-bind:disabled="movingMessage" x-text="folder === 'spam' ? 'Not spam' : 'Mark spam'"></button>
+            <button type="button" x-show="currentMessage" x-on:click="toggleRaw" x-bind:disabled="loadingRaw" x-text="rawSource === null ? 'Show original' : 'Hide original'"></button>
+            <label for="move-destination">Move to folder</label>
+            <select id="move-destination" x-model="moveDestination">
+              <option value="">Choose a folder</option>
+              <option value="original" x-show="showArchive">Original folder</option>
+              <template x-for="option in destinations" x-bind:key="option.folder">
+                <option x-bind:value="option.folder" x-text="option.name"></option>
+              </template>
+            </select>
+            <button type="button" x-on:click="moveSelected()" x-bind:disabled="movingMessage || !moveDestination || (!checkedMessages.length && !currentMessage)" x-text="checkedMessages.length ? 'Move selected' : 'Move message'"></button>
+            <button type="button" x-show="folder !== 'trash'" x-on:click="trashSelected" x-bind:disabled="movingMessage || (!checkedMessages.length && !currentMessage)">Move to Trash</button>
+          </div>
+          <template x-if="rawSource !== null">
+            <section aria-label="Original message">
+              <a x-bind:href="rawDownloadUrl" download="message.eml">Download original</a>
+              <p x-show="rawTruncated">This preview shows the beginning of the message. Download the original for the full source.</p>
+              <pre class="raw-message" aria-label="Original message source" x-text="rawSource"></pre>
+            </section>
+          </template>
 
-          <p class="move-feedback" role="status" x-text="moveStatus"></p>
           <template x-if="showSent">
             <section aria-label="Sent messages">
               <h2>Sent</h2>
               <p role="status" x-text="sentStatus"></p>
-              <ul><template x-for="item in sentItems" x-bind:key="item.id">
+              <ul class="message-list"><template x-for="item in sentItems" x-bind:key="item.id">
                 <li>
-                  <button class="message" x-on:click="openMessage(item.id, 'sent')" x-text="item.subject || '(No subject)'"></button>
+                  <div class="selectable-message">
+                  <label class="message-check">
+                    <input type="checkbox" x-bind:aria-label="'Select sent message ' + item.id" x-bind:checked="isChecked(sentMessageId(item.id))" x-on:change="checkMessage(sentMessageId(item.id), $event)">
+                  </label>
+                  <button class="message" x-bind:class="item.read ? '' : 'unread'" x-on:click="openMessage(item.id, 'sent')" x-text="item.subject || '(No subject)'"></button>
+                  <span x-show="!item.read">Unread</span>
+                  </div>
                   <time x-bind:datetime="item.sentAt" x-text="item.sentAt"></time>
                   <form x-on:submit.prevent="prepareRetry(item, $event)">
                     <ul><template x-for="recipient in item.recipients" x-bind:key="recipient.address">
@@ -128,19 +172,33 @@
             </section>
           </template>
           <div class="mail" x-show="!showSent">
-            <section aria-label="Inbox messages" x-show="!showArchive">
+            <section class="message-list-panel" aria-label="Inbox messages" x-show="!showArchive">
               <h2>Inbox</h2>
               <template x-if="empty"><p>No messages on this page.</p></template>
-              <ul><template x-for="id in messages" x-bind:key="id"><li><button class="message" x-on:click="openMessage(id, 'inbox')" x-text="id"></button></li></template></ul>
+              <ul class="message-list"><template x-for="item in inboxItems" x-bind:key="item.id">
+                <li class="selectable-message">
+                  <label class="message-check">
+                    <input type="checkbox" x-bind:aria-label="'Select message ' + item.localId" x-bind:checked="isChecked(item.id)" x-on:change="checkMessage(item.id, $event)">
+                  </label>
+                  <button class="message" x-bind:class="item.read ? '' : 'unread'" x-on:click="openMessage(item.localId, item.origin)" x-text="item.localId"></button>
+                  <span x-show="!item.read">Unread</span>
+                </li>
+              </template></ul>
               <nav aria-label="Pages"><button x-on:click="previous" x-bind:disabled="!canPrevious">Previous</button><button x-on:click="next" x-bind:disabled="!canNext">Next</button></nav>
             </section>
-            <section aria-label="Archived messages" x-show="showArchive">
-              <h2>Archive</h2>
-              <p x-show="!archiveItems.length && !archiveLoading">No archived messages on this page.</p>
-              <ul><template x-for="item in archiveItems" x-bind:key="item.id">
-                <li><button class="message" x-on:click="openMessage(item.localId, item.origin)" x-text="item.id"></button></li>
+            <section class="message-list-panel" x-bind:aria-label="folderListLabel" x-show="showArchive">
+              <h2 x-text="folderTitle"></h2>
+              <p x-show="!archiveItems.length && !archiveLoading">No messages on this page.</p>
+              <ul class="message-list"><template x-for="item in archiveItems" x-bind:key="item.id">
+                <li class="selectable-message">
+                  <label class="message-check">
+                    <input type="checkbox" x-bind:aria-label="'Select message ' + item.id" x-bind:checked="isChecked(item.id)" x-on:change="checkMessage(item.id, $event)">
+                  </label>
+                  <button class="message" x-bind:class="item.read ? '' : 'unread'" x-on:click="openMessage(item.localId, item.origin)" x-text="item.id"></button>
+                  <span x-show="!item.read">Unread</span>
+                </li>
               </template></ul>
-              <nav aria-label="Archive pages">
+              <nav x-bind:aria-label="folderTitle + ' pages'">
                 <button x-on:click="pageArchive(-1)" x-bind:disabled="archiveLoading || !archivePosition">Previous</button>
                 <button x-on:click="pageArchive(1)" x-bind:disabled="archiveLoading || !canNextArchive">Next</button>
               </nav>

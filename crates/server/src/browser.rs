@@ -83,6 +83,9 @@ pub(crate) fn accepts_post(path: &str) -> bool {
             | "/invite/preview"
             | "/invite/redeem"
             | "/mail-data/move"
+            | "/mail-data/moves"
+            | "/mail-data/read"
+            | "/mail-data/folders"
     )
 }
 
@@ -115,7 +118,7 @@ pub(crate) fn post(stream: &mut Connection, request: &Request, origin: &Origin) 
         "/invite/preview" => crate::account_invites::preview(&body),
         "/invite/redeem" => crate::account_invites::redeem(&body),
         "/setup/dns" => dns_guidance(&body),
-        "/mail-data/move" => crate::mail_folders::move_message(request, &body),
+        path if path.starts_with("/mail-data/") => crate::mail_folders::post(request, &body),
         _ => account_post(stream, request, origin, &body),
     }
 }

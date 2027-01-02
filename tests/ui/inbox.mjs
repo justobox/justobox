@@ -581,7 +581,7 @@ async function preparesANewSendForSelectedFailedRecipients() {
     const { tenantId, accountId } = await (await context.request.get(config.url + '/account')).json();
     const scope = { tenantId, accountId };
     await page.route('**/sent', route => route.fulfill({ json: { ...scope, sends: [{
-                    id: '456', sentAt: '2026-11-28T00:00:00Z', subject: 'Failed send', recipients: [
+                    id: '456', sentAt: '2026-11-28T00:00:00Z', read: true, subject: 'Failed send', recipients: [
                         { address: 'first@example.net', role: 'cc', kind: 'remote', status: 'failed', attempts: 1 },
                         { address: 'second@example.net', role: 'bcc', kind: 'remote', status: 'failed', attempts: 1 },
                         { address: 'two@example.test', role: 'to', kind: 'local', status: 'delivered', attempts: 0 }
@@ -627,7 +627,7 @@ async function ignoresSentDataForAnotherAccount() {
         await page.unroute(detail);
     }
     await page.route(list, route => route.fulfill({ json: { ...foreign, sends: [{
-                    id: '1', subject: 'Other account subject', sentAt: '2026-11-28T00:00:00Z', recipients: []
+                    id: '1', subject: 'Other account subject', sentAt: '2026-11-28T00:00:00Z', read: true, recipients: []
                 }] } }));
     try {
         await page.getByRole('button', { name: 'Refresh mail', exact: true }).click();
@@ -722,12 +722,183 @@ async function inaccessibleBookmarksDoNotExposeOrMoveMail() {
             data: { id, folder: 'archive' },
         });
         assert.equal(move.status(), 404);
+        assert.equal((await sibling.request.get(config.url + `/api/v1/mail/messages/${id}/raw`)).status(), 404);
+        const response = await sibling.request.post(config.url + '/mail-data/read', {
+            headers: { Origin: new URL(bookmark).origin }, data: { id, read: true },
+        });
+        assert.equal(response.status(), 404);
     }
     finally {
         await sibling.close();
     }
 }
+async function managesFoldersAndUndoesBatchMoves() {
+    await page.getByRole('link', { name: 'Inbox', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Folder name' }).fill('Projects');
+    await page.getByRole('button', { name: 'Create folder' }).click();
+    const projects = page.getByRole('link', { name: 'Projects', exact: true });
+    await projects.waitFor();
+    const inbox = page.getByRole('region', { name: 'Inbox messages' });
+    const first = inbox.getByRole('checkbox').first();
+    const target = inbox.locator('label.message-check').first();
+    await target.click({ position: { x: 2, y: 2 } });
+    assert.ok(await first.isChecked());
+    await inbox.getByRole('checkbox').nth(1).check();
+    await page.getByText('2 messages selected', { exact: true }).waitFor();
+    await page.getByLabel('Move to folder').selectOption({ label: 'Projects' });
+    await page.getByRole('button', { name: 'Move selected' }).click();
+    await page.getByRole('status').filter({ hasText: 'Moved 2 messages.' }).waitFor();
+    const held = await holdNextInboxResponse();
+    await page.getByRole('button', { name: 'Refresh mail', exact: true }).click();
+    await held.arrived;
+    await projects.click();
+    const listing = page.getByRole('region', { name: 'Projects messages' });
+    await listing.locator('.message').nth(1).waitFor();
+    await page.getByRole('button', { name: 'Delete folder' }).click();
+    await page.getByRole('status').filter({ hasText: 'Move messages out before deleting this folder.' }).waitFor();
+    await page.keyboard.press('Control+z');
+    await page.getByRole('status').filter({ hasText: 'Move undone.' }).waitFor();
+    await page.waitForURL('**/mail/inbox');
+    held.release();
+    await held.finished;
+    await page.unroute('**/api/v1/mail/messages');
+    await page.getByText('2 messages selected', { exact: true }).waitFor();
+    await inbox.locator('input:checked').nth(1).waitFor();
+    assert.equal(await inbox.locator('input:checked').count(), 2);
+    await projects.click();
+    await page.reload();
+    await page.getByRole('heading', { name: 'Projects' }).waitFor();
+    await page.getByRole('button', { name: 'Delete folder' }).click();
+    await page.waitForURL('**/mail/inbox');
+    await projects.waitFor({ state: 'hidden' });
+    await page.getByRole('status').filter({ hasText: 'Folder deleted.' }).waitFor();
+    await page.keyboard.press('Control+z');
+    await projects.waitFor();
+    await projects.click();
+    await page.getByRole('button', { name: 'Delete folder' }).click();
+    await page.getByRole('button', { name: 'Undo folder deletion' }).click();
+    await projects.waitFor();
+    await inbox.getByRole('checkbox').first().check();
+    await page.getByRole('button', { name: 'Move to Trash' }).click();
+    await page.getByRole('status').filter({ hasText: 'Moved 1 message.' }).waitFor();
+    await page.getByRole('link', { name: 'Trash', exact: true }).click();
+    const trash = page.getByRole('region', { name: 'Trash messages' });
+    await trash.locator('.message').first().waitFor();
+    await page.getByRole('button', { name: 'Undo move' }).click();
+    await page.waitForURL('**/mail/inbox');
+    await page.getByText('1 message selected', { exact: true }).waitFor();
+}
+async function oldFolderUndoCannotRestoreANewerDeletion() {
+    const path = config.url + '/mail-data/folders';
+    const headers = { Origin: new URL(config.url).origin };
+    const list = await (await context.request.get(path)).json();
+    const folder = list.folders.find((item) => item.name === 'Projects')?.folder;
+    assert.ok(folder);
+    const post = (action, deletion) => context.request.post(path, { headers, data: { action, folder, deletion } });
+    const first = await (await post('delete')).json();
+    assert.equal((await post('restore', first.deletion)).status(), 200);
+    const second = await (await post('delete')).json();
+    assert.equal((await post('restore', first.deletion)).status(), 409);
+    assert.equal((await post('restore', second.deletion)).status(), 200);
+}
+async function delayedFolderListPreservesNewFolders() {
+    const pattern = '**/mail-data/folders';
+    const held = await holdNextResponse(pattern, 'GET');
+    try {
+        await page.getByRole('link', { name: 'Inbox', exact: true }).click();
+        await held.arrived;
+        await page.getByRole('textbox', { name: 'Folder name' }).fill('After refresh');
+        await page.getByRole('button', { name: 'Create folder' }).click();
+        const folder = page.getByRole('link', { name: 'After refresh' });
+        await folder.waitFor();
+        held.release();
+        await held.finished;
+        await folder.click();
+        await page.getByRole('heading', { name: 'After refresh' }).waitFor();
+        await page.getByRole('button', { name: 'Delete folder' }).click();
+        await page.waitForURL('**/mail/inbox');
+    }
+    finally {
+        held.release();
+        await page.unroute(pattern);
+    }
+}
+async function openingAnotherMessageMarksItReadWhileTheFirstUpdateWaits() {
+    const pattern = '**/mail-data/read';
+    const inbox = await (await context.request.get(config.url + '/api/v1/mail/messages')).json();
+    const [first, second] = inbox.messages;
+    const headers = { Origin: new URL(config.url).origin };
+    for (const item of [first, second]) {
+        const response = await context.request.post(config.url + '/mail-data/read', {
+            headers, data: { id: item.id, read: false },
+        });
+        assert.equal(response.status(), 200);
+    }
+    const held = await holdNextResponse(pattern, 'POST');
+    try {
+        const listing = page.getByRole('region', { name: 'Inbox messages' });
+        await listing.getByRole('button', { name: first.localId, exact: true }).click();
+        await held.arrived;
+        await listing.getByRole('button', { name: second.localId, exact: true }).click();
+        await page.getByRole('button', { name: 'Mark unread' }).waitFor();
+    }
+    finally {
+        held.release();
+        await held.finished;
+        await page.unroute(pattern);
+    }
+}
+async function staleUndoLeavesTheWholeBatchInPlace() {
+    const headers = { Origin: new URL(config.url).origin };
+    const path = config.url + '/mail-data/moves';
+    const inbox = await (await context.request.get(config.url + '/api/v1/mail/messages')).json();
+    const [first, second] = inbox.messages;
+    const items = [first, second];
+    assert.ok(first && second);
+    const moved = await context.request.post(path, {
+        headers, data: { moves: items.map(item => ({ id: item.id, folder: 'archive', revision: item.revision })) },
+    });
+    assert.equal(moved.status(), 200);
+    const { moved: placements } = await moved.json();
+    const change = await context.request.post(path, { headers, data: { moves: [{ id: second.id, folder: 'spam' }] } });
+    assert.equal(change.status(), 200);
+    const undo = await context.request.post(path, { headers, data: {
+            moves: placements.map(({ message }) => ({ id: message.id, revision: message.revision, folder: 'inbox' })),
+        } });
+    assert.equal(undo.status(), 409);
+    const placement = await (await context.request.get(config.url + '/mail-data/message/' + first.id)).json();
+    assert.equal(placement.folder, 'archive');
+    const restore = await context.request.post(path, {
+        headers, data: { moves: items.map(item => ({ id: item.id, folder: 'inbox' })) },
+    });
+    assert.equal(restore.status(), 200);
+}
+async function readsFlagsAndShowsRawMessage() {
+    await page.getByRole('link', { name: 'Inbox', exact: true }).click();
+    const inbox = page.getByRole('region', { name: 'Inbox messages' });
+    await inbox.locator('.message').first().click();
+    const bookmark = page.url();
+    await page.getByRole('button', { name: 'Mark unread' }).click();
+    await page.getByRole('button', { name: 'Mark read' }).waitFor();
+    const placement = await (await context.request.get(bookmark.replace('/mail/', '/mail-data/'))).json();
+    assert.equal(placement.read, false);
+    await page.getByRole('button', { name: 'Show original' }).click();
+    await page.getByLabel('Original message source').filter({ hasText: /Subject:/i }).waitFor();
+    const link = await page.getByRole('link', { name: 'Download original' }).getAttribute('href');
+    assert.ok(link);
+    const original = await context.request.get(new URL(link, bookmark).href);
+    assert.equal(original.status(), 200);
+    assert.equal(original.headers()['content-type'], 'application/octet-stream');
+    assert.match((await original.body()).toString('utf8'), /Subject:/i);
+    await page.getByRole('button', { name: 'Mark spam' }).click();
+    await page.getByRole('heading', { name: 'Spam' }).waitFor();
+    await page.getByRole('button', { name: 'Not spam' }).click();
+    await inbox.waitFor();
+}
 async function holdNextInboxResponse() {
+    return holdNextResponse('**/api/v1/mail/messages', 'GET');
+}
+async function holdNextResponse(pattern, method) {
     let release;
     const ready = new Promise(resolve => { release = resolve; });
     let arrived;
@@ -735,8 +906,8 @@ async function holdNextInboxResponse() {
     let finished;
     const completed = new Promise(resolve => { finished = resolve; });
     let held = false;
-    await page.route('**/api/v1/mail/messages', async (route) => {
-        if (held) {
+    await page.route(pattern, async (route) => {
+        if (held || route.request().method() !== method) {
             await route.continue();
             return;
         }
@@ -765,6 +936,12 @@ try {
         ['undo outcome', reportsTheActualUndoOutcome], ['attachment removal undo', dropsFilesAndUndoesRemovalBeforeSending], ['retry selected', preparesANewSendForSelectedFailedRecipients], ['sent copy', readsTheSentCopy], ['foreign sent response', ignoresSentDataForAnotherAccount],
         ['message bookmarks across moves', archivedCopiesKeepTheirBookmarks],
         ['inaccessible bookmark', inaccessibleBookmarksDoNotExposeOrMoveMail],
+        ['folders and batch undo', managesFoldersAndUndoesBatchMoves],
+        ['stale folder undo', oldFolderUndoCannotRestoreANewerDeletion],
+        ['read status, raw source and spam', readsFlagsAndShowsRawMessage],
+        ['stale undo leaves moves atomic', staleUndoLeavesTheWholeBatchInPlace],
+        ['delayed folder list', delayedFolderListPreservesNewFolders],
+        ['parallel read updates', openingAnotherMessageMarksItReadWhileTheFirstUpdateWaits],
     ];
     for (const [name, run] of scenarios) {
         console.error(`UI: ${name}`);

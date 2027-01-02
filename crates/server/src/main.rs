@@ -16,7 +16,7 @@ mod mail_folders;
 mod setup;
 mod web_connection;
 
-const SCHEMA_VERSION: i32 = 23;
+const SCHEMA_VERSION: i32 = 24;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -70,12 +70,17 @@ fn apply_schema(transaction: &mut postgres::Transaction<'_>) -> Result<(), Error
     transaction.batch_execute(include_str!(
         "../../../migrations/019_shared_outbound_worker.sql"
     ))?;
+    apply_current_schema(transaction)
+}
+
+fn apply_current_schema(transaction: &mut postgres::Transaction<'_>) -> Result<(), Error> {
     transaction.batch_execute(include_str!("../../../migrations/020_account_invites.sql"))?;
     transaction.batch_execute(include_str!(
         "../../../migrations/021_attachment_uploads.sql"
     ))?;
     transaction.batch_execute(include_str!("../../../migrations/022_message_objects.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/023_inbound_spam.sql"))?;
+    transaction.batch_execute(include_str!("../../../migrations/024_mail_actions.sql"))?;
     Ok(())
 }
 

@@ -21,6 +21,7 @@ pub struct SentItem {
     pub sent_at: String,
     pub subject: String,
     pub recipients: Vec<SentRecipient>,
+    pub read: bool,
 }
 
 #[derive(Serialize)]
@@ -77,7 +78,7 @@ pub fn attachment(tenant: i64, account: i64, id: i64, part: u32) -> Result<Optio
     }))
 }
 
-fn load(tenant: i64, account: i64, id: i64) -> Result<Option<Vec<u8>>, Error> {
+pub fn load(tenant: i64, account: i64, id: i64) -> Result<Option<Vec<u8>>, Error> {
     let mut db = database::connect(database::Role::Runtime, database::Application::Sent)?;
     let mut tx = db.transaction()?;
     scope(&mut tx, tenant, account)?;
@@ -100,7 +101,7 @@ pub fn list(tenant: i64, account: i64, before: Option<i64>) -> Result<SentList, 
         .start()?;
     scope(&mut tx, tenant, account)?;
     let rows = tx.query(
-        "SELECT id, to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), subject \
+        "SELECT id, to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), subject, is_read \
          FROM justobox.sent_messages WHERE tenant_id=$1 AND account_id=$2 AND NOT archived AND created_at >= now()-make_interval(days=>(SELECT sent_retention_days FROM justobox.outbound_policy)) AND ($3::bigint IS NULL OR id<$3) \
          ORDER BY id DESC LIMIT $4",
         &[&tenant, &account, &before, &SENT_PAGE_SIZE],
@@ -119,6 +120,7 @@ fn item(row: &Row, outcomes: &[Row]) -> SentItem {
         id: id.to_string(),
         sent_at: row.get(1),
         subject: row.get(2),
+        read: row.get(3),
         recipients: outcomes
             .iter()
             .filter(|outcome| outcome.get::<_, i64>(0) == id)
