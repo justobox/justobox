@@ -80,18 +80,8 @@ fn an_uploaded_file_is_staged_in_s3_and_retry_preserves_its_bytes() {
         r#"{"tenantId":"1","accountId":"1","filename":"example.bin","data":"AQ=="}"#,
     );
 
-    assert_eq!(
-        first.status,
-        200,
-        "{}\n{}",
-        first.body,
-        if first.status == 200 {
-            String::new()
-        } else {
-            browser.accounts.stack.compose(&["logs", "app"])
-        }
-    );
-    assert_eq!(replay.status, 200, "{}", replay.body);
+    assert_eq!(first.status, 200, "initial attachment upload failed");
+    assert_eq!(replay.status, 200, "attachment upload replay failed");
     assert_eq!(first.json(), replay.json());
     assert_eq!(changed.status, 409);
     assert_object(&browser.accounts.stack, &[0, 1, 254, 255]);
