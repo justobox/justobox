@@ -27,11 +27,15 @@ pub(crate) struct Response {
 
 impl Response {
     pub(crate) fn json(body: impl serde::Serialize) -> Self {
+        Self::json_status("200 OK", body)
+    }
+
+    pub(crate) fn json_status(status: &'static str, body: impl serde::Serialize) -> Self {
         let Ok(body) = serde_json::to_vec(&body) else {
             return Self::text("500 Internal Server Error", "serialization failed\n");
         };
         Self {
-            status: "200 OK",
+            status,
             body,
             content_type: "application/json".into(),
             attachment: false,
@@ -383,6 +387,7 @@ fn route(request: &Request, assets: &justobox_server::web_assets::Assets) -> Res
         "/compose/readiness" => crate::compose::readiness(request),
         "/sent" => sent(request, None),
         "/sessions" | "/auth/events" => crate::browser::security_state(request),
+        crate::app_passwords::PATH => crate::app_passwords::get(request),
         _ => mail_resource(request),
     }
 }

@@ -297,6 +297,7 @@ async function revokesOtherDevices(): Promise<void> {
   await page.goBack();
   await page.getByRole('heading', { name: 'Devices and sign-ins', exact: true }).waitFor();
   const device = page.getByRole('listitem').filter({ hasText: 'Justobox second Playwright device' }).filter({ has: page.getByRole('button', { name: 'Revoke session', exact: true }) });
+  await managesMailAppPassword();
   await device.getByRole('button', { name: 'Revoke session', exact: true }).click();
   await page.getByRole('status').filter({ hasText: 'Session revoked' }).waitFor();
   await second.reload();
@@ -304,6 +305,43 @@ async function revokesOtherDevices(): Promise<void> {
   await other.close();
   await page.getByRole('link', { name: 'Back to mail', exact: true }).click();
   await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
+}
+
+async function managesMailAppPassword(): Promise<void> {
+  const section = page.getByRole('region', { name: 'Mail app passwords' });
+  const secret = section.getByLabel('New app password');
+  const name = section.getByText('Desktop mail', { exact: true });
+  const held = await holdNextResponse('**/settings-data/app-passwords', 'GET');
+  try {
+    await page.reload();
+    await held.arrived;
+    await section.getByLabel('App name').fill('Desktop mail');
+    const issued = page.waitForResponse(response => response.url().endsWith('/settings-data/app-passwords')
+      && response.request().method() === 'POST');
+    await section.getByRole('button', { name: 'Create app password' }).click();
+    assert.equal((await issued).status(), 201);
+    await secret.waitFor();
+    assert.match(await secret.inputValue(), /^[0-9a-f]{64}$/);
+    await name.waitFor();
+  } catch (error) {
+    console.error(JSON.stringify({ stage: 'app password creation', errors, status: await section.getByRole('status').textContent() }));
+    throw error;
+  } finally {
+    held.release();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+  await held.finished;
+  assert.equal(await name.isVisible(), true);
+  await page.reload();
+  await name.waitFor();
+  assert.equal(await secret.isVisible(), false);
+  await section.getByRole('button', { name: 'Revoke Desktop mail' }).click();
+  await section.getByRole('button', { name: 'Undo revocation' }).click();
+  await name.waitFor();
+  await section.getByRole('button', { name: 'Revoke Desktop mail' }).click();
+  await name.waitFor({ state: 'hidden' });
+  await page.keyboard.press('Control+z');
+  await name.waitFor();
 }
 
 async function discardsLateMailAfterSignOut(): Promise<void> {

@@ -217,6 +217,25 @@
             <a href="/setup#users" x-show="account && account.administrator">Manage accounts</a>
             <p>Sessions expire after 30 days of inactivity or 180 days. Revocation signs out that session.</p>
             <ul><template x-for="device in devices" x-bind:key="device.id"><li><span x-text="device.browser"></span> · <span x-text="device.ip"></span> · <span x-text="device.lastSeen"></span> <button x-on:click="revoke(device)" x-text="device.current ? 'Sign out this session' : 'Revoke session'"></button></li></template></ul>
+            <section aria-label="Mail app passwords">
+              <h3>Mail app passwords</h3>
+              <p>These credentials will be usable once IMAP support is available.</p>
+              <form x-on:submit.prevent="changeAppPassword('create')">
+                <label>App name <input x-model="appPasswordName" maxlength="80" required></label>
+                <button x-bind:disabled="appPasswords.busy">Create app password</button>
+              </form>
+              <template x-if="appPasswords.secret">
+                <div>
+                  <label>New app password <input x-bind:value="appPasswords.secret" readonly autocomplete="off"></label>
+                  <button type="button" x-on:click="hideAppPassword">Hide password</button>
+                </div>
+              </template>
+              <ul><template x-for="item in appPasswords.items" x-bind:key="item.id">
+                <li><span x-text="item.name"></span> <button x-bind:aria-label="'Revoke ' + item.name" x-bind:disabled="appPasswords.busy" x-on:click="changeAppPassword('revoke', item.id)">Revoke</button></li>
+              </template></ul>
+              <p role="status" x-text="appPasswords.status"></p>
+              <button x-show="appPasswords.undo" x-bind:disabled="appPasswords.busy" x-on:click="changeAppPassword('restore')">Undo revocation</button>
+            </section>
             <h3>Recent authentication events</h3>
             <ul><template x-for="event in events"><li><span x-text="event.occurredAt"></span> · <span x-text="event.event"></span> · <span x-text="event.browser"></span> · <span x-text="event.ip"></span></li></template></ul>
           </section>

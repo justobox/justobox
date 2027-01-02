@@ -15,6 +15,8 @@ Release 1.0.0 as the backward-compatibility baseline for Justobox. Prioritize st
 
 ### Required before 1.0.0
 
+Start client protocol work with permission-scoped app passwords for mail. Use them for IMAP over TLS in an isolated deployment and verify mailbox behavior across restarts. WebDAV and CalDAV reuse app passwords when their storage is ready.
+
 - [ ] **Basic client protocols.** Ship IMAP for mail, WebDAV for file storage, and CalDAV for calendars. Verify that existing clients can read and update authorized data and that changes persist across restarts. See [client protocol access](#client-protocol-access).
 - [ ] **MCP support.** Ship the initial permission-scoped MCP tools for mail and files. See [API and MCP access keys](#api-and-mcp-access-keys).
 - [ ] **Permission-scoped credentials.** Support multiple app passwords and API keys per account, with independently assigned permissions. Removing one immediately disables it and moves it to trash. An authorized user can restore it within the recovery window using Undo (Ctrl+Z / Cmd+Z), subject to current account status and permissions.
@@ -25,6 +27,8 @@ Release 1.0.0 as the backward-compatibility baseline for Justobox. Prioritize st
 
 Extend shipped features through backward-compatible additions. Keep existing APIs available and preserve their request and response contracts and behavior for existing clients. Keep existing persisted data fields and their meaning across upgrades. Add fields in ways that let existing clients and stored records continue to work without changes.
 
+- [ ] **Guided DKIM setup.** Show clear DNS records, verify publication, and guide operators through key rotation. Verify setup and rotation failure recovery on a fresh self-hosted deployment.
+- [ ] **Simple TLS certificate setup and automatic renewal.** Show certificate status and actionable failure messages. Verify issuance, renewal, and failure recovery on a fresh self-hosted deployment.
 - [ ] **Message labels.** Add labels to messages while preserving existing folder behavior, message APIs, and stored fields.
 - [ ] **Better UX.** Improve existing mail, calendar, file, and administration workflows, including first-run guidance and recovery feedback.
 - [ ] **Personal and organization password management and two-factor authentication.** Extend the existing sign-in and credential flows for personal accounts and organization-managed accounts.
@@ -38,12 +42,7 @@ Target retail customers (individuals) and small and medium-sized businesses with
 
 Serve active self-hosting users first. The self-hosted product is the primary deliverable, and hosted operation stays last in the delivery sequence. Self-hosters bring their own clients, so Justobox does not ship first-party mail or calendar phone apps. It serves existing clients through standard protocols instead; see [client protocol access](#client-protocol-access).
 
-Our goal is the best self-hosting experience: make installation and ongoing operation simple for a small organization without dedicated mail expertise. In particular, stage 3 should provide:
-
-- [ ] Guided DKIM setup with clear DNS records, verification, and key rotation.
-- [ ] Simple TLS certificate setup and automatic renewal, with clear status and actionable failure messages.
-
-Validate these flows with a fresh self-host deployment and renewal/rotation failure recovery before calling Internet setup complete. These are planned capabilities; [optional DKIM signing](dkim.md) provides operator-supplied keys and DNS record output and an operator DNS publication check, and standalone managed rotation. The [TLS submission listener](submission.md) supports manual certificate setup and [managed installation and reload](submission.md#managed-certificates). The [ACME runbook](acme-renewal.md) documents scheduled issuance; external staging verification remains open. The private operator status command reports loaded generations, reload failures and expiry warnings; an external monitoring schedule must route its nonzero exit to an operator.
+Our goal is to make installation and ongoing operation simple for a small organization without dedicated mail expertise. [Optional DKIM signing](dkim.md) provides operator-supplied keys, DNS record output, a DNS publication check, and standalone managed rotation. The [TLS submission listener](submission.md) supports manual certificate setup and [managed installation and reload](submission.md#managed-certificates). The [ACME runbook](acme-renewal.md) documents scheduled issuance, with external staging verification pending. The private operator status command reports loaded generations, reload failures, and expiry warnings. An external monitoring schedule must route its nonzero exit to an operator.
 
 For paid offerings, price by GB of combined email and drive data, rather than by seat or user. Adding people should not itself increase the subscription price. Exact rates, billing period, storage measurement, and included usage remain to be defined; this does not introduce a per-GB fee for running the open-source software on a self-hoster's own infrastructure.
 
@@ -100,7 +99,7 @@ Inbox and Sent copies have immutable IDs in one browser namespace. Received copi
 
 ## Where we are
 
-**Stages 1 and 2 (local mailbox) are complete for local development.** Password sign-in, the read-only browser inbox, attachment downloads and live hints have [acceptance evidence](browser-inbox.md#verification-and-review-closure). The next milestone is stage 3: controlled Internet delivery with TLS, submission and an outbound queue. IMAP follows as the next client protocol once public inbound mail works; see [client protocol access](#client-protocol-access). Justobox is not yet ready for Internet mail or hosted customers.
+**Stages 1 and 2 (local mailbox) are complete for local development.** Password sign-in, the read-only browser inbox, attachment downloads and live hints have [acceptance evidence](browser-inbox.md#verification-and-review-closure). The next release work is scoped app passwords and IMAP for the local mailbox. Stage 3 still tracks controlled Internet delivery with TLS, submission, and an outbound queue.
 
 The delivery order is **foundation → local mailbox → Internet mail → calendar → drive → hosted operation**. Finish the local mailbox acceptance checks before moving on to Internet delivery. The detailed storage/recovery proposal below is future design, not a list of features already implemented.
 
@@ -144,7 +143,7 @@ For each implementation increment, follow the repository's [$challenge-tdd-revie
 
   [Optional DKIM signing](dkim.md) adds sender-aligned RSA-SHA256 relay signatures, public DNS record output, operator DNS publication verification (`dkim-check`) and rotation guidance. The bounded check detects missing, ambiguous, restricted and mismatched keys through an explicitly selected resolver. Standalone managed keys support prepared, active, and retired selectors. Fresh deployment and external verification remain open.
 
-  Implement authenticated submission, an outbound queue, per-recipient retries and failure handling, and abuse limits. Configure TLS certificate renewal, DNS, SPF, DKIM and DMARC on a controlled domain. Verify provider support for outbound SMTP and reverse DNS.
+  Implement authenticated submission, an outbound queue, per-recipient retries and failure handling, and abuse limits. Configure TLS and monitor expiry, and verify DNS, SPF, DKIM and DMARC on a controlled domain. Verify provider support for outbound SMTP and reverse DNS. Guided setup and automatic renewal are post-1.0.0 work.
 
   Integrate Rspamd through its private HTTP worker. The initial inbound check runs after SMTP DATA and before the durable delivery acknowledgement. It records the scan result or an unchecked outcome after a bounded timeout. See [inline inbound spam checks](inbound-spam.md). Junk routing and an optional managed Rspamd deployment remain future work.
 
@@ -178,7 +177,9 @@ For each implementation increment, follow the repository's [$challenge-tdd-revie
 
 Active self-hosting users read mail, calendars and files in clients they already have. Justobox serves those clients through standard protocols and ships no first-party mail, calendar or storage phone apps. Each protocol is a public boundary: start with a failing Rust protocol-client test against an isolated deployment, then implement. Review any protocol crate under the [licensing policy](licenses.md) before adding it.
 
-IMAP comes first, as soon as stage 3 accepts public inbound mail, because the mail apps self-hosters already use expect it. JMAP completion follows. The calendar and contacts protocols arrive with stage 4 and WebDAV with stage 5.
+IMAP comes first because the mail apps self-hosters already use expect it. Develop and verify it against the local mailbox. JMAP completion follows. The calendar and contacts protocols arrive with stage 4 and WebDAV with stage 5.
+
+The first mail app-password increment adds creation, listing, revocation, and Undo to the Devices and sign-ins page at `/mail/security`. The secret appears only after creation. Restore requires the revision returned by that revocation. The initial limits are 20 credentials per account and a 30-second recovery window. Each create request issues a new secret. If a response is lost, refresh the list and revoke the credential before issuing a replacement. IMAP authentication is still pending.
 
 - [ ] **Add app passwords for client protocols.** IMAP, WebDAV, and CalDAV accept an app password in place of the account password. They never ask for a second-factor code, so an account with two-factor authentication enabled still needs an app password for these protocols, and the account password itself is refused. A user creates one app password per app, gives it a name, sees it once, and can revoke it alone on the security page without affecting the account password, browser sessions, other app passwords, or [API and MCP access keys](#api-and-mcp-access-keys). Each app password grants only its configured mail, file, or calendar permissions within that account. Generate the secret on the server, store it with a fast hash as for access keys, bound the number per account, count failed use toward the authentication attempt budget, and refuse every app password of a suspended account. **Complete when:** IMAP, WebDAV, and CalDAV accept an app password and refuse the account password, a revoked app password is refused on its next use, another account's app password is refused, and the security page lists, creates and revokes app passwords.
 
@@ -265,12 +266,12 @@ Validation of this section: it is a planning edit and adds no runtime code, so t
 | Decision or work | When it matters | Current position |
 | --- | --- | --- |
 | JMAP subset and browser login flow | Stage 2 and later identity increments. | [Read-only metadata](jmap.md), [bounded MIME content](mime.md), and [password browser sessions](browser-inbox.md) implemented. Full JMAP compatibility, SSO and 2FA remain follow-ons. |
-| Client protocols and phone apps | IMAP as soon as stage 3 accepts public inbound mail; later protocols with stages 4 and 5. | Existing clients are served through IMAP, JMAP and WebDAV; see [client protocol access](#client-protocol-access). No first-party phone apps. Basic CalDAV is required for 1.0.0. CardDAV is deferred. |
+| Client protocols and phone apps | Start IMAP against the local mailbox. Later protocols use stage 4 and 5 storage. | Existing clients are served through IMAP, JMAP and WebDAV; see [client protocol access](#client-protocol-access). No first-party phone apps. Basic CalDAV is required for 1.0.0. CardDAV is deferred. |
 | REST API and MCP access keys | Before external programs or assistants use Justobox. | One account-scoped key type with per-key permissions for the REST API and MCP only; see [API and MCP access keys](#api-and-mcp-access-keys). IMAP, WebDAV, and CalDAV use app passwords. |
 | Spam filter | Stage 3, with public inbound mail. | Rspamd over its HTTP interface, optional, conservative by default; see the stage 3 description. |
 | Event history, deletion/purge, company/person backup and restore | Before implementing those capabilities; hosted operation requires tenant recovery. | Proposed design below. Existing snapshot tests are not a production recovery service. Schedule these increments explicitly before claiming support. |
 | SMTP ingestion queue and peak-load handling | Investigate before stage 3 Internet deployment. | Bounded channel versus durable spool/queue; preserve durable acknowledgement, scoped idempotent processing, and explicit backpressure. See proposal below. |
-| Internet deployment and mail operations | Stage 3. | TLS/renewal, DNS, SPF/DKIM/DMARC, outbound provider support and reverse DNS, queue/retries, abuse limits, and failure handling remain work. |
+| Internet deployment and mail operations | Stage 3. | Verify TLS, DNS, SPF/DKIM/DMARC, outbound provider support and reverse DNS, queue/retries, abuse limits, and failure handling. Guided DKIM and automated TLS setup and renewal follow 1.0.0. |
 | OpenPGP (GPG-compatible message encryption) | Long-term exploration; unscheduled. | Evaluate optional message-level encryption after the outbound mail workflow matures. Revisit interoperability, key management, and dependency licensing if this work is scheduled. |
 | Per-tenant encryption at rest | Optional future storage design. | Evaluate tenant-scoped keys for PostgreSQL message content, S3 objects, and backups. Define key ownership, rotation, and restore before choosing a design. See [content storage and recovery](#proposed-event-log-content-storage-and-recovery). |
 | Drive content access, client-side encryption, search/sharing, and key recovery | Before stage 5 design. | Inbound mail is server-readable. Drive encryption is undecided; initially plan versioned storage, with desktop sync/mounts a separate scope decision. |

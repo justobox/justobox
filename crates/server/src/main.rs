@@ -5,6 +5,7 @@ use std::env;
 use std::net::TcpListener;
 mod account_invites;
 mod acme;
+mod app_passwords;
 mod attachment_upload;
 mod browser;
 mod compose;
@@ -16,7 +17,7 @@ mod mail_folders;
 mod setup;
 mod web_connection;
 
-const SCHEMA_VERSION: i32 = 24;
+const SCHEMA_VERSION: i32 = 25;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -81,6 +82,9 @@ fn apply_current_schema(transaction: &mut postgres::Transaction<'_>) -> Result<(
     transaction.batch_execute(include_str!("../../../migrations/022_message_objects.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/023_inbound_spam.sql"))?;
     transaction.batch_execute(include_str!("../../../migrations/024_mail_actions.sql"))?;
+    transaction.batch_execute(include_str!(
+        "../../../migrations/025_mail_app_passwords.sql"
+    ))?;
     Ok(())
 }
 

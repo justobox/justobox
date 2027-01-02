@@ -1,6 +1,6 @@
-# Next three implementation increments: Internet mail operations
+# Internet mail operations design and progress
 
-This records the original stage 3 design and subsequent implementation progress. For current certificate tooling and remaining staging verification, see [managed certificate progress](#managed-certificate-implementation-progress). Continue stage 3 of the [implementation plan](plan.md) before calendar, drive, SSO, or processing rules.
+This records the original stage 3 design and subsequent implementation progress. The [1.0.0 release priorities](plan.md#required-before-100) put scoped app passwords and local IMAP ahead of this remaining work. Guided DKIM setup and automatic TLS certificate setup and renewal are post-1.0.0 items. For current certificate tooling and remaining staging verification, see [managed certificate progress](#managed-certificate-implementation-progress).
 
 ## Baseline and design assessment
 
@@ -85,7 +85,7 @@ External tests must never run in ordinary CI or use production mailbox data. Pro
 
 ## Common completion gates and order
 
-Implement steps 1, 2, then 3. Certificate and DKIM primitives can be independently tested, but operational acceptance depends on both. Each increment follows `challenge-tdd-review`: smallest failing public-boundary Rust test, recorded red result, minimal implementation, affected regression checks, then simplification. Use one persistent reviewer for code, security, simplicity, and re-reviews.
+When stage 3 work resumes, verify the certificate and DKIM primitives before controlled provider acceptance. The 1.0.0 roadmap determines when the remaining operator features are scheduled. Each implementation increment follows `challenge-tdd-review` for public-boundary Rust tests, regression checks, and review.
 
 Run formatting, all-target Clippy with warnings denied, local Rust checks, and affected isolated Compose suites. Run Python tests and configured complexity checks when automation changes. Review new direct/transitive dependencies and image/tool components under [license policy](licenses.md). Do not suppress complexity limits or move application acceptance behavior into deployment scripts.
 

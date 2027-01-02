@@ -7,6 +7,29 @@ const INITIAL_RETRY_DELAY_MS = 1_000;
 const MAX_RETRY_DELAY_MS = 30_000;
 const RETRY_JITTER_MS = 500;
 const MIN_REFRESH_FEEDBACK_MS = 280;
+const APP_PASSWORDS = '/settings-data/app-passwords';
+
+interface AppPassword { id: string; name: string }
+interface AppPasswordUndo { id: string; revision: string }
+interface AppPasswordState {
+  items: AppPassword[];
+  secret: string;
+  undo: AppPasswordUndo | null;
+  busy: boolean;
+  status: string;
+  listRequest: number;
+}
+
+function appPasswordState(): AppPasswordState {
+  return { items: [], secret: '', undo: null, busy: false, status: '', listRequest: 0 };
+}
+
+function parseAppPassword(value: unknown): AppPassword | null {
+  if (!isObject(value)) return null;
+  const { id, name } = value;
+  return typeof id === 'string' && /^[1-9][0-9]{0,18}$/.test(id) && typeof name === 'string'
+    ? { id, name } : null;
+}
 
 interface AccountScope {
   tenantId: string;
@@ -478,6 +501,11 @@ interface InboxState {
   selected: string | null;
   position: number;
   devices: DeviceSession[];
+  appPasswords: AppPasswordState;
+  appPasswordName: string;
+  hideAppPassword(): void;
+  loadAppPasswords(): Promise<void>;
+  changeAppPassword(action: 'create' | 'revoke' | 'restore', id?: string): Promise<void>;
   events: AuthEvent[];
   showSecurity: boolean;
   epoch: number;
@@ -580,7 +608,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
     to: "", cc: "", bcc: "", subject: "", message: "",
     recipientFields: { cc: false, bcc: false },
     inboxMore: false, text: '', messageSubject: null, attachments: [], selected: null, position: 0,
-    devices: [], events: [], showSecurity: false, epoch: 0, selection: 0,
+    devices: [], events: [], showSecurity: false, appPasswords: appPasswordState(), appPasswordName: '', epoch: 0, selection: 0,
     socket: null, retry: null, retryDelay: INITIAL_RETRY_DELAY_MS, refreshing: false, refreshAgain: false, manualRefreshNavigation: null,
     requests: new AbortController(),
     get messageTitle() {
@@ -624,6 +652,8 @@ function inboxState(): InboxState & ThisType<InboxState> {
       this.refreshing = false; this.refreshAgain = false;
       this.text = ''; this.messageSubject = null; this.attachments = []; this.selected = null; this.position = 0;
       this.devices = []; this.events = []; this.showSecurity = false;
+      this.appPasswords = appPasswordState();
+      this.appPasswordName = '';
       if (this.retry !== null) clearTimeout(this.retry);
       this.retry = null;
       if (this.socket) { this.socket.onclose = null; this.socket.close(); this.socket = null; }
@@ -631,15 +661,19 @@ function inboxState(): InboxState & ThisType<InboxState> {
     async api(path, body, epoch) {
       const generation = epoch ?? this.epoch;
       if (generation !== this.epoch) throw new DOMException('Superseded account request', 'AbortError');
+      const headers = new Headers(body === undefined ? undefined : { 'Content-Type': 'application/json' });
+      if (path.startsWith(APP_PASSWORDS) && this.account) {
+        headers.set('X-Justobox-Account-Scope', this.account.tenantId + '/' + this.account.accountId);
+      }
       const response = await fetch(path, { method: body === undefined ? 'GET' : 'POST',
         credentials: 'same-origin', cache: 'no-store', signal: this.requests.signal,
-        headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+        headers,
         body: body === undefined ? undefined : JSON.stringify(body) });
       if (!response.ok) {
         if (response.status === 401 && generation === this.epoch && this.account) {
           this.clearAccount(); showSignIn(); this.status = 'Session ended. Sign in again.';
         }
-        if (path.startsWith('/mail-data/') && [400, 404, 409].includes(response.status)) {
+        if ((path.startsWith('/mail-data/') || path.startsWith(APP_PASSWORDS)) && [400, 403, 404, 409].includes(response.status)) {
           throw new Error((await response.text()).trim());
         }
         const message = response.status === 401 ? 'Sign-in required or credentials incorrect.' :
@@ -647,7 +681,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
           response.status === 422 ? 'This message format is not supported.' : 'Service unavailable. Please retry.';
         throw new Error(message);
       }
-      return response.json();
+      return response.status === 204 ? null : response.json();
     },
     async navigateFolder(folder, event) {
       if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -665,7 +699,9 @@ function inboxState(): InboxState & ThisType<InboxState> {
       this.loadingSent = false; this.archiveLoading = false;
       const path = location.pathname;
       this.showSecurity = path === '/mail/security';
-      if (this.showSecurity) { await this.security(); return; }
+      if (this.showSecurity) { await Promise.all([this.security(), this.loadAppPasswords()]); return; }
+      this.appPasswords = appPasswordState();
+      this.appPasswordName = '';
       const canonical = path.match(/^\/mail\/message\/([1-9][0-9]*)$/);
       const previous = this.folder;
       const target = path.slice(6);
@@ -897,11 +933,17 @@ function inboxState(): InboxState & ThisType<InboxState> {
     },
     undoMoveShortcut(event) {
       if (this.composing || event.defaultPrevented || event.repeat || event.shiftKey || event.altKey
-          || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z'
-          || (!this.moveUndo && !this.deletedFolder)
-          || this.movingMessage || this.savingFolder || this.showSecurity) return;
+          || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
       if (event.target instanceof HTMLElement
           && event.target.closest('input:not([type=checkbox]), textarea, select, [contenteditable]')) return;
+      if (this.showSecurity) {
+        if (this.appPasswords.undo && !this.appPasswords.busy) {
+          event.preventDefault();
+          void this.changeAppPassword('restore');
+        }
+        return;
+      }
+      if ((!this.moveUndo && !this.deletedFolder) || this.movingMessage || this.savingFolder) return;
       event.preventDefault();
       if (this.deletedFolder) void this.undoFolderDeletion();
       else void this.undoMove();
@@ -1442,6 +1484,60 @@ function inboxState(): InboxState & ThisType<InboxState> {
         this.currentMessage = placement;
         if (!placement.read) await this.changeRead(true);
       } catch (error) { if (epoch === this.epoch && selection === this.selection) this.status = failureMessage(error); }
+    },
+    async loadAppPasswords() {
+      const state = this.appPasswords, navigation = this.navigation;
+      const request = ++state.listRequest;
+      const current = () => state === this.appPasswords && navigation === this.navigation && request === state.listRequest;
+      try {
+        const reply = await this.api(APP_PASSWORDS);
+        if (!current()) return;
+        const items = parseList({ items: reply }, 'items', parseAppPassword);
+        if (!items) throw new Error('Unable to read app passwords. Reload to try again.');
+        state.items = items;
+      } catch (error) {
+        if (current()) state.status = failureMessage(error);
+      }
+    },
+    hideAppPassword() {
+      this.appPasswords.secret = '';
+    },
+    async changeAppPassword(action, id) {
+      const state = this.appPasswords, navigation = this.navigation;
+      const current = () => state === this.appPasswords && navigation === this.navigation;
+      if (state.busy || !this.showSecurity) return;
+      const body = action === 'create' ? { name: this.appPasswordName.trim() }
+        : action === 'revoke' ? { id } : state.undo;
+      if (!body) return;
+      state.busy = true; state.status = ''; state.secret = '';
+      try {
+        const reply = await this.api(action === 'create' ? APP_PASSWORDS : APP_PASSWORDS + '/' + action, body);
+        if (!current()) return;
+        if (action === 'create') {
+          if (!isObject(reply) || typeof reply.secret !== 'string' || !/^[0-9a-f]{64}$/.test(reply.secret)) {
+            throw new Error('Refresh the list and revoke the new credential before trying again.');
+          }
+          state.secret = reply.secret; this.appPasswordName = '';
+        } else if (action === 'revoke') {
+          if (!isObject(reply) || reply.id !== id || typeof reply.id !== 'string'
+              || typeof reply.revision !== 'string' || !/^[1-9][0-9]{0,18}$/.test(reply.revision)) {
+            throw new Error('Unable to offer Undo. Reload to check the credential.');
+          }
+          state.undo = { id: reply.id, revision: reply.revision };
+          state.status = 'App password revoked.';
+        } else {
+          state.undo = null; state.status = 'App password restored.';
+        }
+        await this.loadAppPasswords();
+      } catch (error) {
+        if (current()) {
+          state.status = action === 'create'
+            ? failureMessage(error) + ' Refresh the list before issuing a replacement.'
+            : failureMessage(error);
+        }
+      } finally {
+        state.busy = false;
+      }
     },
     async security() {
       const epoch = this.epoch, navigation = this.navigation;
