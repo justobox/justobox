@@ -48,11 +48,29 @@ impl Config {
     }
 
     pub fn deliver(&self, sender: &str, recipient: &str, bytes: &[u8]) -> Outcome {
+        self.deliver_to(sender, recipient, bytes, transport::direct)
+    }
+
+    fn deliver_to(
+        &self,
+        sender: &str,
+        recipient: &str,
+        bytes: &[u8],
+        send: impl FnOnce(
+            &Arc<rustls::ClientConfig>,
+            rustls::pki_types::ServerName<'static>,
+            SocketAddr,
+            &str,
+            &str,
+            &str,
+            &[u8],
+        ) -> Outcome,
+    ) -> Outcome {
         let Some((_, domain)) = recipient.rsplit_once('@') else {
             return Outcome::Failed(550);
         };
         match self.route(domain) {
-            Ok(Some((name, address))) => transport::direct(
+            Ok(Some((name, address))) => send(
                 &self.tls, name, address, &self.ehlo, sender, recipient, bytes,
             ),
             Ok(None) => Outcome::NoMailExchange,

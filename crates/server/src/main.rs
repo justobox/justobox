@@ -3,7 +3,9 @@
 use justobox_server::{browser_auth, configuration, database, smtp, workers};
 use std::env;
 use std::net::TcpListener;
+mod account_invites;
 mod acme;
+mod attachment_upload;
 mod browser;
 mod compose;
 mod content;
@@ -14,7 +16,7 @@ mod mail_folders;
 mod setup;
 mod web_connection;
 
-const SCHEMA_VERSION: i32 = 18;
+const SCHEMA_VERSION: i32 = 23;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -65,6 +67,15 @@ fn apply_schema(transaction: &mut postgres::Transaction<'_>) -> Result<(), Error
     transaction.batch_execute(include_str!(
         "../../../migrations/018_browser_mail_folders.sql"
     ))?;
+    transaction.batch_execute(include_str!(
+        "../../../migrations/019_shared_outbound_worker.sql"
+    ))?;
+    transaction.batch_execute(include_str!("../../../migrations/020_account_invites.sql"))?;
+    transaction.batch_execute(include_str!(
+        "../../../migrations/021_attachment_uploads.sql"
+    ))?;
+    transaction.batch_execute(include_str!("../../../migrations/022_message_objects.sql"))?;
+    transaction.batch_execute(include_str!("../../../migrations/023_inbound_spam.sql"))?;
     Ok(())
 }
 
@@ -110,6 +121,9 @@ fn run() -> Result<(), Error> {
         Some("certificate-status") => smtp::certificates::status::report(),
         Some("outbound") => smtp::relay::run(false),
         Some("outbound-once") => smtp::relay::run(true),
+        Some("outbound-direct-shared-check") => smtp::relay::check_shared_direct(),
+        Some("outbound-direct-shared") => smtp::relay::run_shared_direct(false),
+        Some("outbound-direct-shared-once") => smtp::relay::run_shared_direct(true),
         Some("outbound-direct") => smtp::relay::run_direct(false),
         Some("outbound-direct-once") => smtp::relay::run_direct(true),
         Some("send-direct") => send_direct(args),
@@ -146,6 +160,9 @@ fn serve_http() -> Result<(), Error> {
     // Fail fast for missing credentials, while allowing the database to be offline.
     configuration::Database::load()?.password()?;
     let settings = configuration::Http::load()?;
+    if let Err(error) = configuration::outbound_domain() {
+        eprintln!("justobox: browser external queue disabled: {error}");
+    }
     let assets = load_web_assets()?;
     let certificates = if configuration::https_enabled()? {
         if !settings.origin.is_secure() {
@@ -158,6 +175,7 @@ fn serve_http() -> Result<(), Error> {
     let listener = TcpListener::bind(&settings.bind)?;
     announce_startup(&settings);
     events::initialize();
+    justobox_server::attachments::start_maintenance()?;
     workers::serve(listener, move |stream| {
         let connection = match &certificates {
             Some(source) => source

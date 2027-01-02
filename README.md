@@ -62,7 +62,7 @@ cargo test --locked --test rustfs -- --ignored
 
 The test pins the official RustFS 1.0.7 image [for validation](docs/licenses.md#rustfs-acceptance-image). It uses an isolated Compose project, a disposable volume, a random loopback port, and generated credentials. It checks scoped bucket access, object creation and exact reads, duplicate-create rejection, replacement, and deletion.
 
-The S3 client and check are the foundation for [outbound attachments](docs/plan.md#4-s3-compatible-outbound-attachments). Message delivery still uses its existing storage.
+When S3 is configured, the composer accepts dropped or selected files. The HTTP service also moves exact MIME for newly received messages with supported attachments into the bucket after PostgreSQL accepts delivery. Keep the bucket private and back it up with PostgreSQL before relying on archived mail. See [attachment behavior and recovery](docs/attachments.md).
 
 ## Build a Linux distribution
 

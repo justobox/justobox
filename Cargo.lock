@@ -970,11 +970,13 @@ version = "0.1.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
+ "bytes",
  "getrandom 0.3.4",
  "hickory-resolver",
  "mail-parser",
  "object_store",
  "postgres",
+ "reqwest",
  "ring",
  "rustls",
  "rustls-pemfile",

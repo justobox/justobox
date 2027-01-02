@@ -1,3 +1,4 @@
+mod attached_mime;
 mod repository;
 pub mod sent;
 
@@ -15,6 +16,10 @@ pub struct Composition {
     cc: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     bcc: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    attachment_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    discard_attachment_ids: Vec<String>,
     subject: String,
     message: String,
 }
@@ -37,9 +42,46 @@ struct UndoWindow {
     undo_remaining_ms: i32,
 }
 
+pub(super) enum OutboundScope<'a> {
+    Disabled,
+    Sender(&'a str),
+    Domain(&'a str),
+}
+
+impl OutboundScope<'_> {
+    fn allows(&self, address: &str) -> bool {
+        match self {
+            Self::Disabled => false,
+            Self::Sender(sender) => address == *sender,
+            Self::Domain(domain) => address
+                .rsplit_once('@')
+                .is_some_and(|(_, sender_domain)| sender_domain.eq_ignore_ascii_case(domain)),
+        }
+    }
+}
+
+fn outbound_scope<'a>(
+    sender: Option<&'a str>,
+    domain: Result<Option<&'a str>, ()>,
+) -> OutboundScope<'a> {
+    match domain {
+        Ok(Some(domain)) => OutboundScope::Domain(domain),
+        Ok(None) => sender.map_or(OutboundScope::Disabled, OutboundScope::Sender),
+        Err(()) => OutboundScope::Disabled,
+    }
+}
+
 pub fn browser_readiness(session: &str) -> Result<Readiness, BrowserError> {
     let outbound_sender = crate::configuration::outbound_sender().ok();
-    repository::session_readiness(session, outbound_sender.as_deref())
+    let outbound_domain = crate::configuration::outbound_domain();
+    let outbound = outbound_scope(
+        outbound_sender.as_deref(),
+        outbound_domain
+            .as_ref()
+            .map(Option::as_deref)
+            .map_err(|_| ()),
+    );
+    repository::session_readiness(session, &outbound)
 }
 
 pub fn undo(session: &str, id: i64) -> Result<Option<Vec<sent::SentRecipient>>, BrowserError> {
@@ -53,6 +95,8 @@ pub enum BrowserError {
     OutboundDisabled,
     RecipientUnavailable,
     QueueFull,
+    AttachmentUnavailable,
+    MessageTooLarge,
     Unavailable,
 }
 
@@ -93,6 +137,8 @@ impl Composition {
             recipients: vec![recipient],
             cc: Vec::new(),
             bcc: Vec::new(),
+            attachment_ids: Vec::new(),
+            discard_attachment_ids: Vec::new(),
             subject,
             message,
         }
@@ -110,6 +156,11 @@ impl Composition {
             || self.subject.chars().any(char::is_control)
             || self.message.len() > 65_536
             || self.message.contains('\0')
+            || !crate::attachments::valid_selection(&self.attachment_ids)
+            || !crate::attachments::valid_discard(
+                &self.attachment_ids,
+                &self.discard_attachment_ids,
+            )
         {
             return None;
         }
@@ -141,16 +192,26 @@ impl Composition {
         let canonical = serde_json::to_vec(self).map_err(|_| BrowserError::Unavailable)?;
         let fingerprint = ring::digest::digest(&ring::digest::SHA256, &canonical);
         let outbound_sender = crate::configuration::outbound_sender().ok();
-        repository::send(
-            self,
-            session,
-            key,
-            fingerprint.as_ref(),
+        let outbound_domain = crate::configuration::outbound_domain();
+        let outbound = outbound_scope(
             outbound_sender.as_deref(),
-        )
+            outbound_domain
+                .as_ref()
+                .map(Option::as_deref)
+                .map_err(|_| ()),
+        );
+        repository::send(self, session, key, fingerprint.as_ref(), &outbound)
     }
 
     pub(crate) fn render_message(&self, sender: &str) -> Result<String, &'static str> {
+        self.render_with_files(sender, &[])
+    }
+
+    fn render_with_files(
+        &self,
+        sender: &str,
+        files: &[crate::attachments::File],
+    ) -> Result<String, &'static str> {
         let seconds = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(|_| "Check the system clock.")?
@@ -160,10 +221,21 @@ impl Composition {
         getrandom::fill(&mut random).map_err(|_| "Message ID randomness unavailable.")?;
         let date = mail_parser::DateTime::from_timestamp(timestamp).to_rfc822();
         let message_id = format!("{:032x}", u128::from_be_bytes(random));
-        Ok(self.mime(sender, &date, &message_id))
+        if files.is_empty() {
+            return Ok(self.mime(sender, &date, &message_id));
+        }
+        let mut message = self.headers(sender, &date, &message_id);
+        attached_mime::append(&mut message, &message_id, &self.message, files);
+        Ok(message)
     }
 
     pub(crate) fn mime(&self, sender: &str, date: &str, message_id: &str) -> String {
+        let mut message = self.headers(sender, date, message_id);
+        attached_mime::text(&mut message, &self.message);
+        message
+    }
+
+    fn headers(&self, sender: &str, date: &str, message_id: &str) -> String {
         let domain = sender.split_once('@').expect("validated sender").1;
         let mut message =
             format!("From: {sender}\r\nDate: {date}\r\nMessage-ID: <{message_id}@{domain}>\r\n");
@@ -182,16 +254,7 @@ impl Composition {
             }
             let _ = write!(message, " =?UTF-8?B?{word}?=");
         }
-        message.push_str("\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n");
-        let body = self
-            .message
-            .replace("\r\n", "\n")
-            .replace('\r', "\n")
-            .replace('\n', "\r\n");
-        for line in body.as_bytes().chunks(57) {
-            message.push_str(&STANDARD.encode(line));
-            message.push_str("\r\n");
-        }
+        message.push_str("\r\nMIME-Version: 1.0\r\n");
         message
     }
 }
@@ -222,12 +285,14 @@ pub struct Readiness {
     account_id: String,
     pub external_queue_enabled: bool,
     max_recipients: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attachments: Option<crate::attachments::Limits>,
     queue: QueueStatus,
 }
 
 const MAX_PENDING_MESSAGES: i64 = 100;
 const MAX_PENDING_BYTES: i64 = 100 * 1024 * 1024;
-const WORKER_RECENT_SECONDS: i32 = 120;
+pub(crate) const WORKER_RECENT_SECONDS: i32 = 120;
 
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -259,14 +324,15 @@ fn readiness(
     tenant: i64,
     account: i64,
     address: &str,
-    outbound_sender: Option<&str>,
+    outbound: &OutboundScope<'_>,
     queue: (QueueUsage, QueueActivity),
 ) -> Readiness {
     Readiness {
         tenant_id: tenant.to_string(),
         account_id: account.to_string(),
-        external_queue_enabled: outbound_sender == Some(address),
+        external_queue_enabled: outbound.allows(address),
         max_recipients: MAX_COMPOSE_RECIPIENTS,
+        attachments: crate::attachments::limits(),
         queue: QueueStatus {
             usage: queue.0,
             activity: queue.1,
@@ -309,6 +375,17 @@ mod tests {
     }
 
     #[test]
+    fn changing_attachment_order_changes_the_canonical_send_intent() {
+        let request = br#"{"tenantId":"1","accountId":"2","recipients":["recipient@example.test"],"subject":"Hello","message":"Hello","attachmentIds":["11111111111111111111111111111111","22222222222222222222222222222222"]}"#;
+        let reversed = br#"{"tenantId":"1","accountId":"2","recipients":["recipient@example.test"],"subject":"Hello","message":"Hello","attachmentIds":["22222222222222222222222222222222","11111111111111111111111111111111"]}"#;
+
+        let first = serde_json::to_vec(&Composition::parse(request).unwrap()).unwrap();
+        let second = serde_json::to_vec(&Composition::parse(reversed).unwrap()).unwrap();
+
+        assert_ne!(first, second);
+    }
+
+    #[test]
     fn changing_a_recipient_role_changes_the_canonical_send_intent() {
         let visible = br#"{"tenantId":"1","accountId":"2","recipients":["recipient@example.test"],"subject":"Hello","message":"Hello"}"#;
         let blind = br#"{"tenantId":"1","accountId":"2","recipients":[],"bcc":["recipient@example.test"],"subject":"Hello","message":"Hello"}"#;
@@ -321,29 +398,81 @@ mod tests {
     }
 
     #[test]
-    fn configured_sender_can_queue_external_mail() {
-        let status = readiness(1, 1, SENDER, Some(SENDER), Default::default());
+    fn configured_domain_enables_queueing_for_other_accounts_on_that_domain() {
+        let status = readiness(
+            1,
+            2,
+            "other@example.test",
+            &OutboundScope::Domain("EXAMPLE.TEST"),
+            Default::default(),
+        );
 
         assert!(status.external_queue_enabled);
     }
 
     #[test]
+    fn configured_sender_can_queue_external_mail() {
+        let status = readiness(
+            1,
+            1,
+            SENDER,
+            &OutboundScope::Sender(SENDER),
+            Default::default(),
+        );
+
+        assert!(status.external_queue_enabled);
+    }
+
+    #[test]
+    fn configured_domain_does_not_authorize_subdomains() {
+        let status = readiness(
+            1,
+            2,
+            "other@sub.example.test",
+            &OutboundScope::Domain("example.test"),
+            Default::default(),
+        );
+
+        assert!(!status.external_queue_enabled);
+    }
+
+    #[test]
+    fn invalid_domain_disables_external_queueing_without_using_legacy_sender() {
+        let outbound = outbound_scope(Some(SENDER), Err(()));
+        let status = readiness(1, 1, SENDER, &outbound, Default::default());
+
+        assert!(!status.external_queue_enabled);
+    }
+
+    #[test]
     fn another_account_cannot_use_the_configured_senders_queue() {
-        let status = readiness(1, 2, "other@example.test", Some(SENDER), Default::default());
+        let status = readiness(
+            1,
+            2,
+            "other@example.test",
+            &OutboundScope::Sender(SENDER),
+            Default::default(),
+        );
 
         assert!(!status.external_queue_enabled);
     }
 
     #[test]
     fn without_a_configured_sender_external_queueing_is_unavailable() {
-        let status = readiness(1, 1, SENDER, None, Default::default());
+        let status = readiness(1, 1, SENDER, &OutboundScope::Disabled, Default::default());
 
         assert!(!status.external_queue_enabled);
     }
 
     #[test]
     fn compose_readiness_publishes_the_limits_enforced_when_sending() {
-        let status = readiness(1, 1, SENDER, Some(SENDER), Default::default());
+        let status = readiness(
+            1,
+            1,
+            SENDER,
+            &OutboundScope::Sender(SENDER),
+            Default::default(),
+        );
 
         let response = serde_json::to_value(status).unwrap();
 

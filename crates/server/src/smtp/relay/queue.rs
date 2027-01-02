@@ -18,6 +18,21 @@ pub(super) fn authorize(tx: &mut Transaction<'_>, token: &str, sender: &str) -> 
     Ok(())
 }
 
+pub(super) fn scope_worker(
+    tx: &mut Transaction<'_>,
+    domain: &str,
+) -> Result<Option<String>, Error> {
+    Ok(tx
+        .query_one(
+            "SELECT justobox.outbound_worker_scope($1,$2)",
+            &[
+                &domain,
+                &(crate::mail_submission::WORKER_RECENT_SECONDS / 2),
+            ],
+        )?
+        .get(0))
+}
+
 pub(super) fn record_poll(tx: &mut Transaction<'_>) -> Result<(), Error> {
     tx.execute(
         "INSERT INTO justobox.outbound_worker_activity(tenant_id,account_id,polled_at)
@@ -71,8 +86,7 @@ fn initialize(tx: &mut Transaction<'_>, queue_id: Option<i64>) -> Result<(), Err
 pub(super) fn claim(tx: &mut Transaction<'_>, sender: &str) -> Result<Option<Row>, Error> {
     Ok(tx.query_opt(
         "SELECT d.queue_id,d.recipient,q.raw_message,
-            EXISTS(SELECT 1 FROM justobox.accounts a
-                WHERE lower(split_part(a.address,'@',2))=lower(split_part(d.recipient,'@',2))) AS hosted,
+            justobox.outbound_domain_is_hosted(d.recipient) AS hosted,
             d.attempts,(extract(epoch FROM now())-extract(epoch FROM q.created_at))::double precision AS age_seconds
         FROM justobox.outbound_deliveries d JOIN justobox.outbound_queue q ON q.id=d.queue_id
         CROSS JOIN justobox.outbound_policy p

@@ -34,6 +34,14 @@ pub fn read(path: &str, identity: &auth::Identity) -> Response {
     let Some(target) = target(path) else {
         return not_found();
     };
+    read_target(target, identity)
+}
+
+pub fn read_body(id: i64, identity: &auth::Identity) -> Response {
+    read_target(Target::Body(id), identity)
+}
+
+fn read_target(target: Target, identity: &auth::Identity) -> Response {
     let id = match target {
         Target::Body(id) | Target::Attachment(id, _) => id,
     };

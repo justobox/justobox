@@ -24,35 +24,35 @@ pub struct RustFs {
 }
 
 impl RustFs {
-    pub fn start() -> Self {
-        let mut fixture = Self {
-            project: format!("justobox-rustfs-{}", random_hex().to_ascii_lowercase()),
+    pub fn new(project: &str) -> Self {
+        Self {
+            project: project.to_owned(),
             admin_key: random_hex(),
             admin_secret: random_hex(),
             access_key: random_hex(),
             secret_key: random_hex(),
             endpoint: String::new(),
-        };
+        }
+    }
+
+    pub fn start_and_provision(&mut self) {
         checked(
-            fixture
-                .compose()
+            self.compose()
                 .args(["up", "-d", "rustfs"])
                 .output()
                 .unwrap(),
         );
         let address = checked(
-            fixture
-                .compose()
+            self.compose()
                 .args(["port", "rustfs", "9000"])
                 .output()
                 .unwrap(),
         );
         let address: std::net::SocketAddrV4 = address.trim().parse().unwrap();
         assert!(address.ip().is_loopback());
-        fixture.endpoint = format!("http://{address}");
-        fixture.wait_until_ready();
-        fixture.provision();
-        fixture
+        self.endpoint = format!("http://{address}");
+        self.wait_until_ready();
+        self.provision();
     }
 
     pub fn check_bucket(&self, bucket: &str) -> Output {
@@ -183,8 +183,22 @@ impl RustFs {
                 command.env_remove(key);
             }
         }
+        command.current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+        self.environment(&mut command);
+        command.args([
+            "compose",
+            "-p",
+            &self.project,
+            "-f",
+            "compose.yaml",
+            "-f",
+            "compose.storage.yaml",
+        ]);
         command
-            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+    }
+
+    pub fn environment(&self, command: &mut Command) {
+        command
             .env("COMPOSE_DISABLE_ENV_FILE", "1")
             .env("JUSTOBOX_RUSTFS_IMAGE", IMAGE)
             .env("JUSTOBOX_S3_PORT", "0")
@@ -192,16 +206,7 @@ impl RustFs {
             .env("JUSTOBOX_RUSTFS_SECRET_KEY", &self.admin_secret)
             .env("JUSTOBOX_S3_ACCESS_KEY", &self.access_key)
             .env("JUSTOBOX_S3_SECRET_KEY", &self.secret_key)
-            .args([
-                "compose",
-                "-p",
-                &self.project,
-                "-f",
-                "compose.yaml",
-                "-f",
-                "compose.storage.yaml",
-            ]);
-        command
+            .env("JUSTOBOX_S3_BUCKET", "attachments");
     }
 }
 

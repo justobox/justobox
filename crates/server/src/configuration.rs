@@ -21,6 +21,10 @@ fn optional(name: &str) -> Result<Option<String>, Error> {
     }
 }
 
+pub(crate) fn rspamd_origin() -> Result<Option<String>, Error> {
+    Ok(optional("JUSTOBOX_RSPAMD_ORIGIN")?.filter(|value| !value.is_empty()))
+}
+
 fn required(name: &str) -> Result<String, Error> {
     optional(name)?
         .filter(|value| !value.is_empty())
@@ -241,6 +245,16 @@ impl CertificateStore {
 
 pub(super) fn outbound_sender() -> Result<String, Error> {
     required("JUSTOBOX_OUTBOUND_SENDER")
+}
+
+pub fn outbound_domain() -> Result<Option<String>, Error> {
+    let domain = optional("JUSTOBOX_OUTBOUND_DOMAIN")?;
+    if let Some(domain) = &domain {
+        if crate::smtp::normalize_address(&format!("sender@{domain}")).is_none() {
+            return Err("JUSTOBOX_OUTBOUND_DOMAIN must contain a valid domain".into());
+        }
+    }
+    Ok(domain)
 }
 
 pub(super) fn outbound_token_file() -> Result<PathBuf, Error> {

@@ -94,6 +94,14 @@ fn failure(error: BrowserError) -> Response {
             "429 Too Many Requests",
             "The external mail queue is full. Check Sent and retry when queued mail has cleared.\n",
         ),
+        BrowserError::AttachmentUnavailable => Response::text(
+            "422 Unprocessable Content",
+            "An attachment is unavailable. Remove it and upload it again.\n",
+        ),
+        BrowserError::MessageTooLarge => Response::text(
+            "413 Content Too Large",
+            "Remove an attachment or shorten the message, then try again.\n",
+        ),
         BrowserError::Unavailable => Response::text(
             "503 Service Unavailable",
             "Sending is temporarily unavailable. Retry this message.\n",

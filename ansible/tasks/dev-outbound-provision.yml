@@ -1,0 +1,55 @@
+---
+- name: Create the outbound service group
+  ansible.builtin.group:
+    name: justobox-outbound
+    system: true
+
+- name: Create the outbound service account
+  ansible.builtin.user:
+    name: justobox-outbound
+    system: true
+    group: justobox-outbound
+    create_home: false
+    shell: /usr/sbin/nologin
+
+- name: Create the private outbound configuration directory
+  ansible.builtin.file:
+    path: /etc/justobox/outbound
+    state: directory
+    owner: root
+    group: justobox-outbound
+    mode: '0750'
+
+- name: Generate the persistent worker database password
+  ansible.builtin.command:
+    argv: [openssl, rand, -hex, -out, /etc/justobox/outbound/database-password, '32']
+    creates: /etc/justobox/outbound/database-password
+
+- name: Generate the persistent dev DKIM signing key
+  ansible.builtin.command:
+    argv: [openssl, genpkey, -algorithm, RSA, -pkeyopt, 'rsa_keygen_bits:2048', -out, /etc/justobox/outbound/dkim.pem]
+    creates: /etc/justobox/outbound/dkim.pem
+
+- name: Restrict the signing key and database password
+  ansible.builtin.file:
+    path: "/etc/justobox/outbound/{{ item }}"
+    owner: root
+    group: justobox-outbound
+    mode: '0640'
+  loop: [database-password, dkim.pem]
+
+- name: Read the private database password for role provisioning
+  ansible.builtin.slurp:
+    src: /etc/justobox/outbound/database-password
+  register: outbound_database_password
+  no_log: true
+
+- name: Enable the isolated worker database login
+  become_user: postgres
+  ansible.builtin.command:
+    argv: [psql, -X, -v, ON_ERROR_STOP=1, -d, justobox]
+    stdin: "{{ lookup('file', 'roles/postgres/files/outbound-worker.sql') }}"
+  environment:
+    JUSTOBOX_WORKER_PASSWORD: "{{ outbound_database_password.content | b64decode }}"
+  no_log: true
+  changed_when: false

@@ -79,6 +79,9 @@ pub(crate) fn accepts_post(path: &str) -> bool {
             | "/sessions/revoke"
             | "/setup"
             | "/setup/dns"
+            | "/admin/invites"
+            | "/invite/preview"
+            | "/invite/redeem"
             | "/mail-data/move"
     )
 }
@@ -87,10 +90,14 @@ pub(crate) fn post(stream: &mut Connection, request: &Request, origin: &Origin) 
     if !same_origin(request, origin) {
         return forbidden(origin);
     }
-    if request.path == "/setup" && !origin.allows_setup() {
+    if matches!(
+        request.path.as_str(),
+        "/setup" | "/admin/invites" | "/invite/preview" | "/invite/redeem"
+    ) && !origin.allows_setup()
+    {
         return Response::text(
             "403 Forbidden",
-            "First-run setup requires HTTPS or a loopback browser origin.\n",
+            "Account setup requires HTTPS or a loopback browser origin.\n",
         );
     }
     if request.length > 4096 {
@@ -104,6 +111,9 @@ pub(crate) fn post(stream: &mut Connection, request: &Request, origin: &Origin) 
     };
     match request.path.as_str() {
         "/setup" => register(&body),
+        "/admin/invites" => crate::account_invites::issue(request, origin, &body),
+        "/invite/preview" => crate::account_invites::preview(&body),
+        "/invite/redeem" => crate::account_invites::redeem(&body),
         "/setup/dns" => dns_guidance(&body),
         "/mail-data/move" => crate::mail_folders::move_message(request, &body),
         _ => account_post(stream, request, origin, &body),

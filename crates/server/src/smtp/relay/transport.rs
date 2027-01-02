@@ -172,7 +172,7 @@ fn reply(wire: &mut impl BufRead) -> Result<(i32, String), Error> {
 }
 
 #[cfg(test)]
-mod direct_tests;
+pub(super) mod direct_tests;
 
 pub(super) fn direct(
     tls: &Arc<rustls::ClientConfig>,

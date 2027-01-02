@@ -190,6 +190,14 @@ function rejectedOrReset(response) {
 const bearer = 'a'.repeat(64);
 const cases = [
     {
+        name: 'when_reading_inbox_api_resources_without_credentials_the_request_is_denied',
+        run: async (service) => {
+            for (const path of ['/api/v1/mail/messages', '/api/v1/mail/messages?position=25', '/api/v1/mail/messages/1/body']) {
+                assert.match(await service.request('GET', path), /^HTTP\/1\.1 401/, path);
+            }
+        },
+    },
+    {
         name: 'when_database_is_down_liveness_still_succeeds',
         run: async (service) => {
             assert.ok((await service.request('GET', '/live')).startsWith('HTTP/1.1 200'));
@@ -408,10 +416,19 @@ const cases = [
         run: async (service) => {
             const response = await service.request('GET', '/setup');
             assert.ok(response.startsWith('HTTP/1.1 200'), response);
-            assert.equal((response.match(/type="password"/g) ?? []).length, 1);
+            const administrator = response.split('id="account-setup"')[1]?.split('</section>')[0] ?? '';
+            assert.equal((administrator.match(/type="password"/g) ?? []).length, 1);
             assert.ok(response.includes('Show password'));
             assert.doesNotMatch(response, /1,024 bytes/);
             assert.ok(response.includes('Referrer-Policy: no-referrer'));
+        },
+    },
+    {
+        name: 'when_an_unauthenticated_visitor_requests_an_invite_the_server_requires_sign_in',
+        run: async (service) => {
+            const body = JSON.stringify({ email: 'new@example.test' });
+            const request = `POST /admin/invites HTTP/1.1\r\nOrigin: http://127.0.0.1:8080\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`;
+            assert.ok((await service.raw(request)).startsWith('HTTP/1.1 401'));
         },
     },
     {

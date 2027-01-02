@@ -36,6 +36,18 @@ Each case reserves a unique project name and private credential directory, publi
 
 The Ubuntu binary build workflow runs the 10 Rust mailbox tests in the `mailbox-tests` service before starting browser acceptance. The Rust fixture builds the Compose images once, runs migrations against disposable PostgreSQL, then replaces the database volume before starting the browser stack with the built images. The Ansible validation job runs in parallel with its own disposable fixtures. The full deployment command above also runs the ignored recovery and protocol cases. RustFS has its own integration fixture and is started separately when testing object storage.
 
+## ESLint
+
+Use Node.js 24.12.0, the version pinned in the ESLint workflow. From the repository root, install the locked lint dependencies, enable the repository hook, and run the same full-tree check as CI.
+
+```bash
+npm ci --prefix tools/lint --ignore-scripts --omit=optional
+git config --local core.hooksPath .githooks
+bash scripts/check-eslint.sh
+```
+
+The hook lints staged JavaScript and TypeScript contents. After fixing a violation, stage the corrected file and retry the commit. The [ESLint workflow](../.github/workflows/eslint.yml) runs the full-tree check on pushes and pull requests. The [configuration](../tools/lint/eslint.config.mjs) excludes vendored files and committed generated runners. Use `bash scripts/check-web-typescript.sh` to verify that the generated runners match their sources.
+
 ## Migration coverage
 
 Before migration, application acceptance grew through the Docker foundation, mailbox storage, local SMTP and bearer-authentication increments. This task's first JMAP checks also initially used that Python harness. That split was unnecessary for a Rust application. The migration preserves all 56 Python application scenarios in 53 Rust cases, with three pairs combined. The remaining 14 Python cases concern credential automation and license/image review only.

@@ -7,6 +7,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 pub enum Role {
     Runtime,
     Migrator,
+    OutboundWorker,
 }
 
 impl Role {
@@ -14,11 +15,14 @@ impl Role {
         match self {
             Self::Runtime => "justobox_runtime",
             Self::Migrator => "justobox_migrator",
+            Self::OutboundWorker => "justobox_outbound_worker",
         }
     }
 }
 
 pub enum Application {
+    AttachmentUpload,
+    AccountInvites,
     Auth,
     BrowserAuth,
     BrowserSend,
@@ -45,6 +49,8 @@ pub enum Application {
 impl Application {
     fn as_str(&self) -> &'static str {
         match self {
+            Self::AttachmentUpload => "justobox-attachment-upload",
+            Self::AccountInvites => "justobox-account-invites",
             Self::Auth => "justobox-auth",
             Self::BrowserAuth => "justobox-browser-auth",
             Self::BrowserSend => "justobox-browser-send",

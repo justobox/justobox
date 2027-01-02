@@ -1,0 +1,121 @@
+---
+- name: Install the worker service environment
+  ansible.builtin.copy:
+    dest: /etc/justobox/outbound/worker.env
+    owner: root
+    group: root
+    mode: '0600'
+    content: |
+      JUSTOBOX_DB_HOST=127.0.0.1
+      JUSTOBOX_DB_PASSWORD_FILE=/etc/justobox/outbound/database-password
+      JUSTOBOX_OUTBOUND_DOMAIN={{ outbound_domain }}
+      JUSTOBOX_DIRECT_HOSTNAME={{ ansible_host }}
+      JUSTOBOX_DNS_SERVER={{ outbound_dns_server }}
+      JUSTOBOX_DIRECT_CA_FILE=/etc/ssl/certs/ca-certificates.crt
+      JUSTOBOX_DKIM_SELECTOR=justobox-dev
+      JUSTOBOX_DKIM_KEY_FILE=/etc/justobox/outbound/dkim.pem
+
+- name: Install the isolated outbound worker unit
+  ansible.builtin.copy:
+    src: roles/justobox/files/outbound.service
+    dest: /etc/systemd/system/justobox-outbound.service
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Verify the worker can load its key and access its queue scope
+  ansible.builtin.command:
+    argv:
+      - systemd-run
+      - --wait
+      - --pipe
+      - --quiet
+      - --uid=justobox-outbound
+      - --property=EnvironmentFile=/etc/justobox/outbound/worker.env
+      - /usr/local/lib/justobox/justobox-server
+      - outbound-direct-shared-check
+  changed_when: false
+
+- name: Read the public DKIM DNS record
+  become_user: justobox-outbound
+  ansible.builtin.command:
+    argv: [/usr/local/lib/justobox/justobox-server, dkim-record]
+  environment:
+    JUSTOBOX_OUTBOUND_SENDER: "postmaster@{{ outbound_domain | lower }}"
+    JUSTOBOX_DKIM_SELECTOR: justobox-dev
+    JUSTOBOX_DKIM_KEY_FILE: /etc/justobox/outbound/dkim.pem
+  register: outbound_dkim_record
+  changed_when: false
+
+- name: Report the public DKIM DNS record
+  ansible.builtin.debug:
+    var: outbound_dkim_record.stdout_lines
+
+- name: Verify the public DKIM record before enabling delivery
+  become_user: justobox-outbound
+  ansible.builtin.command:
+    argv: [/usr/local/lib/justobox/justobox-server, dkim-check]
+  environment:
+    JUSTOBOX_OUTBOUND_SENDER: "postmaster@{{ outbound_domain | lower }}"
+    JUSTOBOX_DKIM_SELECTOR: justobox-dev
+    JUSTOBOX_DKIM_KEY_FILE: /etc/justobox/outbound/dkim.pem
+    JUSTOBOX_DNS_SERVER: "{{ outbound_dns_server }}"
+  register: outbound_dkim_check
+  changed_when: false
+  failed_when: false
+
+- name: Report when outbound activation awaits DNS
+  ansible.builtin.debug:
+    msg: Publish the reported DKIM TXT record and rerun dev deployment to enable external sending.
+  when: outbound_dkim_check.rc != 0
+
+- name: Enable the worker and queueing after DNS verification
+  when: outbound_dkim_check.rc == 0
+  block:
+    - name: Start the verified outbound worker
+      ansible.builtin.systemd_service:
+        name: justobox-outbound
+        daemon_reload: true
+        enabled: true
+        state: restarted
+
+    - name: Confirm the worker reached its running state
+      ansible.builtin.command:
+        argv: [systemctl, is-active, justobox-outbound.service]
+      changed_when: false
+
+    - name: Create the browser service override directory
+      ansible.builtin.file:
+        path: /etc/systemd/system/justobox-http.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Enable browser queueing for the provisioned domain
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/justobox-http.service.d/10-outbound-domain.conf
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          [Service]
+          Environment=JUSTOBOX_OUTBOUND_DOMAIN={{ outbound_domain }}
+      register: outbound_browser_configuration
+
+    - name: Apply the browser domain setting
+      ansible.builtin.systemd_service:
+        name: justobox-http
+        daemon_reload: true
+        state: restarted
+      when: outbound_browser_configuration.changed
+
+    - name: Check browser readiness after enabling outbound queueing
+      ansible.builtin.uri:
+        url: "{{ readiness_url }}"
+        validate_certs: false
+        use_proxy: false
+      register: outbound_readiness
+      retries: 10
+      delay: 2
+      until: outbound_readiness.status == 200

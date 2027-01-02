@@ -92,7 +92,12 @@ impl Response {
     }
 
     pub(crate) fn write(self, stream: &mut Connection) {
-        stream.set_write_deadline(Instant::now() + Duration::from_secs(2));
+        let timeout = if self.attachment {
+            Duration::from_secs(120)
+        } else {
+            Duration::from_secs(2)
+        };
+        stream.set_write_deadline(Instant::now() + timeout);
         let challenge = if self.status == "401 Unauthorized" {
             "WWW-Authenticate: Bearer\r\n"
         } else {
@@ -190,8 +195,10 @@ pub(crate) fn parse(headers: &str) -> Result<Request, Error> {
     parse_fields(&mut request, lines)?;
     if request.length > 0
         && !(request.method == "POST"
-            && (matches!(request.path.as_str(), "/jmap" | "/compose")
-                || crate::browser::accepts_post(&request.path)))
+            && (matches!(
+                request.path.as_str(),
+                "/jmap" | "/compose" | "/compose/attachments"
+            ) || crate::browser::accepts_post(&request.path)))
     {
         return Err("unexpected body".into());
     }
@@ -262,18 +269,13 @@ impl Request {
 
 fn account(request: &Request) -> Response {
     match request.identity() {
-        Ok(identity) => match auth::account_email(&identity) {
-            Ok(Some(email)) => account_response(&identity, AccountDetails { email }),
+        Ok(identity) => match auth::account_details(&identity) {
+            Ok(Some(details)) => account_response(&identity, details),
             Ok(None) => Response::text("401 Unauthorized", "unauthorized\n"),
             Err(_) => Response::text("503 Service Unavailable", "unavailable\n"),
         },
         Err(response) => response,
     }
-}
-
-#[derive(serde::Serialize)]
-struct AccountDetails {
-    email: String,
 }
 
 #[derive(serde::Serialize)]
@@ -312,6 +314,24 @@ fn sent_message(request: &Request, id: &str) -> Response {
         Ok(identity) => identity,
         Err(response) => return response,
     };
+    if let Some((id, part)) = id.split_once("/attachments/") {
+        let (Ok(id), Ok(part)) = (id.parse::<i64>(), part.parse::<u32>()) else {
+            return Response::text("404 Not Found", "Sent attachment unavailable.\n");
+        };
+        return match justobox_server::mail_submission::sent::attachment(
+            identity.tenant,
+            identity.account,
+            id,
+            part,
+        ) {
+            Ok(Some(bytes)) => Response::download(bytes),
+            Ok(None) => Response::text("404 Not Found", "Sent attachment unavailable.\n"),
+            Err(_) => Response::text(
+                "503 Service Unavailable",
+                "Unable to load attachment. Please retry.\n",
+            ),
+        };
+    }
     let Ok(id) = id.parse::<i64>() else {
         return Response::text("404 Not Found", "Sent message unavailable.\n");
     };
@@ -359,6 +379,7 @@ fn route(request: &Request, assets: &justobox_server::web_assets::Assets) -> Res
         ),
         "/ready" => Response::text("503 Service Unavailable", "unavailable\n"),
         "/account" => account(request),
+        "/admin/accounts" => crate::account_invites::list(request),
         "/compose/readiness" => crate::compose::readiness(request),
         "/sent" => sent(request, None),
         "/sessions" | "/auth/events" => crate::browser::security_state(request),
@@ -369,6 +390,12 @@ fn route(request: &Request, assets: &justobox_server::web_assets::Assets) -> Res
 fn mail_resource(request: &Request) -> Response {
     match request.path.as_str() {
         path if path.starts_with("/mail-data/") => crate::mail_folders::get(request),
+        path if path
+            .strip_prefix(crate::mail_folders::MESSAGES)
+            .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with(['?', '/'])) =>
+        {
+            crate::mail_folders::get_messages(request)
+        }
         path if path.starts_with("/sent/message/") => {
             sent_message(request, &path["/sent/message/".len()..])
         }
@@ -410,7 +437,15 @@ pub(crate) fn read_body(
     stream: &mut Connection,
     length: usize,
 ) -> Result<Vec<u8>, crate::jmap::Failure> {
-    let deadline = Instant::now() + Duration::from_secs(2);
+    read_body_with_timeout(stream, length, Duration::from_secs(2))
+}
+
+pub(crate) fn read_body_with_timeout(
+    stream: &mut Connection,
+    length: usize,
+    timeout: Duration,
+) -> Result<Vec<u8>, crate::jmap::Failure> {
+    let deadline = Instant::now() + timeout;
     let mut body = vec![0; length];
     let mut received = 0;
     while received < length {
@@ -434,6 +469,9 @@ pub fn handle(
     let response = match read_headers(&mut stream).and_then(|headers| parse(&headers)) {
         Ok(request) if request.method == "POST" && request.path == "/compose" => {
             crate::compose::send(&mut stream, &request, origin)
+        }
+        Ok(request) if request.method == "POST" && request.path == "/compose/attachments" => {
+            crate::attachment_upload::handle(&mut stream, &request, origin)
         }
         Ok(request) if request.method == "POST" && request.path.starts_with("/compose/undo/") => {
             crate::compose::undo(&request, origin)

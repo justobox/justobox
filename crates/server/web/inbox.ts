@@ -14,13 +14,49 @@ interface AccountScope {
 }
 interface Account extends AccountScope {
   email: string;
+  administrator: boolean;
 }
 interface Attachment {
   id: string;
   name: string | null;
   downloadUrl: string;
 }
+interface ComposerAttachment {
+  id: string;
+  key: string;
+  file: File;
+  state: 'uploading' | 'ready' | 'failed';
+  detail: string;
+  expiresAt: number;
+}
+interface AttachmentLimits {
+  maxFileBytes: number;
+  maxFiles: number;
+  maxStagedFiles: number;
+  uploadLifetimeSeconds: number;
+}
+
+interface RemovedAttachment {
+  entry: ComposerAttachment;
+  position: number;
+}
+
+function requestKey(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function attachmentData(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const chunks: string[] = [];
+  const chunkSize = 3 * 8192;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    chunks.push(btoa(String.fromCharCode(...bytes.subarray(offset, offset + chunkSize))));
+  }
+  return chunks.join('');
+}
 interface MessageBody {
+  subject: string | null;
   text: string;
   attachments: Attachment[];
 }
@@ -39,6 +75,19 @@ interface AuthEvent {
 }
 interface FieldMap {
   [field: string]: unknown;
+}
+
+async function sentFiles(message: string, attachments: Attachment[], signal: AbortSignal): Promise<File[]> {
+  const files: File[] = [];
+  for (const attachment of attachments) {
+    if (!/^\d+$/.test(attachment.id)) throw new Error('Invalid attachment ID');
+    const response = await fetch('/sent/message/' + message + '/attachments/' + attachment.id, {
+      credentials: 'same-origin', cache: 'no-store', signal,
+    });
+    if (!response.ok) throw new Error('Unable to download attached file');
+    files.push(new File([await response.blob()], attachment.name || 'attachment.bin'));
+  }
+  return files;
 }
 
 function describeQueue(queue: unknown, enabled: boolean): string {
@@ -92,28 +141,36 @@ function parseAccountScope(value: unknown): AccountScope | null {
 function parseAccount(value: unknown): Account | null {
   const scope = parseAccountScope(value);
   return scope && isObject(value) && typeof value.email === 'string' && value.email.length > 0
-    ? { ...scope, email: value.email } : null;
+    ? { ...scope, email: value.email, administrator: value.administrator === true } : null;
 }
 function parseAttachment(value: unknown): Attachment | null {
   if (!isObject(value)) return null;
   const id: unknown = value['id'], name: unknown = value['name'],
     downloadUrl: unknown = value['downloadUrl'];
-  return typeof id === 'string' && id.length > 0
+  const path = typeof downloadUrl === 'string'
+    ? /^\/(?:messages|sent\/message)\/[1-9]\d*\/attachments\/(\d+)$/.exec(downloadUrl)
+    : null;
+  return typeof id === 'string' && path?.[1] === id
       && (name === null || typeof name === 'string')
-      && typeof downloadUrl === 'string' && downloadUrl.length > 0
+      && typeof downloadUrl === 'string'
     ? { id, name, downloadUrl } : null;
 }
 function parseMessageBody(value: unknown): MessageBody | null {
   if (!isObject(value) || typeof value['text'] !== 'string') return null;
-  const attachments: unknown = value['attachments'];
-  if (!Array.isArray(attachments)) return null;
+  const parsed = parseAttachments(value.attachments);
+  if (!parsed) return null;
+  const subject = typeof value.subject === 'string' ? value.subject.trim() : null;
+  return { subject, text: value['text'], attachments: parsed };
+}
+function parseAttachments(value: unknown): Attachment[] | null {
+  if (!Array.isArray(value)) return null;
   const parsed: Attachment[] = [];
-  for (const item of attachments) {
+  for (const item of value) {
     const attachment = parseAttachment(item);
     if (!attachment) return null;
     parsed.push(attachment);
   }
-  return { text: value['text'], attachments: parsed };
+  return parsed;
 }
 function parseDeviceSession(value: unknown): DeviceSession | null {
   if (!isObject(value)) return null;
@@ -269,7 +326,8 @@ function isFolderPage(value: unknown, account: Account | null, folder: Folder):
 }
 
 function folderDataPath(folder: 'inbox' | 'archive', position: number): string {
-  return '/mail-data/' + folder + (position ? '/' + position : '');
+  if (folder === 'inbox') return '/api/v1/mail/messages' + (position ? '?position=' + position : '');
+  return '/mail-data/archive' + (position ? '/' + position : '');
 }
 
 interface InboxState {
@@ -297,6 +355,7 @@ interface InboxState {
   sentItems: SentItem[];
   sentStatus: string;
   sentBody: string | null;
+  sentAttachments: Attachment[];
   sentSelection: number;
   sentNext: string | null;
   loadSent(before?: string): Promise<void>;
@@ -311,6 +370,21 @@ interface InboxState {
   composeReadiness: string;
   readinessRequest: AbortController | null;
   openComposer(): Promise<void>;
+  attachmentLimits: AttachmentLimits | null;
+  composeFiles: ComposerAttachment[];
+  removedFiles: RemovedAttachment[];
+  removalTimer: number | null;
+  restoringFiles: boolean;
+  attachmentStatus: string;
+  readonly attachmentsPending: boolean;
+  chooseFiles(event: Event): Promise<void>;
+  dropFiles(event: DragEvent): Promise<void>;
+  addFiles(files: File[]): Promise<void>;
+  uploadFile(id: string): Promise<void>;
+  removeFile(id: string): void;
+  undoFileRemoval(): void;
+  scheduleRemovalExpiry(): void;
+  undoFileShortcut(event: KeyboardEvent): void;
   sending: boolean;
   loginKey: string | null;
   sendKey: string | null;
@@ -327,6 +401,7 @@ interface InboxState {
   messages: string[];
   inboxMore: boolean;
   text: string;
+  messageSubject: string | null;
   attachments: Attachment[];
   selected: string | null;
   position: number;
@@ -392,19 +467,20 @@ function inboxState(): InboxState & ThisType<InboxState> {
     passwordVisible: false,
     togglePassword() { this.passwordVisible = !this.passwordVisible; },
     showSent: false, loadingSent: false, sentItems: [], sentStatus: '',
-    sentBody: null, sentSelection: 0, sentNext: null,
+    sentBody: null, sentAttachments: [], sentSelection: 0, sentNext: null,
     account: null, status: '', busy: false, pendingLogout: false, signingOut: false,
     undoId: null, undoBusy: false, undoTimer: null,
     composeReadiness: '', readinessRequest: null, composing: false, sending: false, loginKey: null, sendKey: null, sendStatus: "", sendPayload: null,
+    attachmentLimits: null, composeFiles: [], removedFiles: [], removalTimer: null, restoringFiles: false, attachmentStatus: '',
     to: "", cc: "", bcc: "", subject: "", message: "",
     recipientFields: { cc: false, bcc: false },
-    messages: [], inboxMore: false, text: '', attachments: [], selected: null, position: 0,
+    messages: [], inboxMore: false, text: '', messageSubject: null, attachments: [], selected: null, position: 0,
     devices: [], events: [], showSecurity: false, epoch: 0, selection: 0,
     socket: null, retry: null, retryDelay: INITIAL_RETRY_DELAY_MS, refreshing: false, refreshAgain: false, manualRefreshNavigation: null,
     requests: new AbortController(),
     get messageTitle() {
       const id = this.currentMessage?.id ?? this.selected;
-      return id ? `Message ${id}` : 'Select a message';
+      return this.messageSubject || (id ? `Message ${id}` : 'Select a message');
     },
     get messageText() { return this.showArchive ? this.sentBody ?? this.text : this.text; },
     get empty() { return this.messages.length === 0; },
@@ -433,10 +509,10 @@ function inboxState(): InboxState & ThisType<InboxState> {
       this.showArchive = false; this.archiveItems = []; this.archivePosition = 0;
       this.archiveMore = false; this.archiveLoading = false; this.navigation++;
       this.currentMessage = null; this.movingMessage = false; this.moveStatus = '';
-      this.sentStatus = ''; this.sentBody = null; this.sentSelection++; this.sentNext = null;
+      this.sentStatus = ''; this.sentBody = null; this.sentAttachments = []; this.sentSelection++; this.sentNext = null;
       this.epoch++; this.selection++; this.account = null; this.messages = []; this.inboxMore = false;
       this.refreshing = false; this.refreshAgain = false;
-      this.text = ''; this.attachments = []; this.selected = null; this.position = 0;
+      this.text = ''; this.messageSubject = null; this.attachments = []; this.selected = null; this.position = 0;
       this.devices = []; this.events = []; this.showSecurity = false;
       if (this.retry !== null) clearTimeout(this.retry);
       this.retry = null;
@@ -470,8 +546,8 @@ function inboxState(): InboxState & ThisType<InboxState> {
     async showLocation(reloadFolder = true) {
       const navigation = ++this.navigation;
       this.selection++; this.sentSelection++;
-      this.currentMessage = null; this.selected = null; this.text = ''; this.attachments = [];
-      this.sentBody = null; this.moveStatus = ''; this.status = '';
+      this.currentMessage = null; this.selected = null; this.text = ''; this.messageSubject = null; this.attachments = [];
+      this.sentBody = null; this.sentAttachments = []; this.moveStatus = ''; this.status = '';
       this.loadingSent = false; this.archiveLoading = false;
       const path = location.pathname;
       this.showSecurity = path === '/mail/security';
@@ -580,14 +656,17 @@ function inboxState(): InboxState & ThisType<InboxState> {
     },
     async readSent(placement) {
       const epoch = this.epoch, selection = ++this.sentSelection;
-      this.currentMessage = null; this.sentBody = null; this.sentStatus = '';
+      this.currentMessage = null; this.sentBody = null; this.sentAttachments = []; this.sentStatus = '';
       try {
         const body = await this.api('/sent/message/' + placement.localId, undefined, epoch);
         if (epoch !== this.epoch || selection !== this.sentSelection) return;
         if (!isCurrentAccountResponse(body, this.account) || typeof body.text !== 'string') {
           throw new Error('Invalid Sent message');
         }
-        this.sentBody = body.text; this.sentStatus = '';
+        const attachments = parseAttachments(body.attachments ?? []);
+        if (!attachments) throw new Error('Invalid Sent attachments');
+        this.sentBody = body.text; this.sentAttachments = attachments; this.sentStatus = '';
+        if (this.showArchive) this.attachments = attachments;
         this.currentMessage = placement;
       } catch {
         if (epoch === this.epoch && selection === this.sentSelection && this.showArchive) {
@@ -599,7 +678,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
     },
     deliveryLabel(recipient) {
       switch (recipient.status) {
-        case 'delivered': return recipient.kind === 'local' ? 'Delivered locally' : 'Accepted by relay';
+        case 'delivered': return recipient.kind === 'local' ? '' : 'Accepted by relay';
         case 'pending': return recipient.attempts > 0 ? 'Retrying' : 'Queued';
         case 'failed': return 'Failed or expired';
         case 'cancelled': return 'Cancelled';
@@ -623,6 +702,14 @@ function inboxState(): InboxState & ThisType<InboxState> {
         if (!identity || identity.tenantId !== this.account?.tenantId ||
             identity.accountId !== this.account.accountId) throw new Error('Account changed');
         const { externalQueueEnabled } = status;
+        const limits = status.attachments;
+        this.attachmentLimits = isObject(limits) &&
+          typeof limits.maxFileBytes === 'number' && typeof limits.maxFiles === 'number' &&
+          typeof limits.maxStagedFiles === 'number' && typeof limits.uploadLifetimeSeconds === 'number'
+          ? {
+            maxFileBytes: limits.maxFileBytes, maxFiles: limits.maxFiles,
+            maxStagedFiles: limits.maxStagedFiles, uploadLifetimeSeconds: limits.uploadLifetimeSeconds,
+          } : null;
         if (typeof externalQueueEnabled !== 'boolean') return;
         this.composeReadiness = externalQueueEnabled
           ? 'This account can queue mail for external delivery.'
@@ -643,8 +730,118 @@ function inboxState(): InboxState & ThisType<InboxState> {
       this.readinessRequest?.abort();
       this.readinessRequest = null;
       this.composeReadiness = '';
+      this.attachmentLimits = null; this.composeFiles = []; this.removedFiles = []; this.restoringFiles = false; this.attachmentStatus = '';
+      this.scheduleRemovalExpiry();
       this.composing = false; this.sending = false; this.sendKey = null; this.sendPayload = null;
       this.sendStatus = ''; this.to = ''; this.cc = ''; this.bcc = ''; this.subject = ''; this.message = '';
+    },
+    get attachmentsPending() {
+      return this.restoringFiles || this.composeFiles.some(entry => entry.state !== 'ready') ||
+        this.removedFiles.some(item => item.entry.state === 'uploading');
+    },
+    async chooseFiles(event) {
+      const input = event.target;
+      if (!(input instanceof HTMLInputElement)) return;
+      const files = Array.from(input.files ?? []);
+      input.value = '';
+      await this.addFiles(files);
+    },
+    async dropFiles(event) {
+      await this.addFiles(Array.from(event.dataTransfer?.files ?? []));
+    },
+    async addFiles(files) {
+      const limits = this.attachmentLimits;
+      if (!limits || this.sendKey) return;
+      this.attachmentStatus = '';
+      for (const file of files) {
+        if (file.size === 0 || file.size > limits.maxFileBytes) {
+          this.attachmentStatus = `Choose a nonempty file up to ${limits.maxFileBytes / 1024} KiB.`;
+          continue;
+        }
+        if (this.composeFiles.length >= limits.maxFiles) {
+          this.attachmentStatus = `Attach up to ${limits.maxFiles} files.`;
+          break;
+        }
+        if (this.composeFiles.length + this.removedFiles.length >= limits.maxStagedFiles) {
+          this.attachmentStatus = 'This composition has reached its upload limit. Send it or close it and start again.';
+          break;
+        }
+        const id = requestKey();
+        const expiresAt = Date.now() + limits.uploadLifetimeSeconds * 1000;
+        this.composeFiles.push({ id, key: id, file, state: 'failed', detail: '', expiresAt });
+        await this.uploadFile(id);
+        if (!this.composing || this.attachmentLimits !== limits) return;
+      }
+    },
+    async uploadFile(id) {
+      const entry = this.composeFiles.find(item => item.id === id);
+      const account = this.account;
+      if (!entry || !account || this.sendKey || entry.state !== 'failed') return;
+      const key = entry.key;
+      entry.state = 'uploading'; entry.detail = 'Uploading…';
+      try {
+        const data = await attachmentData(entry.file);
+        if (!this.composeFiles.includes(entry) && !this.removedFiles.some(item => item.entry === entry)) return;
+        const response = await fetch('/compose/attachments', {
+          method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: this.requests.signal,
+          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+          body: JSON.stringify({ tenantId: account.tenantId, accountId: account.accountId, filename: entry.file.name, data }),
+        });
+        if (response.status === 409) {
+          entry.key = requestKey();
+          entry.expiresAt = Date.now() + (this.attachmentLimits?.uploadLifetimeSeconds ?? 0) * 1000;
+          throw new Error('This upload expired or changed. Retry to start a new upload.');
+        }
+        if (!response.ok) throw new Error(await response.text());
+        const uploaded: unknown = await response.json();
+        if (!isObject(uploaded) || uploaded.id !== key || uploaded.sizeBytes !== entry.file.size) {
+          throw new Error('The upload could not be confirmed.');
+        }
+        entry.state = 'ready'; entry.detail = 'Attached';
+      } catch (error) {
+        entry.state = 'failed';
+        entry.detail = error instanceof Error ? error.message : 'Upload failed. Retry or remove the file.';
+      }
+    },
+    removeFile(id) {
+      if (this.sendKey) return;
+      const position = this.composeFiles.findIndex(item => item.id === id);
+      const [entry] = position < 0 ? [] : this.composeFiles.splice(position, 1);
+      if (!entry) return;
+      this.removedFiles.push({ entry, position });
+      this.attachmentStatus = `Removed ${entry.file.name}. Undo to restore it before sending.`;
+      this.scheduleRemovalExpiry();
+      void Alpine.nextTick(() => document.getElementById('undo-file-removal')?.focus());
+    },
+    undoFileRemoval() {
+      if (this.sendKey || this.composeFiles.length >= (this.attachmentLimits?.maxFiles ?? 0)) return;
+      this.scheduleRemovalExpiry();
+      const removed = this.removedFiles.pop();
+      if (!removed) return;
+      this.composeFiles.splice(removed.position, 0, removed.entry);
+      this.attachmentStatus = `Restored ${removed.entry.file.name}.`;
+      this.scheduleRemovalExpiry();
+      void Alpine.nextTick(() => document.getElementById('remove-file-' + removed.entry.id)?.focus());
+    },
+    scheduleRemovalExpiry() {
+      if (this.removalTimer !== null) window.clearTimeout(this.removalTimer);
+      this.removalTimer = null;
+      const now = Date.now();
+      this.removedFiles = this.removedFiles.filter(item => item.entry.expiresAt > now);
+      if (this.removedFiles.length) {
+        const next = Math.min(...this.removedFiles.map(item => item.entry.expiresAt));
+        this.removalTimer = window.setTimeout(() => this.scheduleRemovalExpiry(), next - now);
+      }
+    },
+    undoFileShortcut(event) {
+      const target = event.target;
+      const form = document.getElementById('compose-form');
+      if (event.defaultPrevented || (!event.ctrlKey && !event.metaKey) || event.altKey || event.shiftKey ||
+          event.key.toLowerCase() !== 'z' || !this.removedFiles.length || this.sendKey || !form ||
+          (target instanceof Node && target !== document.body && !form.contains(target)) ||
+          (target instanceof HTMLElement && (target.matches('input:not([type=file]), textarea') || target.isContentEditable))) return;
+      event.preventDefault();
+      this.undoFileRemoval();
     },
     offerUndo(undo) {
       if (this.undoTimer !== null) window.clearTimeout(this.undoTimer);
@@ -697,6 +894,10 @@ function inboxState(): InboxState & ThisType<InboxState> {
         const body = await this.api('/sent/message/' + item.id, undefined, epoch);
         if (epoch !== this.epoch || selection !== this.sentSelection) return;
         if (!isCurrentAccountResponse(body, this.account) || typeof body.text !== 'string') throw new Error('Invalid Sent message');
+        const attachments = parseAttachments(body.attachments ?? []);
+        if (!attachments) throw new Error('Invalid Sent attachments');
+        const files = await sentFiles(item.id, attachments, this.requests.signal);
+        if (epoch !== this.epoch || selection !== this.sentSelection || this.composing) return;
         this.sentStatus = '';
         if (this.composing) return;
         this.resetComposer();
@@ -706,7 +907,15 @@ function inboxState(): InboxState & ThisType<InboxState> {
         }
         this.recipientFields = { cc: Boolean(this.cc), bcc: Boolean(this.bcc) };
         this.subject = item.subject; this.message = body.text;
+        this.restoringFiles = files.length > 0;
         await this.openComposer();
+        if (files.length && !this.attachmentLimits) {
+          this.resetComposer();
+          this.sentStatus = 'Attachment storage is unavailable. Try resending when it is back.';
+          return;
+        }
+        await this.addFiles(files);
+        this.restoringFiles = false;
       } catch {
         if (epoch === this.epoch && selection === this.sentSelection) {
           this.sentStatus = 'Unable to load this message. Refresh Sent and try again.';
@@ -714,7 +923,7 @@ function inboxState(): InboxState & ThisType<InboxState> {
       }
     },
     async sendMail() {
-      if (!this.account || this.sending || this.undoBusy) return;
+      if (!this.account || this.sending || this.undoBusy || this.attachmentsPending) return;
       const epoch = this.epoch;
       if (!this.sendKey) {
         this.sendPayload = JSON.stringify({
@@ -722,10 +931,11 @@ function inboxState(): InboxState & ThisType<InboxState> {
           recipients: recipientAddresses(this.to),
           cc: recipientAddresses(this.cc),
           bcc: recipientAddresses(this.bcc),
-          subject: this.subject, message: this.message
+          subject: this.subject, message: this.message,
+          attachmentIds: this.composeFiles.map(entry => entry.key),
+          discardAttachmentIds: this.removedFiles.map(item => item.entry.key),
         });
-        this.sendKey = Array.from(crypto.getRandomValues(new Uint8Array(16)),
-          byte => byte.toString(16).padStart(2, '0')).join('');
+        this.sendKey = requestKey();
       }
       this.sending = true;
       this.sendStatus = 'Submitting message...';
@@ -864,12 +1074,12 @@ function inboxState(): InboxState & ThisType<InboxState> {
       const id = placement.localId;
       const epoch = this.epoch, selection = ++this.selection;
       this.currentMessage = null;
-      this.selected = id; this.text = ''; this.attachments = []; this.status = '';
+      this.selected = id; this.text = ''; this.messageSubject = null; this.attachments = []; this.status = '';
       try {
-        const body = parseMessageBody(await this.api(`/messages/${id}/body`, undefined, epoch));
+        const body = parseMessageBody(await this.api(`/api/v1/mail/messages/${placement.id}/body`, undefined, epoch));
         if (body === null) throw new Error('Unable to read this message. Please retry.');
         if (epoch !== this.epoch || selection !== this.selection) return;
-        this.text = body.text; this.attachments = body.attachments; this.status = '';
+        this.text = body.text; this.messageSubject = body.subject; this.attachments = body.attachments; this.status = '';
         this.currentMessage = placement;
       } catch (error) { if (epoch === this.epoch && selection === this.selection) this.status = failureMessage(error); }
     },

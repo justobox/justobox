@@ -45,10 +45,39 @@ pub enum RecipientRole {
 #[derive(Serialize)]
 pub struct SentBody {
     text: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    attachments: Vec<crate::mime::Attachment>,
 }
 
 /// Read the plain-text body from the MIME copy generated at acceptance.
 pub fn read(tenant: i64, account: i64, id: i64) -> Result<Option<SentBody>, Error> {
+    load(tenant, account, id)?
+        .map(|raw| {
+            let message = mail_parser::MessageParser::default()
+                .parse(&raw)
+                .ok_or("invalid Sent copy")?;
+            let attachments = crate::mime::Content::parse(&raw)
+                .ok()
+                .and_then(|content| content.attachments("/sent/message", id).ok())
+                .unwrap_or_default();
+            Ok(SentBody {
+                text: message.body_text(0).unwrap_or_default().into_owned(),
+                attachments,
+            })
+        })
+        .transpose()
+}
+
+pub fn attachment(tenant: i64, account: i64, id: i64, part: u32) -> Result<Option<Vec<u8>>, Error> {
+    Ok(load(tenant, account, id)?.and_then(|raw| {
+        crate::mime::Content::parse(&raw)
+            .ok()?
+            .attachment(part)
+            .ok()
+    }))
+}
+
+fn load(tenant: i64, account: i64, id: i64) -> Result<Option<Vec<u8>>, Error> {
     let mut db = database::connect(database::Role::Runtime, database::Application::Sent)?;
     let mut tx = db.transaction()?;
     scope(&mut tx, tenant, account)?;
@@ -58,16 +87,7 @@ pub fn read(tenant: i64, account: i64, id: i64) -> Result<Option<SentBody>, Erro
         &[&tenant, &account, &id],
     )?;
     tx.commit()?;
-    row.map(|row| {
-        let raw: Vec<u8> = row.get(0);
-        let message = mail_parser::MessageParser::default()
-            .parse(&raw)
-            .ok_or("invalid Sent copy")?;
-        Ok(SentBody {
-            text: message.body_text(0).unwrap_or_default().into_owned(),
-        })
-    })
-    .transpose()
+    Ok(row.map(|row| row.get(0)))
 }
 
 /// Account-scoped recent sends, newest first, bounded to one page.

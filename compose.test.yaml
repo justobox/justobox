@@ -8,6 +8,9 @@ services:
     # host.docker.internal name, so this test-only alias cannot shadow it.
     extra_hosts:
       justobox-test-host: host-gateway
+  smtp:
+    extra_hosts:
+      justobox-test-host: host-gateway
   mailbox-tests:
     profiles: [test]
     build:

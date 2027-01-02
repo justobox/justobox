@@ -14,7 +14,7 @@ impl Snapshot {
             "SELECT set_config('justobox.tenant_id',$1,true), set_config('justobox.account_id',$2,true)",
             &[&identity.tenant.to_string(), &identity.account.to_string()],
         )?;
-        // Messages are immutable and append-only through the runtime role. Count sees
+        // Message contents are immutable across storage transitions. Count sees
         // late commits even when their sequence identifiers precede earlier commits.
         let row = client.query_one("SELECT count(*) FROM justobox.messages", &[])?;
         Ok(Self {
@@ -39,7 +39,7 @@ impl Snapshot {
         Ok(self
             .client
             .query(
-                "SELECT id,octet_length(raw_message) FROM justobox.messages WHERE id = ANY($1)",
+                "SELECT id,coalesce(object_size, octet_length(raw_message)) FROM justobox.messages WHERE id = ANY($1)",
                 &[&ids],
             )?
             .iter()
