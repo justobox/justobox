@@ -62,12 +62,17 @@ pub fn run_shared_direct(once: bool) -> Result<(), Error> {
     poll(once, || dispatch_shared(&route, &domain, &signer))
 }
 
-fn shared_direct_config() -> Result<(String, direct::Config, dkim::Signer), Error> {
+fn shared_direct_config() -> Result<(String, direct::Config, dkim::Source), Error> {
     let domain = configuration::outbound_domain()?.ok_or("JUSTOBOX_OUTBOUND_DOMAIN is required")?;
     let route = direct::Config::load(direct::Mode::Queued)?;
     let domain = domain.to_ascii_lowercase();
-    let signer = dkim::configured(&format!("postmaster@{domain}"))?
-        .ok_or("shared direct delivery requires DKIM configuration")?;
+    if configuration::DkimStore::optional_root().is_some() {
+        return Err("managed DKIM requires a single-sender worker".into());
+    }
+    let signer = dkim::Source::load(&format!("postmaster@{domain}"))?;
+    if matches!(signer, dkim::Source::Manual(None)) {
+        return Err("shared direct delivery requires DKIM configuration".into());
+    }
     Ok((domain, route, signer))
 }
 
@@ -106,7 +111,7 @@ fn dispatch(config: &Config) -> Result<bool, Error> {
 fn dispatch_shared(
     route: &direct::Config,
     domain: &str,
-    signer: &dkim::Signer,
+    source: &dkim::Source,
 ) -> Result<bool, Error> {
     let mut db = database::connect(
         database::Role::OutboundWorker,
@@ -119,10 +124,15 @@ fn dispatch_shared(
         return Ok(false);
     };
     process(tx, &sender, |recipient, bytes| {
-        match signer.sign_for(&sender, bytes) {
-            Ok(bytes) => route.deliver(&sender, recipient, &bytes),
-            Err(dkim::SignError::Unsupported) => transport::Outcome::Failed(550),
-            Err(dkim::SignError::Unavailable) => transport::Outcome::Retry(None),
+        // The active managed generation is adopted here, at the attempt boundary.
+        match source.signer() {
+            Ok(Some(signer)) => match signer.sign_for(&sender, bytes) {
+                Ok(bytes) => route.deliver(&sender, recipient, &bytes),
+                Err(dkim::SignError::Unsupported) => transport::Outcome::Failed(550),
+                Err(dkim::SignError::Unavailable) => transport::Outcome::Retry(None),
+            },
+            Ok(None) => transport::Outcome::Retry(None),
+            Err(_) => transport::Outcome::Retry(None),
         }
     })
     .map(|_| true)
@@ -166,10 +176,18 @@ fn deliver(
     recipient: &str,
     bytes: &[u8],
 ) -> transport::Outcome {
-    let bytes = match signed(config.dkim.as_ref(), bytes) {
-        Ok(bytes) => bytes,
-        Err(dkim::SignError::Unsupported) => return transport::Outcome::Failed(550),
-        Err(dkim::SignError::Unavailable) => return transport::Outcome::Retry(None),
+    // The active managed generation is adopted here, at the attempt boundary.
+    let bytes = match config.dkim.signer() {
+        Ok(signer) => match signed(signer.as_deref(), bytes) {
+            Ok(bytes) => bytes,
+            Err(dkim::SignError::Unsupported) => return transport::Outcome::Failed(550),
+            Err(dkim::SignError::Unavailable) => return transport::Outcome::Retry(None),
+        },
+        Err(_) => {
+            // Mail stays queued; a managed key that cannot be loaded never means unsigned delivery.
+            eprintln!("justobox: DKIM key unavailable; delivery retried");
+            return transport::Outcome::Retry(None);
+        }
     };
     match (&config.route, addresses) {
         (Route::Relay(relay), Some(addresses)) => {

@@ -320,12 +320,46 @@ impl Dkim {
     }
 }
 
+pub struct DkimStore;
+
+impl DkimStore {
+    pub fn optional_root() -> Option<PathBuf> {
+        env::var_os("JUSTOBOX_DKIM_GENERATIONS")
+            .filter(|value| !value.is_empty())
+            .map(Into::into)
+    }
+
+    pub fn root() -> Result<PathBuf, Error> {
+        Self::optional_root().ok_or_else(|| {
+            "JUSTOBOX_DKIM_GENERATIONS must name the private DKIM key directory".into()
+        })
+    }
+}
+
 pub(super) fn dns_resolver() -> Result<SocketAddr, Error> {
-    let server: SocketAddr = required("JUSTOBOX_DNS_SERVER")?.parse()?;
-    if server.port() == 0 || server.ip().is_unspecified() {
+    dns_resolvers()?
+        .first()
+        .copied()
+        .ok_or_else(|| "invalid DNS resolver configuration".into())
+}
+
+/// One to three trusted DNS resolvers; managed DKIM checks confirm publication
+/// through each of them.
+pub fn dns_resolvers() -> Result<Vec<SocketAddr>, Error> {
+    let servers: Vec<SocketAddr> = required("JUSTOBOX_DNS_SERVER")?
+        .split(',')
+        .map(str::trim)
+        .map(|server| server.parse::<SocketAddr>())
+        .collect::<Result<_, _>>()?;
+    if servers.is_empty()
+        || servers.len() > 3
+        || servers
+            .iter()
+            .any(|server| server.port() == 0 || server.ip().is_unspecified())
+    {
         return Err("invalid DNS resolver configuration".into());
     }
-    Ok(server)
+    Ok(servers)
 }
 
 pub(crate) struct S3 {

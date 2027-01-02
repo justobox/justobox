@@ -34,14 +34,17 @@ fn attempt(message: &Composition, sender: &str) -> Result<(), &'static str> {
     let config = direct::Config::load(direct::Mode::OneShot).map_err(|_| {
         "Check JUSTOBOX_DIRECT_HOSTNAME, JUSTOBOX_DNS_SERVER, and JUSTOBOX_DIRECT_CA_FILE."
     })?;
-    let signer = dkim::configured(sender)
-        .map_err(|_| "Check JUSTOBOX_DKIM_SELECTOR and JUSTOBOX_DKIM_KEY_FILE.")?;
+    let signer = dkim::Source::load(sender)
+        .and_then(|source| source.signer())
+        .map_err(|_| {
+            "Check JUSTOBOX_DKIM_GENERATIONS or JUSTOBOX_DKIM_SELECTOR and JUSTOBOX_DKIM_KEY_FILE."
+        })?;
     let recipient = message.recipient();
     let mime = message.render_message(sender)?;
     if !policy::allowed(sender, recipient, mime.as_bytes()) {
         return Err("Message failed the outbound content checks.");
     }
-    let bytes = signed(signer.as_ref(), mime.as_bytes())
+    let bytes = signed(signer.as_deref(), mime.as_bytes())
         .map_err(|_| "Could not sign the message with the configured DKIM key.")?;
     match config.deliver(sender, recipient, &bytes) {
         Outcome::Delivered => {

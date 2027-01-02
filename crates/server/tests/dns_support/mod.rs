@@ -13,6 +13,11 @@ impl Server {
         Self::respond(move |query| response(query, &records, code))
     }
 
+    #[allow(dead_code)]
+    pub fn lifecycle(records: Vec<String>) -> Self {
+        Self::respond(move |query| txt_response(query, &records, 0).0)
+    }
+
     pub fn mx(records: Vec<(u16, &'static [u8])>) -> Self {
         Self::respond(move |query| {
             let mut answer = query[..2].to_vec();
@@ -128,6 +133,15 @@ fn read_query(stream: &mut TcpStream) -> Option<Vec<u8>> {
 }
 
 fn response(query: &[u8], records: &[String], code: u8) -> Vec<u8> {
+    let (answer, end) = txt_response(query, records, code);
+    assert_eq!(
+        &query[12..end],
+        b"\x07nov2026\x0a_domainkey\x07example\x04test\0\0\x10\0\x01"
+    );
+    answer
+}
+
+fn txt_response(query: &[u8], records: &[String], code: u8) -> (Vec<u8>, usize) {
     let mut answer = query[..2].to_vec();
     answer.extend_from_slice(&[0x81, 0x80 | code, 0, 1]);
     answer.extend_from_slice(&(records.len() as u16).to_be_bytes());
@@ -138,10 +152,6 @@ fn response(query: &[u8], records: &[String], code: u8) -> Vec<u8> {
         end += 1 + usize::from(query[end]);
     }
     end += 5;
-    assert_eq!(
-        &query[12..end],
-        b"\x07nov2026\x0a_domainkey\x07example\x04test\0\0\x10\0\x01"
-    );
     answer.extend_from_slice(&query[12..end]);
     for record in records {
         let mut data = Vec::new();
@@ -153,7 +163,7 @@ fn response(query: &[u8], records: &[String], code: u8) -> Vec<u8> {
         answer.extend_from_slice(&(data.len() as u16).to_be_bytes());
         answer.extend(data);
     }
-    answer
+    (answer, end)
 }
 
 fn alias_response(query: &[u8], record: &str) -> Vec<u8> {

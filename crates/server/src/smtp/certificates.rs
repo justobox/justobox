@@ -19,7 +19,7 @@ use std::{
 const PEM_LIMIT: usize = 65_536;
 pub mod status;
 
-fn read(path: &Path, limit: usize, managed: bool) -> Result<Vec<u8>, Error> {
+pub(super) fn read(path: &Path, limit: usize, managed: bool) -> Result<Vec<u8>, Error> {
     let metadata = fs::symlink_metadata(path)?;
     if !(metadata.is_file() || !managed && metadata.is_symlink() && fs::metadata(path)?.is_file()) {
         return Err("invalid certificate file".into());
@@ -129,7 +129,7 @@ struct Store {
     anchors: Arc<RootCertStore>,
 }
 
-fn private_root(root: &Path) -> Result<PathBuf, Error> {
+pub(super) fn private_root(root: &Path) -> Result<PathBuf, Error> {
     let canonical = fs::canonicalize(root)?;
     let metadata = fs::symlink_metadata(root)?;
     if !metadata.is_dir() {
@@ -270,9 +270,7 @@ pub fn install() -> Result<(), Error> {
     let store = Store::open(CertificateStore::load(CertificateStore::root()?)?)?;
     let (cert, key) = inputs()?;
     Generation::managed(&cert, &key, &store.hostname, Arc::clone(&store.anchors))?;
-    let mut random = [0; 16];
-    getrandom::fill(&mut random).map_err(|_| "certificate generation randomness unavailable")?;
-    let name = format!("{:032x}", u128::from_be_bytes(random));
+    let name = generation_id()?;
     let path = store.root.join(&name);
     fs::create_dir(&path)?;
     let pending = store.root.join(format!("pending-{name}"));
@@ -285,6 +283,13 @@ pub fn install() -> Result<(), Error> {
     }
     result?;
     sync_directory(&store.root)
+}
+
+/// A random 32-hex identifier for an immutable stored generation.
+pub(super) fn generation_id() -> Result<String, Error> {
+    let mut random = [0; 16];
+    getrandom::fill(&mut random).map_err(|_| "generation randomness unavailable")?;
+    Ok(format!("{:032x}", u128::from_be_bytes(random)))
 }
 
 fn publish(
@@ -304,7 +309,7 @@ fn publish(
     Ok(())
 }
 
-fn write_new(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+pub(super) fn write_new(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -318,7 +323,7 @@ fn write_new(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     Ok(())
 }
 
-fn sync_directory(path: &Path) -> Result<(), Error> {
+pub(super) fn sync_directory(path: &Path) -> Result<(), Error> {
     #[cfg(unix)]
     File::open(path)?.sync_all()?;
     #[cfg(not(unix))]

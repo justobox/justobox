@@ -110,14 +110,7 @@ fn run() -> Result<(), Error> {
     match args.next().as_deref() {
         None => serve_http(),
         Some("migrate") => migrate(),
-        Some("setup-link") => {
-            let mut db = database::connect(database::Role::Migrator, database::Application::Setup)?;
-            match args.next().as_deref() {
-                None => setup::announce(&mut db),
-                Some("--reset") => setup::announce_reset(&mut db),
-                Some(_) => Err("unknown command".into()),
-            }
-        }
+        Some("setup-link") => setup_link(args.next()),
         Some("password-hash") => password_hash(),
         Some("acme-http") => acme::run(),
         Some("smtp") => smtp::run(),
@@ -135,14 +128,31 @@ fn run() -> Result<(), Error> {
         Some("outbound-cancel") => {
             smtp::relay::cancel(args.next().ok_or("queue ID required")?.parse()?)
         }
-        Some("dkim-record") => smtp::relay::dkim::record(),
+        Some("dkim-record") => smtp::relay::dkim::record(args.next()),
+        Some("dkim-prepare") => smtp::relay::dkim::cli::prepare(&selector(args)),
+        Some("dkim-check") => smtp::relay::dkim::dns::check(args.next()),
+        Some("dkim-activate") => smtp::relay::dkim::cli::activate(&selector(args)),
+        Some("dkim-retire") => smtp::relay::dkim::cli::retire(&selector(args)),
+        Some("dkim-status") => smtp::relay::dkim::cli::status(),
         Some("mx-check") => smtp::mx::check(&args.next().ok_or("recipient domain required")?),
-        Some("dkim-check") => smtp::relay::dkim::dns::check(),
         Some("storage-check") => storage_check(),
         Some("smtp-check") => smtp::check(),
         Some("check") => ready().then_some(()).ok_or_else(|| "unavailable".into()),
         Some(_) => Err("unknown command".into()),
     }
+}
+
+fn setup_link(option: Option<String>) -> Result<(), Error> {
+    let mut db = database::connect(database::Role::Migrator, database::Application::Setup)?;
+    match option.as_deref() {
+        None => setup::announce(&mut db),
+        Some("--reset") => setup::announce_reset(&mut db),
+        Some(_) => Err("unknown command".into()),
+    }
+}
+
+fn selector(mut args: impl Iterator<Item = String>) -> String {
+    args.next().unwrap_or_default()
 }
 
 fn send_direct(args: impl Iterator<Item = String>) -> Result<(), Error> {

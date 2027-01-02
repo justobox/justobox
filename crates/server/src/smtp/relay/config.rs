@@ -13,7 +13,7 @@ pub(super) struct Config {
     pub sender: String,
     pub route: Route,
     pub token_file: PathBuf,
-    pub dkim: Option<super::dkim::Signer>,
+    pub dkim: super::dkim::Source,
 }
 
 pub(super) enum Route {
@@ -51,7 +51,7 @@ impl Config {
             Route::Relay(RelayTransport::load()?)
         };
         Ok(Self {
-            dkim: super::dkim::configured(&sender)?,
+            dkim: super::dkim::Source::load(&sender)?,
             sender,
             route,
             token_file: configuration::outbound_token_file()?,

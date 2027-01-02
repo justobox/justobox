@@ -5,10 +5,13 @@ use crate::{
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use ring::signature::RsaKeyPair;
-use std::io::Read;
+use std::{io::Read, path::Path, sync::Arc};
 mod canonical;
+pub mod cli;
 pub mod dns;
+mod keygen;
 mod public_key;
+pub mod store;
 
 #[derive(Debug)]
 pub enum SignError {
@@ -35,23 +38,59 @@ pub struct Signer {
 
 impl Signer {
     pub fn load(sender: &str, selector: &str, path: &str) -> Result<Self, Error> {
-        if super::super::command::address(sender).as_deref() != Some(sender)
-            || selector.len() > 63
-            || super::super::command::address(&format!("x@{selector}")).is_none()
-        {
-            return Err("invalid DKIM sender or selector".into());
+        Self::from_pem(sender, selector, &read_key(path)?)
+    }
+
+    /// Builds a signer from unencrypted RSA PKCS8 PEM bytes, applying the configured limits.
+    pub(super) fn from_pem(sender: &str, selector: &str, pem: &[u8]) -> Result<Self, Error> {
+        Self::validate_selector(selector)?;
+        if super::super::command::address(sender).as_deref() != Some(sender) {
+            return Err("invalid DKIM sender".into());
         }
         let domain = sender.split_once('@').ok_or("DKIM sender required")?.1;
         if format!("{selector}._domainkey.{domain}").len() > 253 {
             return Err("DKIM DNS name too long".into());
         }
-        let key = read_key(path)?;
+        let Some(rustls_pemfile::Item::Pkcs8Key(der)) = rustls_pemfile::read_one(&mut &pem[..])?
+        else {
+            return Err("DKIM requires an unencrypted RSA PKCS8 PEM key".into());
+        };
         Ok(Self {
             sender: sender.into(),
             domain: domain.into(),
             selector: selector.into(),
-            key,
+            key: RsaKeyPair::from_pkcs8(der.secret_pkcs8_der())
+                .map_err(|_| "DKIM requires a valid 2048-4096 bit RSA key")?,
         })
+    }
+
+    /// Selectors are DNS labels or dot-separated DNS labels, at most 63 characters.
+    pub(super) fn validate_selector(selector: &str) -> Result<(), Error> {
+        if selector.is_empty()
+            || selector.len() > 63
+            || super::super::command::address(&format!("x@{selector}")).as_deref()
+                != Some(&format!("x@{selector}"))
+        {
+            return Err("invalid DKIM selector; use DNS labels such as s1 or mail2027".into());
+        }
+        Ok(())
+    }
+
+    pub fn selector(&self) -> &str {
+        &self.selector
+    }
+
+    /// SHA-256 of the SubjectPublicKeyInfo DER, as lowercase hex.
+    pub(super) fn fingerprint(&self) -> String {
+        let digest = ring::digest::digest(
+            &ring::digest::SHA256,
+            &public_key::spki(self.key.public().as_ref()),
+        );
+        digest
+            .as_ref()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
     }
 
     pub fn dns_record(&self) -> String {
@@ -122,7 +161,7 @@ impl Signer {
     }
 }
 
-fn read_key(path: &str) -> Result<RsaKeyPair, Error> {
+fn read_key(path: &str) -> Result<Vec<u8>, Error> {
     let mut pem = Vec::new();
     std::fs::File::open(path)?
         .take(16385)
@@ -130,11 +169,7 @@ fn read_key(path: &str) -> Result<RsaKeyPair, Error> {
     if pem.len() > 16384 {
         return Err("DKIM key too large".into());
     }
-    let Some(rustls_pemfile::Item::Pkcs8Key(der)) = rustls_pemfile::read_one(&mut &pem[..])? else {
-        return Err("DKIM requires an unencrypted RSA PKCS8 PEM key".into());
-    };
-    RsaKeyPair::from_pkcs8(der.secret_pkcs8_der())
-        .map_err(|_| "DKIM requires a valid 2048-4096 bit RSA key".into())
+    Ok(pem)
 }
 
 pub fn configured(sender: &str) -> Result<Option<Signer>, Error> {
@@ -143,7 +178,47 @@ pub fn configured(sender: &str) -> Result<Option<Signer>, Error> {
         .transpose()
 }
 
-pub fn record() -> Result<(), Error> {
+/// The signing configuration of a worker: a manually configured key, none, or the
+/// managed store whose active generation is adopted between delivery attempts.
+pub enum Source {
+    Manual(Option<Arc<Signer>>),
+    Managed(Arc<store::Store>),
+}
+
+impl Source {
+    pub fn load(sender: &str) -> Result<Self, Error> {
+        match configuration::DkimStore::optional_root() {
+            Some(root) => Self::managed(sender, &root),
+            None => Ok(Self::Manual(configured(sender)?.map(Arc::new))),
+        }
+    }
+
+    /// Opens the managed store for `sender`. It refuses manual key settings alongside it
+    /// and fails when no valid active generation exists, so signing never degrades.
+    pub fn managed(sender: &str, root: &Path) -> Result<Self, Error> {
+        if Dkim::load()?.is_some() {
+            return Err(
+                "use either JUSTOBOX_DKIM_GENERATIONS or JUSTOBOX_DKIM_SELECTOR with JUSTOBOX_DKIM_KEY_FILE, not both"
+                    .into(),
+            );
+        }
+        Ok(Self::Managed(Arc::new(store::Store::open(sender, root)?)))
+    }
+
+    /// The signer for one delivery attempt. Managed stores fail rather than sign with
+    /// a stale or missing generation.
+    pub fn signer(&self) -> Result<Option<Arc<Signer>>, Error> {
+        match self {
+            Self::Manual(signer) => Ok(signer.clone()),
+            Self::Managed(store) => store.signer().map(Some),
+        }
+    }
+}
+
+pub fn record(selector: Option<String>) -> Result<(), Error> {
+    if let Some(selector) = selector {
+        return cli::record(&selector);
+    }
     print!("{}", operator_signer()?.dns_record());
     Ok(())
 }

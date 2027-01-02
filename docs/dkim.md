@@ -23,7 +23,7 @@ The command needs no database or relay credentials. It prints the full DNS owner
 
 Selectors are DNS labels or dot-separated DNS labels, at most 63 characters in total; the full lookup name must fit the DNS length limit. Sender domains follow the existing ASCII submission address rules; internationalized names must use their ASCII representation. The record contains the DER RSA public key in a SubjectPublicKeyInfo wrapper, encoded in base64, following RFC 6376 appendix C and deployed verifier conventions. Its section 3.6.1 describes the inner PKCS#1 type inconsistently with that appendix; see [erratum 3017](https://www.rfc-editor.org/errata/eid3017).
 
-Verify publication with your authoritative DNS service and a separate recursive resolver before enabling signing. The operator command below checks the published key through a selected resolver. Managed key generation/rotation remains a follow-up increment in the guided DKIM milestone.
+Verify publication with your authoritative DNS service and a separate recursive resolver before enabling signing. The operator command below checks the published key through a selected resolver. For server-generated keys, see [managed selectors](#managed-selectors-on-a-standalone-host).
 
 ## Check the published DNS key
 
@@ -129,3 +129,14 @@ The ordinary run passed all **41 active local Rust checks**, including eight DKI
 Security and simplicity skills were unavailable; direct self-review checked sender/domain authority, signature/header/body integrity, private-key input bounds, secret diagnostics, startup failure, retry/expiry behavior and reuse of existing Rust TLS/crypto/queue infrastructure without another service. Independent code and security re-reviews closed the SPKI finding with no unresolved actionable findings; both reran all eight DKIM cases and all-target Clippy. The code reviewer also confirmed the public fixture matches a fresh OpenSSL export.
 
 The full unrelated ignored deployment suite was not rerun. Real DNS publication, provider acceptance, managed rotation and automated TLS renewal are not demonstrated by these local checks.
+
+## Managed selectors on a standalone host
+
+Use a private directory on a local filesystem, owned by the outbound service account with mode 0700 on Unix. Set JUSTOBOX_DKIM_GENERATIONS to that directory and JUSTOBOX_OUTBOUND_SENDER to the sender address. Run the operator commands under that service account and put the host OpenSSL executable on its trusted PATH. Use a separate directory for each sender domain. The existing Compose outbound-dkim profile uses the manual key configuration above.
+
+1. Run justobox-server dkim-prepare with a fresh selector such as s2027. Justobox generates a 2048-bit RSA key and prints the public TXT record. Publish the record at the name shown. To recover the public record later, use dkim-record with the same selector.
+2. Set JUSTOBOX_DNS_SERVER to two independently operated trusted resolver endpoints, separated by a comma. Run justobox-server dkim-check with the selector to check the published key. Activation checks both resolvers again. Their answers cover only those observations.
+3. Run justobox-server dkim-activate with the selector. Configure the standalone worker with the same directory and sender. After initial activation, start the worker. On rotation, a running worker adopts the new key before its next delivery attempt. Use dkim-status to inspect the active selector and publication observations.
+4. Keep the prior DNS record published while retries, relay queues, or delayed verification may rely on it. Run dkim-retire with the prior selector when rollback is no longer needed. Retirement retains the key file and leaves DNS publication under operator control. For a trusted previous selector, rollback uses dkim-activate and a fresh DNS check. If a key is compromised, stop dispatch, revoke its DNS record, and activate a fresh selector before restarting.
+
+Back up the private directory securely. The worker refuses to send when it cannot read the active key. Keep manual and managed signing settings mutually exclusive.
